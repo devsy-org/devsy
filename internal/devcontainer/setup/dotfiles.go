@@ -31,7 +31,7 @@ func RunDotfiles(ctx context.Context, cfg DotfilesConfig) error {
 
 	log.Debugf("Installing dotfiles from %s (user=%s)", cfg.Repository, cfg.RemoteUser)
 
-	targetDir, err := dotfilesTargetDir(cfg.RemoteUser)
+	targetDir, err := dotfilesTargetDir(cfg.RemoteUser, cfg.TargetPath)
 	if err != nil {
 		return err
 	}
@@ -51,12 +51,21 @@ func RunDotfiles(ctx context.Context, cfg DotfilesConfig) error {
 	return installDotfiles(ctx, cfg, targetDir)
 }
 
-func dotfilesTargetDir(remoteUser string) (string, error) {
+func dotfilesTargetDir(remoteUser, targetPath string) (string, error) {
+	if filepath.IsAbs(targetPath) {
+		return filepath.Clean(targetPath), nil
+	}
 	home, err := command.GetHome(remoteUser)
 	if err != nil {
 		return "", fmt.Errorf("resolve home for user %q: %w", remoteUser, err)
 	}
-	return filepath.Join(home, "dotfiles"), nil
+	if targetPath == "" {
+		targetPath = "dotfiles"
+	}
+	if targetPath == "~" {
+		return home, nil
+	}
+	return filepath.Join(home, strings.TrimPrefix(targetPath, "~/")), nil
 }
 
 func cloneDotfiles(ctx context.Context, repo, targetDir string, submodules bool) error {

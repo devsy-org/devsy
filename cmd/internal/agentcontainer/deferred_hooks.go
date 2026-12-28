@@ -70,6 +70,7 @@ type DeferredHooksCmd struct {
 	DotfilesRepo       string
 	DotfilesSubmodules bool
 	DotfilesScript     string
+	DotfilesTargetPath string
 }
 
 // NewDeferredHooksCmd creates a new command.
@@ -101,6 +102,9 @@ func NewDeferredHooksCmd(flags *flags.GlobalFlags) *cobra.Command {
 			names.DotfilesScript,
 			"",
 			"Dotfiles install script path",
+		),
+		cliflags.String(
+			&cmd.DotfilesTargetPath, names.DotfilesTargetPath, "", "Dotfiles target path",
 		),
 	)
 	_ = deferredCmd.MarkFlagRequired(names.SetupInfo)
@@ -136,6 +140,7 @@ func (cmd *DeferredHooksCmd) Run(ctx context.Context) (retErr error) {
 		Dotfiles: setup.DotfilesConfig{
 			Repository:    cmd.DotfilesRepo,
 			InstallScript: cmd.DotfilesScript,
+			TargetPath:    cmd.DotfilesTargetPath,
 			Submodules:    cmd.DotfilesSubmodules,
 			RemoteUser:    config.GetRemoteUser(setupInfo),
 		},
