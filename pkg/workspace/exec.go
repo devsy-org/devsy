@@ -693,6 +693,9 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 		unlock()
 		return resolvedExecTarget{}, err
 	}
+	if local, ok := runtime.(*DockerRuntime); ok && opts.LocalOnly {
+		local.helper.Elevator = nil
+	}
 
 	containerDetails, execResult, err := resolveExecContainer(
 		ctx, runtime, workspaceConfig, opts.IDLabels,

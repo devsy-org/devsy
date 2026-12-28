@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 
@@ -73,7 +74,7 @@ func localWorkspaceRuntime(
 	if err != nil {
 		return nil, err
 	}
-	runtime := NewDockerRuntime(ws, cmp.Or(override, agent.Docker.Path))
+	runtime := NewDockerRuntime(ws, cmp.Or(override, os.ExpandEnv(agent.Docker.Path)))
 	runtime.helper.Elevator = elevator
 	for key, value := range agent.Docker.Env {
 		runtime.helper.Environment = append(runtime.helper.Environment, key+"="+value)
