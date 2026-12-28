@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
@@ -108,6 +110,25 @@ func captureProviderListOutput(t *testing.T, render func() error) (output provid
 		text: string(data),
 		err:  errors.Join(renderErr, seekErr, readErr),
 	}
+}
+
+func TestListSkipsIncompleteInstall(t *testing.T) {
+	cfg := setupProviderOperationTest(t)
+	require.NoError(t, provider.SaveProviderConfig(cfg.DefaultContext, &provider.ProviderConfig{
+		Name: testProviderFoo,
+		Exec: provider.ProviderCommands{Command: []string{"echo"}},
+	}))
+	incomplete, err := provider.GetProviderDir(cfg.DefaultContext, testProviderBar)
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(incomplete, "binaries"), 0o700))
+
+	cmd := NewListCmd(&flags.GlobalFlags{ResultFormat: "json"})
+	output := captureProviderListOutput(t, func() error { return cmd.ExecuteContext(t.Context()) })
+	require.NoError(t, output.err)
+	var result map[string]ProviderWithDefault
+	require.NoError(t, json.Unmarshal([]byte(output.text), &result))
+	require.Contains(t, result, testProviderFoo)
+	require.NotContains(t, result, testProviderBar)
 }
 
 func TestCaptureProviderListOutputLargeOutput(t *testing.T) {
