@@ -2,8 +2,10 @@ package log
 
 import (
 	"io"
+	"os"
 
 	"github.com/devsy-org/devsy/internal/scanner"
+	"github.com/devsy-org/devsy/internal/secretmask"
 )
 
 func PipeJSONStream() (io.WriteCloser, chan struct{}) {
@@ -51,6 +53,7 @@ func ReadJSONStream(reader io.Reader) {
 // to fallback verbatim if fallback is non-nil; otherwise it's dropped.
 func readJSONStreamWithFallback(reader io.Reader, fallback io.Writer) {
 	scan := scanner.NewScanner(reader)
+	masker := newFieldMasker(secretmask.NewEnvironmentRedactor(os.Environ()))
 	for scan.Scan() {
 		line := scan.Bytes()
 		if len(line) == 0 {
@@ -62,7 +65,11 @@ func readJSONStreamWithFallback(reader io.Reader, fallback io.Writer) {
 			writeFallbackLine(fallback, line)
 			continue
 		}
-		logAtZapLevel(decoded.level, decoded.text)
+		logAtZapLevel(
+			decoded.level,
+			decoded.text,
+			masker.keysAndValues(decoded.fields),
+		)
 	}
 }
 
