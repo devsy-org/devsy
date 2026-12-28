@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
@@ -671,7 +670,7 @@ func runSingleHookCommand(
 		name: p.env.remoteUser, current: currentUser.Username, path: p.env.remoteEnv["PATH"],
 	})
 
-	resolvedPath, err := exec.LookPath(args[0])
+	resolvedPath, err := p.env.commandPath(args, c, currentUser.Username)
 	if err != nil {
 		inv.record(workspacelogs.InvocationFailed, reasonCommandNotFound)
 		return fmt.Errorf("command not found: %s: %w", args[0], err)
