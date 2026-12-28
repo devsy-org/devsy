@@ -18,7 +18,11 @@ import {
   providersLoadError,
   providersLoading,
 } from "$lib/stores/providers.js"
-import { workspaces, workspacesLoading } from "$lib/stores/workspaces.js"
+import {
+  workspaceJobs,
+  workspaces,
+  workspacesLoading,
+} from "$lib/stores/workspaces.js"
 import InboxPage from "./InboxPage.svelte"
 
 function show(list: Parameters<typeof providers.set>[0]) {
@@ -32,6 +36,7 @@ function show(list: Parameters<typeof providers.set>[0]) {
 afterEach(() => {
   cleanup()
   workspaces.set([])
+  workspaceJobs.set({})
   comparisons.set([])
   agentTasks.set({ tasks: [] })
   vi.mocked(compareList).mockResolvedValue([])
@@ -150,5 +155,24 @@ describe("InboxPage items", () => {
     >[0])
     show([{ name: "docker", state: { initialized: true } }])
     expect(screen.queryByText("Waiting on you")).toBeNull()
+  })
+})
+
+describe("InboxPage failed operations", () => {
+  it("lists a workspace that could not be created, with the reason", () => {
+    workspaces.set([{ id: "api" }])
+    workspaceJobs.set({
+      api: {
+        commandId: "c1",
+        activity: "creating",
+        state: "failed",
+        phase: "Refreshing status",
+        error: "The image build failed.",
+      },
+    })
+    show([{ name: "docker", state: { initialized: true } }])
+    expect(
+      screen.getByText("Create failed: The image build failed."),
+    ).toBeTruthy()
   })
 })

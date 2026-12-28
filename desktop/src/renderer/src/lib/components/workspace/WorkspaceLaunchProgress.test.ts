@@ -292,4 +292,22 @@ describe("WorkspaceLaunchProgress", () => {
     expect(getByText("Completed: Starting container")).toBeTruthy()
     expect(getByText("Completed: Building image")).toBeTruthy()
   })
+
+  it("shows the hint under a failed operation", () => {
+    const { getByText } = render(WorkspaceLaunchProgress, {
+      props: {
+        workspaceId: "demo",
+        timeline: { operations: [operation({ state: "failed" })] },
+        running: false,
+        error: "The build failed. Try: Check the build output.",
+        hint: "Check the build output.",
+        confirmationState: "failed",
+        elapsedMs: 0,
+        logsAvailable: false,
+        logsOpen: false,
+        onToggleLogs: vi.fn(),
+      },
+    })
+    expect(getByText("Check the build output.")).toBeTruthy()
+  })
 })

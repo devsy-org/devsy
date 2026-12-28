@@ -4,9 +4,15 @@ import { workspaceLabel } from "$lib/utils/workspaceLabel.js"
 import { type AgentTask, needsReview } from "$shared/agent-tasks.js"
 import { workspaceLogsRoute } from "$shared/app-route.js"
 import { type Comparison, comparisonNeedsReview } from "$shared/compare.js"
+import { friendlyError } from "$shared/friendly-error.js"
+import {
+  type WorkspaceJob,
+  workspaceFailedHeadline,
+} from "$shared/workspace-operation.js"
 import { agentTasks, latestAgentTasks } from "./agent-tasks.js"
 import { comparisons, userWorkspaces } from "./comparisons.js"
 import { setupFailures } from "./workspace-health.js"
+import { workspaceJobs } from "./workspaces.js"
 
 export type InboxGroup = "waiting" | "review" | "working" | "upcoming"
 
@@ -137,7 +143,23 @@ function workspaceTasks(
   return latest ? [latest, ...earlier] : earlier
 }
 
-function failedStartItems(ws: Workspace): InboxItem[] {
+function failedJobItem(ws: Workspace, job: WorkspaceJob): InboxItem {
+  const reason = friendlyError(job.failure)?.summary ?? job.error
+  const headline = workspaceFailedHeadline(job.activity)
+  return {
+    key: `job-${ws.id}-${job.commandId}`,
+    group: "waiting",
+    kind: "problem",
+    title: workspaceLabel(ws),
+    detail: reason ? `${headline}: ${reason}` : headline,
+    href: `/workspaces/${ws.id}`,
+    action: "Open",
+    workspace: ws,
+  }
+}
+
+function failedStartItems(ws: Workspace, job?: WorkspaceJob): InboxItem[] {
+  if (job?.state === "failed") return [failedJobItem(ws, job)]
   const status = ws.status?.toLowerCase()
   if (status !== "failed" && status !== "notfound") return []
   return [
@@ -181,8 +203,15 @@ function expiryItems(ws: Workspace, now: number): InboxItem[] {
 }
 
 export const inboxItems = derived(
-  [userWorkspaces, agentTasks, latestAgentTasks, setupFailures, comparisons],
-  ([$workspaces, $all, $latest, $setup, $comparisons]) => {
+  [
+    userWorkspaces,
+    agentTasks,
+    latestAgentTasks,
+    setupFailures,
+    comparisons,
+    workspaceJobs,
+  ],
+  ([$workspaces, $all, $latest, $setup, $comparisons, $jobs]) => {
     const now = Date.now()
     const items = $workspaces.flatMap((ws) => {
       const failure = $setup[ws.id]
@@ -205,7 +234,7 @@ export const inboxItems = derived(
           ]
         : []
       return [
-        ...failedStartItems(ws),
+        ...failedStartItems(ws, $jobs[ws.id]),
         ...workspaceTasks(ws.id, $all.tasks, $latest[ws.id]).flatMap((task) =>
           taskItems(ws, task),
         ),
