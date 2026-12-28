@@ -114,13 +114,7 @@ func isSensitiveEnvironmentKey(key string) bool {
 }
 
 func (r *Redactor) Redact(s string) string {
-	if r != nil && r.replacer != nil {
-		s = r.replacer.Replace(s)
-	}
-	// Format-based masking protects credentials supplied directly in a URL or
-	// header and therefore not available as environment values.
-	s = credentialURLPattern.ReplaceAllString(s, "$1***@")
-	return authorizationPattern.ReplaceAllString(s, "$1***")
+	return authorizationPattern.ReplaceAllString(r.redactValuesAndURLs(s), "$1***")
 }
 
 // RedactMap returns a copy of values with both keys and values passed through
@@ -136,12 +130,20 @@ func (r *Redactor) RedactMap(values map[string]string) map[string]string {
 	return redacted
 }
 
+func (r *Redactor) redactValuesAndURLs(s string) string {
+	if r != nil && r.replacer != nil {
+		s = r.replacer.Replace(s)
+	}
+	return credentialURLPattern.ReplaceAllString(s, "$1***@")
+}
+
 // StreamingRedactor masks secrets split across text writes, buffering a short
 // suffix until the next write or Flush.
 type StreamingRedactor struct {
 	mu      sync.Mutex
 	base    *Redactor
 	pending string
+	auth    authorizationStream
 }
 
 // NewStreamingRedactor creates a chunk-safe redactor around r.
@@ -178,7 +180,7 @@ func (r *StreamingRedactor) RedactChunk(chunk string) string {
 	}
 	cut = r.base.completeSecretBoundary(combined, cut)
 	r.pending = combined[cut:]
-	return r.base.Redact(combined[:cut])
+	return r.auth.write(r.base.redactValuesAndURLs(combined[:cut]))
 }
 
 // Follow the replacer's leftmost, longest-first matches. A complete secret
@@ -219,10 +221,7 @@ func incompleteCredentialURLStart(value string) int {
 	if start := credentialURLStart(value, lower); start >= 0 {
 		return start
 	}
-	if start := splitSchemeStart(value, lower); start >= 0 {
-		return start
-	}
-	return splitAuthorizationStart(value, lower)
+	return splitSchemeStart(value, lower)
 }
 
 func credentialURLStart(value, lower string) int {
@@ -250,25 +249,6 @@ func splitSchemeStart(value, lower string) int {
 	return -1
 }
 
-func splitAuthorizationStart(value, lower string) int {
-	// Authorization headers can be split at any point, including between the
-	// header name, scheme, and credential. Keep a bounded suffix until the
-	// credential arrives so it cannot escape through a chunk boundary.
-	if start := authorizationPrefixStart(value, lower, "authorization: bearer "); start >= 0 {
-		return start
-	}
-	return authorizationPrefixStart(value, lower, "authorization: basic ")
-}
-
-func authorizationPrefixStart(value, lower, prefix string) int {
-	for i := 1; i <= len(prefix); i++ {
-		if strings.HasSuffix(lower, prefix[:i]) {
-			return len(value) - i
-		}
-	}
-	return -1
-}
-
 // Flush returns the final pending suffix, redacted as a complete fragment.
 func (r *StreamingRedactor) Flush() string {
 	if r == nil {
@@ -281,5 +261,8 @@ func (r *StreamingRedactor) Flush() string {
 	if r.base == nil {
 		return pending
 	}
-	return r.base.Redact(pending)
+	out := r.auth.write(r.base.redactValuesAndURLs(pending))
+	out += r.auth.prefix
+	r.auth = authorizationStream{}
+	return out
 }
