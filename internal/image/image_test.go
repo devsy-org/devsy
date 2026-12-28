@@ -55,6 +55,47 @@ func TestGetImageHonorsContextCancellation(t *testing.T) {
 	}
 }
 
+func TestGetImagePlatformsHonorsContextCancellation(t *testing.T) {
+	requestStarted := make(chan struct{})
+	requestCanceled := make(chan struct{})
+	releaseRequest := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(requestStarted)
+		select {
+		case <-r.Context().Done():
+			close(requestCanceled)
+		case <-releaseRequest:
+		}
+	}))
+
+	originalTransport := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	t.Cleanup(func() {
+		close(releaseRequest)
+		server.Close()
+		http.DefaultTransport = originalTransport
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	imageRef := strings.TrimPrefix(server.URL, "http://") + "/acme/image:latest"
+	go func() {
+		_, _ = GetImagePlatforms(ctx, imageRef)
+	}()
+
+	select {
+	case <-requestStarted:
+	case <-time.After(time.Second):
+		t.Fatal("registry request did not start")
+	}
+	cancel()
+
+	select {
+	case <-requestCanceled:
+	case <-time.After(time.Second):
+		t.Fatal("registry request did not observe context cancellation")
+	}
+}
+
 func TestPlatformsFromManifests_FiltersUnknownAndDedupes(t *testing.T) {
 	manifests := []v1.Descriptor{
 		{Platform: &v1.Platform{OS: osLinux, Architecture: "amd64"}},

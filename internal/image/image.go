@@ -165,7 +165,7 @@ func GetImagePlatforms(ctx context.Context, image string) ([]string, error) {
 		return nil, fmt.Errorf("create authentication keychain: %w", err)
 	}
 
-	idx, err := remote.Index(ref, remote.WithAuthFromKeychain(keychain))
+	idx, err := remote.Index(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(keychain))
 	if err == nil {
 		manifest, mErr := idx.IndexManifest()
 		if mErr != nil {
