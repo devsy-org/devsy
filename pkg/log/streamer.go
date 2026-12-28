@@ -44,6 +44,7 @@ type JSONLogStreamer struct {
 	captureLines            int
 	captureBytes            int
 	redactor                *secretmask.Redactor
+	masker                  fieldMasker
 
 	mu            sync.Mutex
 	lastLines     []string
@@ -70,6 +71,7 @@ func NewJSONLogStreamer(options StreamerOptions) *JSONLogStreamer {
 		streamer.redactor,
 		secretmask.NewEnvironmentRedactor(os.Environ()),
 	)
+	streamer.masker = newFieldMasker(streamer.redactor)
 	if options.CaptureLines > 0 {
 		streamer.lastLines = make([]string, 0, options.CaptureLines)
 	}
@@ -109,26 +111,28 @@ func (s *JSONLogStreamer) LogLine(line string) {
 		return
 	}
 
-	level, text := s.routeLine(line)
-	logAtZapLevel(level, text)
+	level, text, fields := s.routeLine(line)
+	logAtZapLevel(level, text, s.masker.keysAndValues(fields))
 }
 
-func (s *JSONLogStreamer) routeLine(line string) (zapcore.Level, string) {
-	if level, text, ok := s.routeJSON(line); ok {
-		return level, text
+func (s *JSONLogStreamer) routeLine(
+	line string,
+) (level zapcore.Level, text string, fields map[string]any) {
+	if decoded, ok := s.decodeEnvelope(line); ok {
+		return decoded.level, decoded.text, decoded.fields
 	}
 	if level, ok := s.routePrefix(line); ok {
-		return level, line
+		return level, line, nil
 	}
-	return s.fallbackLevel, line
+	return s.fallbackLevel, line, nil
 }
 
-func (s *JSONLogStreamer) routeJSON(line string) (zapcore.Level, string, bool) {
+func (s *JSONLogStreamer) decodeEnvelope(line string) (decodedJSONLogLine, bool) {
 	decoded, ok := decodeJSONLogLine([]byte(line))
 	if !ok || (!decoded.recognized && !s.treatUnknownJSONAsDebug) {
-		return 0, "", false
+		return decodedJSONLogLine{}, false
 	}
-	return decoded.level, decoded.text, true
+	return decoded, true
 }
 
 func (s *JSONLogStreamer) routePrefix(line string) (zapcore.Level, bool) {
@@ -236,6 +240,7 @@ type decodedJSONLogLine struct {
 	text       string
 	level      zapcore.Level
 	recognized bool
+	fields     map[string]any
 }
 
 func decodeJSONLogLine(line []byte) (decodedJSONLogLine, bool) {
@@ -248,6 +253,7 @@ func decodeJSONLogLine(line []byte) (decodedJSONLogLine, bool) {
 		text:       obj.text(),
 		level:      level,
 		recognized: recognized,
+		fields:     extraFields(line, obj),
 	}, true
 }
 
@@ -281,17 +287,15 @@ func extractLevelPrefix(line string) (bool, zapcore.Level) {
 	return true, level
 }
 
-func logAtZapLevel(level zapcore.Level, message string) {
+func logAtZapLevel(level zapcore.Level, message string, keysAndValues []any) {
 	switch level {
-	case zapcore.DebugLevel:
-		Debug(message)
 	case zapcore.InfoLevel:
-		Info(message)
+		Infow(message, keysAndValues...)
 	case zapcore.WarnLevel:
-		Warn(message)
+		Warnw(message, keysAndValues...)
 	case zapcore.ErrorLevel:
-		Error(message)
+		Errorw(message, keysAndValues...)
 	default:
-		Debug(message)
+		Debugw(message, keysAndValues...)
 	}
 }
