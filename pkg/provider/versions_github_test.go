@@ -52,6 +52,32 @@ func TestListGitHubReleases_Success(t *testing.T) {
 	}
 }
 
+func TestListGitHubReleases_Paginates(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			_ = json.NewEncoder(w).Encode([]githubRelease{{TagName: testTagV100}})
+			return
+		}
+		w.Header().Set(
+			"Link", "<https://api.github.com/repos/x/y/releases?per_page=50&page=2>; rel=\"next\"",
+		)
+		releases := make([]githubRelease, 50)
+		for i := range releases {
+			releases[i] = githubRelease{TagName: "v2.0.0-rc", Prerelease: true}
+		}
+		_ = json.NewEncoder(w).Encode(releases)
+	}))
+	defer server.Close()
+
+	versions, err := ListGitHubReleases(server.URL, "x", "y", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(versions) != 1 || versions[0].Tag != testTagV100 {
+		t.Fatalf("expected older stable release, got %+v", versions)
+	}
+}
+
 func TestListGitHubReleases_IncludePrerelease(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode([]githubRelease{
