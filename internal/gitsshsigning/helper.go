@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	HelperScript = `#!/bin/bash
+	HelperScript = `#!/bin/sh
 
 devsy internal agent git-ssh-signature "$@"
 `
@@ -46,14 +46,10 @@ var (
 // This is needed since git expects `gpg.ssh.program` to be an executable.
 func ConfigureHelper(userName, gitSigningKey string) error {
 	log.Debug("creating helper script")
-	if err := createHelperScript(); err != nil {
+	if err := createHelperScript(os.Geteuid(), pkgconfig.SSHSignatureHelperPath); err != nil {
 		return err
 	}
-	log.Debugf("helper script created. making it executable.")
-	if err := makeScriptExecutable(); err != nil {
-		return err
-	}
-	log.Debugf("script executable. getting config path.")
+	log.Debug("helper script installed. getting config path")
 	gitConfigPath, err := getGitConfigPath(userName)
 	if err != nil {
 		return err
@@ -85,23 +81,10 @@ func RemoveHelper(userName string) error {
 	return nil
 }
 
-func createHelperScript() error {
-	// we do it this way instead of os.Create because we may need sudo
-	cmd := rootCommand(
-		os.Geteuid(),
-		"bash",
-		"-c",
-		fmt.Sprintf("echo '%s' > %s", HelperScript, pkgconfig.SSHSignatureHelperPath),
-	)
-	if err := cmd.Run(); err != nil {
-		return err
-	}
-	return nil
-}
-
-func makeScriptExecutable() error {
-	cmd := rootCommand(os.Geteuid(), "chmod", "+x", pkgconfig.SSHSignatureHelperPath)
-	return cmd.Run()
+func createHelperScript(euid int, path string) error {
+	return rootCommand(
+		euid, "sh", "-c", `printf '%s' "$1" > "$2" && chmod +x "$2"`, "sh", HelperScript, path,
+	).Run()
 }
 
 // rootCommand only uses sudo when euid isn't root, because images that run as root often don't have it.
