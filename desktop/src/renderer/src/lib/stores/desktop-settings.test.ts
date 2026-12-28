@@ -37,6 +37,9 @@ function appState(enabled: boolean): AppSettingsState {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     },
     startup: {
       applied: true,

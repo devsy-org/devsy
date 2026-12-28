@@ -33,6 +33,9 @@ describe("normalizeAppSettings", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
   })
 
@@ -47,6 +50,9 @@ describe("normalizeAppSettings", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
   })
 
@@ -85,6 +91,9 @@ describe("patchAppSettings", () => {
       cliCaptureLogLevel: "info" as const,
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     }
     expect(patchAppSettings(current, { runAtStartup: false })).toEqual({
       runAtStartup: false,
@@ -94,6 +103,9 @@ describe("patchAppSettings", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
   })
 
@@ -106,6 +118,9 @@ describe("patchAppSettings", () => {
       cliCaptureLogLevel: "info" as const,
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     }
     expect(patchAppSettings(current, { openToTrayOnStartup: true })).toEqual({
       runAtStartup: true,
@@ -115,6 +130,9 @@ describe("patchAppSettings", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
   })
 })
@@ -184,6 +202,9 @@ describe("AppSettingsStore", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
   })
 
@@ -204,6 +225,9 @@ describe("AppSettingsStore", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
   })
 

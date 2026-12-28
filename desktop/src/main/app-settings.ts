@@ -15,6 +15,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   cliCaptureLogLevel: "info",
   appImageIntegrationPromptDismissed: false,
   sendUsageData: true,
+  showWslWorkspaces: false,
+  wslDistribution: "",
+  wslDevsyPath: "",
 }
 
 const LEVELS: readonly TrayNotificationLevel[] = ["off", "failures", "all"]
@@ -25,6 +28,17 @@ const LOG_LEVELS: readonly LogLevel[] = [
   "debug",
   "trace",
 ]
+
+const MAX_WSL_VALUE_LENGTH = 256
+
+function isWslValue(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= MAX_WSL_VALUE_LENGTH &&
+    !value.startsWith("-") &&
+    ![...value].some((char) => char < " ")
+  )
+}
 
 export function normalizeAppSettings(raw: unknown): AppSettings {
   const input = (typeof raw === "object" && raw !== null ? raw : {}) as Record<
@@ -58,6 +72,13 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
     appImageIntegrationPromptDismissed:
       input.appImageIntegrationPromptDismissed === true,
     sendUsageData: input.sendUsageData !== false,
+    showWslWorkspaces: input.showWslWorkspaces === true,
+    wslDistribution: isWslValue(input.wslDistribution)
+      ? input.wslDistribution.trim()
+      : "",
+    wslDevsyPath: isWslValue(input.wslDevsyPath)
+      ? input.wslDevsyPath.trim()
+      : "",
   }
 }
 
@@ -94,6 +115,18 @@ export function sanitizeAppSettingsPatch(raw: unknown): Partial<AppSettings> {
     if (typeof input.sendUsageData !== "boolean")
       throw new Error("sendUsageData must be boolean")
     patch.sendUsageData = input.sendUsageData
+  }
+  if ("showWslWorkspaces" in input) {
+    if (typeof input.showWslWorkspaces !== "boolean")
+      throw new Error("showWslWorkspaces must be boolean")
+    patch.showWslWorkspaces = input.showWslWorkspaces
+  }
+  for (const key of ["wslDistribution", "wslDevsyPath"] as const) {
+    if (key in input) {
+      const value = input[key]
+      if (!isWslValue(value)) throw new Error(`${key} is not a valid value`)
+      patch[key] = value
+    }
   }
   if ("trayNotifications" in input) {
     if (!LEVELS.includes(input.trayNotifications as TrayNotificationLevel))

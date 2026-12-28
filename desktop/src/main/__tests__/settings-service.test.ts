@@ -186,6 +186,9 @@ describe("SettingsService", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
     expect(onChanged).not.toHaveBeenCalled()
   })
@@ -222,6 +225,9 @@ describe("SettingsService", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
     expect(result.startup.status).toBe("disabled")
   })
@@ -249,6 +255,9 @@ describe("SettingsService", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
     expect(result.startup.status).toBe("error")
     expect(store.get()).toEqual({
@@ -259,6 +268,9 @@ describe("SettingsService", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
     expect(onChanged).toHaveBeenCalledTimes(1)
     expect(onChanged).toHaveBeenCalledWith({
@@ -293,6 +305,9 @@ describe("SettingsService", () => {
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
       sendUsageData: true,
+      showWslWorkspaces: false,
+      wslDistribution: "",
+      wslDevsyPath: "",
     })
     expect(result.startup).toMatchObject({ applied: false, enabled: true })
     expect(store.get().runAtStartup).toBe(true)

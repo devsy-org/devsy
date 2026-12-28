@@ -184,6 +184,14 @@ devsy context set -o WSLG_ENABLED=false
 
 Recreate existing WSLg workspaces after you change this setting. With discovery disabled, Devsy resolves the environment as usual and does not call WSL.
 
+## Show WSL2 workspaces in the desktop app
+
+If you run the Devsy CLI inside WSL2, the Windows desktop app can list those workspaces and their status. This feature is experimental and off by default.
+
+In the app, open **Settings > General > WSL2 (experimental)** and turn on **Show WSL2 workspaces**. The list appears below your other workspaces on the Workspaces page. It is read-only, so start, stop and delete these workspaces with the CLI inside WSL2.
+
+Devsy uses your default distribution and finds `devsy` on the `PATH` of a login shell. Set **Distribution** or **Devsy path in WSL** if yours differs. Reading the list starts WSL if it is not running, and the app refreshes it every 30 seconds while the Workspaces page is open.
+
 ## Next steps
 
 See [Create a Workspace](../workspaces/create-a-workspace.mdx).
