@@ -158,6 +158,15 @@ var _ = ginkgo.Describe(
 				gomega.Expect(stdout).To(gomega.ContainSubstring("stdout | early-line-1\n"))
 				gomega.Expect(stdout).To(gomega.ContainSubstring("stdout | early-line-300\n"))
 				gomega.Expect(stdout).To(gomega.ContainSubstring("failed"))
+
+				listed, err := f.DevsyList(ctx)
+				framework.ExpectNoError(err)
+				var entries []struct {
+					SetupFailure *workspacelogs.HookFailure `json:"setupFailure"`
+				}
+				framework.ExpectNoError(json.Unmarshal([]byte(listed), &entries))
+				gomega.Expect(entries).To(gomega.ContainElement(gomega.HaveField(
+					"SetupFailure", gomega.HaveField("Hook", hookPostCreate))))
 			})
 
 		ginkgo.It("records a marker skip on start and never reruns hooks on read",

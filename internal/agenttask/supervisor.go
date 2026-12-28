@@ -288,7 +288,10 @@ func (p *stopper) signal(state *State) error {
 }
 
 func within(offset, size int64) int64 {
-	if offset > size || offset < 0 {
+	if offset < 0 {
+		return max(size+offset, 0)
+	}
+	if offset > size {
 		return 0
 	}
 	return offset

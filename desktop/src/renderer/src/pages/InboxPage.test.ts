@@ -4,12 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
 vi.mock("$lib/ipc/commands.js", () => ({
   workspaceStop: vi.fn(),
-  workspaceExpire: vi.fn(async () => {}),
+  workspaceExtend: vi.fn(async () => {}),
   compareList: vi.fn(async () => []),
   workspaceLogLatestHooks: vi.fn(async () => null),
 }))
 
-import { compareList, workspaceExpire } from "$lib/ipc/commands.js"
+import { compareList, workspaceExtend } from "$lib/ipc/commands.js"
 import { comparisons } from "$lib/stores/comparisons.js"
 import { machinesLoading } from "$lib/stores/machines.js"
 import {
@@ -109,7 +109,7 @@ describe("InboxPage items", () => {
     screen.getByRole("button", { name: "Keep a week longer" }).click()
 
     await vi.waitFor(() => {
-      expect(workspaceExpire).toHaveBeenCalledWith("api", 169, "delete")
+      expect(workspaceExtend).toHaveBeenCalledWith("api", 168)
     })
   })
 

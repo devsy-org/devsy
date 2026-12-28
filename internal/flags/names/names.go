@@ -51,6 +51,8 @@ const (
 	ProviderOption            = "provider-option"
 	MachineProfile            = "machine-profile"
 	ExpiresAfter              = "expires-after"
+	Extend                    = "extend"
+	Tail                      = "tail"
 	OnExpiry                  = "on-expiry"
 	StopOnly                  = "stop-only"
 	Expired                   = "expired"

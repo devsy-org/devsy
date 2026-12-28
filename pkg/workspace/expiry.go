@@ -17,12 +17,16 @@ const (
 
 type ExpiryRequest struct {
 	After    time.Duration
+	Extend   time.Duration
 	OnExpiry string
 }
 
 func (r ExpiryRequest) Validate() error {
-	if r.After < 0 {
+	if r.After < 0 || r.Extend < 0 {
 		return fmt.Errorf("expiry must be a positive duration")
+	}
+	if r.After > 0 && r.Extend > 0 {
+		return fmt.Errorf("set a new expiry or extend the current one, not both")
 	}
 	switch r.OnExpiry {
 	case "", OnExpiryStop, OnExpiryDelete:
@@ -46,11 +50,11 @@ func ExpiryAction(workspace *providerpkg.Workspace) string {
 }
 
 func (r ExpiryRequest) changes(workspace *providerpkg.Workspace, now time.Time) bool {
-	return r.After > 0 || r.OnExpiry != "" || Expired(workspace, now)
+	return r.After > 0 || r.Extend > 0 || r.OnExpiry != "" || Expired(workspace, now)
 }
 
 func (r ExpiryRequest) actionWithoutTime() bool {
-	return r.After == 0 && r.OnExpiry != ""
+	return r.After == 0 && r.Extend == 0 && r.OnExpiry != ""
 }
 
 func deadline(now time.Time, after time.Duration) types.Time {
@@ -62,7 +66,30 @@ func deadline(now time.Time, after time.Duration) types.Time {
 	return types.NewTime(rounded)
 }
 
-var errExpiryNeedsTime = errors.New("set an expiry time together with the expiry action")
+var (
+	errExpiryNeedsTime  = errors.New("set an expiry time together with the expiry action")
+	errNoExpiryToExtend = errors.New("the workspace has no expiry to extend")
+)
+
+func extendExpiry(
+	workspace *providerpkg.Workspace,
+	request ExpiryRequest,
+	now time.Time,
+) error {
+	if workspace.ExpiresAt == nil {
+		return errNoExpiryToExtend
+	}
+	from := now
+	if workspace.ExpiresAt.After(now) {
+		from = workspace.ExpiresAt.Time
+	}
+	expiresAt := deadline(from, request.Extend)
+	workspace.ExpiresAt = &expiresAt
+	if request.OnExpiry != "" {
+		workspace.OnExpiry = request.OnExpiry
+	}
+	return nil
+}
 
 func applyExpiry(
 	workspace *providerpkg.Workspace,
@@ -70,6 +97,10 @@ func applyExpiry(
 	now time.Time,
 ) (bool, error) {
 	switch {
+	case request.Extend > 0:
+		if err := extendExpiry(workspace, request, now); err != nil {
+			return false, err
+		}
 	case request.After > 0:
 		expiresAt := deadline(now, request.After)
 		workspace.ExpiresAt = &expiresAt

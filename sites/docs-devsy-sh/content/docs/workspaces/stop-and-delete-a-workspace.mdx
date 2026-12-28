@@ -73,6 +73,12 @@ To change the time limit without starting the workspace, run:
 devsy workspace expire my-workspace --expires-after 24h --on-expiry delete
 ```
 
+To add time to the limit a workspace already has, keeping what happens when it expires, run this (Devsy 1.38.0 or later):
+
+```sh
+devsy workspace expire my-workspace --extend 168h
+```
+
 Name workspaces to limit a run to them, and add `--stop-only` to stop expired workspaces without deleting any:
 
 ```sh

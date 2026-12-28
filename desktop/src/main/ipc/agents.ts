@@ -21,7 +21,7 @@ interface Target {
   name: string
 }
 
-const OUTPUT_MAX_BYTES = 64 * 1024 * 1024
+const OUTPUT_MAX_BYTES = 8 * 1024 * 1024
 const OUTPUT_LINES = 200
 
 export function registerAgentTaskIpc(
@@ -90,10 +90,11 @@ export function registerAgentTaskIpc(
 
   ipcMain.handle("agent_task_output", async (_event, args: Target) => {
     const [workspace, name] = target(args)
-    const log = await cli.runRaw(["agent", "logs", workspace, name], {
-      maxBuffer: OUTPUT_MAX_BYTES,
-    })
-    return log.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n")
+    const log = await cli.runRaw(
+      ["agent", "logs", workspace, name, `--tail=${OUTPUT_LINES}`],
+      { maxBuffer: OUTPUT_MAX_BYTES },
+    )
+    return log.trimEnd()
   })
 
   ipcMain.handle("agent_task_diff", (_event, args: Target) => {
