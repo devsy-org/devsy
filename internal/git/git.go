@@ -42,15 +42,15 @@ var recognizedSchemes = []string{"ssh://", "git@", "http://", "https://", "git:/
 func NormalizeRepository(str string) *GitInfo {
 	str = canonicalizeURL(str)
 
-	// PR references are mutually exclusive with branch/commit/subpath.
-	if match := prReferenceRegEx.FindStringSubmatch(str); match != nil {
-		return &GitInfo{Repository: match[1], PR: match[2]}
-	}
-
 	info := &GitInfo{Repository: str}
 	if match := subPathRegEx.FindStringSubmatch(info.Repository); match != nil {
 		info.Repository = match[1]
 		info.SubPath = strings.TrimSuffix(match[2], "/")
+	}
+	if match := prReferenceRegEx.FindStringSubmatch(info.Repository); match != nil {
+		info.Repository = match[1]
+		info.PR = match[2]
+		return info
 	}
 	if match := branchRegEx.FindStringSubmatch(info.Repository); match != nil {
 		info.Repository = match[1]
