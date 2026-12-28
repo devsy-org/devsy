@@ -507,11 +507,16 @@ func (k *KubernetesDriver) buildPodMetadata(
 	}
 
 	resources := corev1.ResourceRequirements{}
-	if len(pod.Spec.Containers) > 0 {
-		resources = pod.Spec.Containers[0].Resources
-	}
 	if k.options.Resources != "" {
 		resources = parseResources(k.options.Resources)
+	} else {
+		for i := range pod.Spec.Containers {
+			container := &pod.Spec.Containers[i]
+			if container.Name == DevContainerName {
+				resources = container.Resources
+				break
+			}
+		}
 	}
 
 	return &podMetadata{
