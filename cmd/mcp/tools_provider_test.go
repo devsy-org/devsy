@@ -22,7 +22,10 @@ func TestProviderAddWithoutUsePreservesDefault(t *testing.T) {
 	initial := &config.Config{
 		DefaultContext: "default",
 		Contexts: map[string]*config.ContextConfig{
-			"default": {DefaultProvider: "existing", Providers: map[string]*config.ProviderConfig{}},
+			"default": {
+				DefaultProvider: "existing",
+				Providers:       map[string]*config.ProviderConfig{},
+			},
 		},
 	}
 	require.NoError(t, config.SaveConfig(initial))
