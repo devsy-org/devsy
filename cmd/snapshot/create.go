@@ -70,6 +70,7 @@ type snapshotTarget struct {
 	Client     clientpkg.WorkspaceClient
 	Workspace  *provider.Workspace
 	Repository string
+	Volumes    *snapshotVolumeSource
 }
 
 // The manifest is pushed last so a snapshot only becomes visible once every
@@ -107,7 +108,7 @@ func (cmd *CreateCmd) Run(ctx context.Context, devsyConfig *config.Config, args 
 		return err
 	}
 
-	vols, err := cmd.pushVolumes(ctx, target.Workspace, target.Repository)
+	vols, err := target.Volumes.push(ctx, target.Repository)
 	if err != nil {
 		return err
 	}
@@ -174,10 +175,16 @@ func (cmd *CreateCmd) resolveTarget(
 		return nil, err
 	}
 
+	volumeSource, err := loadSnapshotVolumeSource(workspaceConfig)
+	if err != nil {
+		return nil, err
+	}
+
 	return &snapshotTarget{
 		Client:     wsClient,
 		Workspace:  workspaceConfig,
 		Repository: repository,
+		Volumes:    volumeSource,
 	}, nil
 }
 
@@ -285,6 +292,9 @@ func checkSingleMount(mounts []*devcontainerconfig.Mount) error {
 			len(mounts),
 		)
 	}
+	if mounts[0].Type != "bind" {
+		return fmt.Errorf("snapshot create requires a host bind mount, not type %q", mounts[0].Type)
+	}
 	return nil
 }
 
@@ -324,13 +334,6 @@ func (cmd *CreateCmd) imageDriver(
 	return &snapshotDriver{ImagePublisher: imgDriver, SnapshotCapableDriver: snapshotCapable}, nil
 }
 
-func validateSnapshotMountMetadata(result *devcontainerconfig.Result) error {
-	if result == nil || result.SubstitutionContext == nil || result.MergedConfig == nil {
-		return fmt.Errorf("workspace result is missing mount information; run `devsy up` first")
-	}
-	return nil
-}
-
 type pushedVolumes struct {
 	Digest       string
 	Size         int64
@@ -340,19 +343,20 @@ type pushedVolumes struct {
 	RemoteUser   string
 }
 
-// The volumes RPC (StreamSnapshotVolumes) is served by a tunnelServer reading
-// directly off local disk, so this only works when the CLI process is
-// co-located with those mount source paths - true for the docker driver's
-// local bind mounts, the only driver CommitContainer currently supports.
-func (cmd *CreateCmd) pushVolumes(
-	ctx context.Context, workspaceConfig *provider.Workspace, repository string,
-) (*pushedVolumes, error) {
-	result, err := provider.LoadWorkspaceResult(workspaceConfig.Context, workspaceConfig.ID)
+type snapshotVolumeSource struct {
+	result *devcontainerconfig.Result
+	mounts []*devcontainerconfig.Mount
+}
+
+func loadSnapshotVolumeSource(ws *provider.Workspace) (*snapshotVolumeSource, error) {
+	result, err := provider.LoadWorkspaceResult(ws.Context, ws.ID)
 	if err != nil {
 		return nil, fmt.Errorf("load workspace result: %w", err)
 	}
-	if err := validateSnapshotMountMetadata(result); err != nil {
-		return nil, err
+	if result == nil || result.SubstitutionContext == nil || result.MergedConfig == nil {
+		return nil, fmt.Errorf(
+			"workspace result is missing mount information; run `devsy up` first",
+		)
 	}
 	if err := checkNoStoredHostEnv(result); err != nil {
 		return nil, err
@@ -361,15 +365,27 @@ func (cmd *CreateCmd) pushVolumes(
 	if err := checkSingleMount(mounts); err != nil {
 		return nil, err
 	}
+	return &snapshotVolumeSource{result: result, mounts: mounts}, nil
+}
+
+// The volumes RPC (StreamSnapshotVolumes) is served by a tunnelServer reading
+// directly off local disk, so this only works when the CLI process is
+// co-located with those mount source paths - true for the docker driver's
+// local bind mounts, the only driver CommitContainer currently supports.
+func (s *snapshotVolumeSource) push(
+	ctx context.Context,
+	repository string,
+) (*pushedVolumes, error) {
+	result := s.result
 	buildContext, err := devcontainerconfig.SnapshotBuildContext(result)
 	if err != nil {
 		return nil, err
 	}
-	mountPrefix := strings.TrimPrefix(mounts[0].Target, "/")
+	mountPrefix := strings.TrimPrefix(s.mounts[0].Target, "/")
 
 	tunnelClient, cleanup, err := newLocalTunnelClient(
 		ctx,
-		mounts,
+		s.mounts,
 		devcontainerconfig.GetWorkspaceMount(result),
 		buildContext,
 	)
