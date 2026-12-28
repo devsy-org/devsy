@@ -75,6 +75,10 @@ devsy agent resume my-workspace
 devsy agent stop my-workspace
 ```
 
+To drop a question without answering it, use `devsy agent stop`, or
+**Dismiss** in the app. `discard` also drops it. Only one task in a folder can
+work at a time, so wait for the running task before you answer another.
+
 `answer` also gives a finished agent a follow-up instruction. `resume` runs an
 interrupted, stopped or failed task again in the same folder; edits made before
 the interruption are still there.

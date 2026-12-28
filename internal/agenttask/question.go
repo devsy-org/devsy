@@ -3,6 +3,7 @@ package agenttask
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -61,7 +62,13 @@ func choices(options []string) []string {
 }
 
 func questionID(state *State) string {
-	return fmt.Sprintf("%s-%d", state.Name, state.Turn)
+	created := strconv.FormatInt(state.Created.UnixNano(), 36)
+	return fmt.Sprintf("%s-%d-%s", state.Name, state.Turn, created)
+}
+
+func withdrawQuestion(state *State) {
+	state.Status, state.Error = StatusStopped, "stopped without an answer to its question"
+	state.Question, state.QuestionID, state.Options = "", "", nil
 }
 
 func lastMessageLine(message string) string {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agenttask"
@@ -117,6 +118,9 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 			}
 			request := agenttask.Request{Name: name, Env: env, QuestionID: questionID}
 			if count > 1 {
+				if err := checkAnswer(args[1]); err != nil {
+					return err
+				}
 				request.Answer = args[1]
 			}
 			state, err := c.request(cobraCmd.Context(), args[0], "continue", request)
@@ -142,8 +146,19 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 	return c
 }
 
+func checkAnswer(answer string) error {
+	if strings.TrimSpace(answer) == "" {
+		return errors.New("the answer is empty")
+	}
+	return nil
+}
+
 func newStopCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return namedCmd(globalFlags, "stop", "Stop a running agent task; its edits so far stay")
+	return namedCmd(
+		globalFlags,
+		"stop",
+		"Stop a running agent task, or drop its question; its edits so far stay",
+	)
 }
 
 func newDiscardCmd(globalFlags *flags.GlobalFlags) *cobra.Command {

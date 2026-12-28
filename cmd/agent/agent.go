@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -164,8 +165,12 @@ func (cmd *startCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, ws
 
 func (cmd *startCmd) request() (agenttask.Request, error) {
 	request := agenttask.Request{
-		Name: cmd.name, TimeoutSeconds: int(cmd.timeout.Seconds()), Replace: cmd.replace,
+		Name: cmd.name, Replace: cmd.replace,
 	}
+	if cmd.timeout < 0 {
+		return request, fmt.Errorf("%s cannot be negative", names.Flag(names.Timeout))
+	}
+	request.TimeoutSeconds = int(math.Ceil(cmd.timeout.Seconds()))
 	task, err := readTask(cmd.task, cmd.taskFile)
 	if err != nil {
 		return request, err
