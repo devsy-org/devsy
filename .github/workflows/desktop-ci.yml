@@ -37,49 +37,99 @@ jobs:
       - id: builds
         run: go run ./hack/ci desktop-matrix --event="$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
 
-  lint-and-test:
+  checks:
     needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: needs.changes.outputs.desktop == 'true'
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        if: needs.changes.outputs.desktop == 'true'
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
       - name: Install dependencies
-        if: needs.changes.outputs.desktop == 'true'
         working-directory: desktop
         run: npm ci
 
       - name: Type check
-        if: needs.changes.outputs.desktop == 'true'
         working-directory: desktop
         run: npm run check
 
       - name: Check formatting
-        if: needs.changes.outputs.desktop == 'true'
         working-directory: desktop
         run: npm run format:check
 
       - name: Check lint
-        if: needs.changes.outputs.desktop == 'true'
         working-directory: desktop
         run: npm run lint:check
 
       - name: Unit tests
-        if: needs.changes.outputs.desktop == 'true'
         working-directory: desktop
         run: npm run test
 
       - name: Shared scanner tests
-        if: needs.changes.outputs.desktop == 'true'
         run: node --test logging/desktop/*.test.ts
+
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Build CLI
+        env:
+          CGO_ENABLED: "0"
+        run: go build -tags netgo,osusergo -o desktop/resources/bin/devsy .
+
+      - name: Install dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Install xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      - name: Run e2e tests
+        working-directory: desktop
+        run: |
+          npm run electron:build
+          xvfb-run npx playwright test
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-e2e-report
+          path: |
+            desktop/playwright-report
+            desktop/test-results
+          if-no-files-found: ignore
+
+  lint-and-test:
+    needs: [changes, checks, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every desktop check to pass
+        env:
+          FAILED: ${{ needs.changes.result != 'success' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = "false"
 
   build-desktop:
     needs: [changes, lint-and-test]
@@ -150,16 +200,10 @@ jobs:
         working-directory: desktop
         run: npm ci
 
-      - name: Install xvfb
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb
-
-      - name: Run e2e tests (Linux)
+      - name: Build app (Linux)
         if: runner.os == 'Linux'
         working-directory: desktop
-        run: |
-          npm run electron:build
-          xvfb-run npx playwright test
+        run: npm run electron:build
 
       - name: Run e2e tests (macOS/Windows)
         if: runner.os != 'Linux'
