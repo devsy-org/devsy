@@ -100,6 +100,15 @@ func OpenDefault() (*Store, error) {
 	return Open(Options{Root: root})
 }
 
+func OpenDefaultForRead() (*Store, error) {
+	root, err := config.DefaultPathManager().WorkspaceLogsDir()
+	if err != nil {
+		return nil, err
+	}
+
+	return &Store{root: root, now: time.Now, tails: map[string]tail{}}, nil
+}
+
 // Root returns the storage directory.
 func (s *Store) Root() string { return s.root }
 

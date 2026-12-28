@@ -17,13 +17,14 @@ import (
 type ExpireCmd struct {
 	*flags.GlobalFlags
 	After    time.Duration
+	Extend   time.Duration
 	OnExpiry string
 }
 
 func NewExpireCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &ExpireCmd{GlobalFlags: globalFlags}
 	expireCmd := &cobra.Command{
-		Use:   "expire <workspace> --expires-after DURATION",
+		Use:   "expire <workspace> (--expires-after DURATION | --extend DURATION)",
 		Short: "Set when a workspace expires without starting it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
@@ -39,16 +40,23 @@ func NewExpireCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			0,
 			"How long from now the workspace expires",
 		),
+		cliflags.Duration(
+			&cmd.Extend,
+			names.Extend,
+			0,
+			"How much time to add to the current expiry",
+		),
 		cliflags.String(&cmd.OnExpiry, names.OnExpiry, "",
 			"What happens when it expires: stop or delete"),
 	)
-	_ = expireCmd.MarkFlagRequired(names.ExpiresAfter)
+	expireCmd.MarkFlagsOneRequired(names.ExpiresAfter, names.Extend)
+	expireCmd.MarkFlagsMutuallyExclusive(names.ExpiresAfter, names.Extend)
 	return expireCmd
 }
 
 func (cmd *ExpireCmd) run(ctx context.Context, args []string) error {
-	if cmd.After <= 0 {
-		return errors.New("--expires-after must be a positive duration")
+	if cmd.After <= 0 && cmd.Extend <= 0 {
+		return errors.New("--expires-after and --extend take a positive duration")
 	}
 	devsyConfig, err := config.LoadConfig(cmd.Context, cmd.Provider)
 	if err != nil {
@@ -65,6 +73,6 @@ func (cmd *ExpireCmd) run(ctx context.Context, args []string) error {
 		return errors.New("platform workspaces do not support expiry")
 	}
 	return workspace2.SetExpiry(ctx, workspace, workspace2.ExpiryRequest{
-		After: cmd.After, OnExpiry: cmd.OnExpiry,
+		After: cmd.After, Extend: cmd.Extend, OnExpiry: cmd.OnExpiry,
 	})
 }

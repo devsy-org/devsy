@@ -14,6 +14,7 @@ import (
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/internal/table"
 	"github.com/devsy-org/devsy/internal/telemetry"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
@@ -76,20 +77,64 @@ func (cmd *ListCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	failures := setupFailures(devsyConfig.DefaultContext, workspaces)
 	switch mode {
 	case output.ModeJSON:
-		if err := printJSONWorkspaces(devsyConfig, workspaces); err != nil {
+		if err := printJSONWorkspaces(devsyConfig, workspaces, failures); err != nil {
 			return err
 		}
 	case output.ModePlain:
-		printPlainWorkspaces(workspaces)
+		printPlainWorkspaces(workspaces, failures)
 	}
 
 	return nil
 }
 
-func printJSONWorkspaces(devsyConfig *config.Config, workspaces []*provider.Workspace) error {
-	entries := provider.NewWorkspaceListEntries(workspaces)
+type listEntry struct {
+	*provider.WorkspaceListEntry
+
+	SetupFailure *workspacelogs.HookFailure `json:"setupFailure,omitempty"`
+}
+
+func setupFailures(
+	contextName string,
+	workspaces []*provider.Workspace,
+) map[string]workspacelogs.HookFailure {
+	store, err := workspacelogs.OpenDefaultForRead()
+	if err != nil {
+		return nil
+	}
+	uids := make([]string, 0, len(workspaces))
+	for _, entry := range workspaces {
+		uids = append(uids, entry.UID)
+	}
+	return store.LatestHookFailures(contextName, uids)
+}
+
+func listEntries(
+	workspaces []*provider.Workspace,
+	failures map[string]workspacelogs.HookFailure,
+) []listEntry {
+	if workspaces == nil {
+		return nil
+	}
+	entries := make([]listEntry, 0, len(workspaces))
+	for _, ws := range workspaces {
+		entry := listEntry{WorkspaceListEntry: provider.NewWorkspaceListEntry(ws)}
+		if failure, ok := failures[ws.UID]; ok {
+			entry.SetupFailure = &failure
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func printJSONWorkspaces(
+	devsyConfig *config.Config,
+	workspaces []*provider.Workspace,
+	failures map[string]workspacelogs.HookFailure,
+) error {
+	entries := listEntries(workspaces, failures)
 	for _, entry := range entries {
 		masked := *entry.Workspace
 		masked.Provider.Options = provider.MaskPasswordValues(
@@ -114,7 +159,10 @@ func workspaceListName(ws *provider.Workspace) string {
 	return fmt.Sprintf("%s (%s)", label, ws.ID)
 }
 
-func printPlainWorkspaces(workspaces []*provider.Workspace) {
+func printPlainWorkspaces(
+	workspaces []*provider.Workspace,
+	failures map[string]workspacelogs.HookFailure,
+) {
 	showExpiry := slices.ContainsFunc(workspaces, func(entry *provider.Workspace) bool {
 		return entry.ExpiresAt != nil
 	})
@@ -134,6 +182,9 @@ func printPlainWorkspaces(workspaces []*provider.Workspace) {
 		if showExpiry {
 			row = append(row, workspaceExpiry(entry, time.Now()))
 		}
+		if len(failures) > 0 {
+			row = append(row, setupSummary(failures, entry.UID))
+		}
 		tableEntries = append(tableEntries, row)
 	}
 
@@ -150,7 +201,18 @@ func printPlainWorkspaces(workspaces []*provider.Workspace) {
 	if showExpiry {
 		headers = append(headers, "Expires")
 	}
+	if len(failures) > 0 {
+		headers = append(headers, "Setup")
+	}
 	table.Print(headers, tableEntries)
+}
+
+func setupSummary(failures map[string]workspacelogs.HookFailure, uid string) string {
+	failure, ok := failures[uid]
+	if !ok {
+		return ""
+	}
+	return failure.Hook + " failed"
 }
 
 func workspaceExpiry(entry *provider.Workspace, now time.Time) string {

@@ -18,7 +18,7 @@ import {
   agentTaskKeep,
   agentTaskOutput,
   agentTaskStop,
-  workspaceExpire,
+  workspaceExtend,
 } from "$lib/ipc/commands.js"
 import type { InboxItem, InboxKind } from "$lib/stores/inbox.js"
 import { toasts } from "$lib/stores/toasts.js"
@@ -109,10 +109,8 @@ function toggleOutput() {
 function keepLonger() {
   const workspace = item.workspace
   if (!workspace?.expiresAt) return
-  const left = new Date(workspace.expiresAt).getTime() - Date.now()
-  const hours = Math.ceil(Math.max(left, 0) / 3_600_000) + WEEK_HOURS
   act("extend", async () => {
-    await workspaceExpire(workspace.id, hours, workspace.onExpiry)
+    await workspaceExtend(workspace.id, WEEK_HOURS)
     await reloadWorkspaces()
   })
 }

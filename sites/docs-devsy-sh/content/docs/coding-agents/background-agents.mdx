@@ -41,6 +41,7 @@ down when idle also waits for a working agent, for at most 12 hours.
 ```sh
 devsy agent status                       # every running workspace
 devsy agent logs my-workspace --follow   # output, through lost connections
+devsy agent logs my-workspace --tail 50  # only the last 50 lines
 devsy agent wait my-workspace            # returns when the agent stops
 ```
 

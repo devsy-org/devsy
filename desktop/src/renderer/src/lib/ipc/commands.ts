@@ -868,10 +868,9 @@ export async function agentTaskOutput(
   return invoke<string>("agent_task_output", { workspace, name })
 }
 
-export async function workspaceExpire(
+export async function workspaceExtend(
   workspaceId: string,
   hours: number,
-  onExpiry?: string,
 ): Promise<void> {
-  return invoke<void>("workspace_expire", { workspaceId, hours, onExpiry })
+  return invoke<void>("workspace_extend", { workspaceId, hours })
 }
