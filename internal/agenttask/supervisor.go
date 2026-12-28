@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -77,7 +76,7 @@ func (s Store) Stop(ctx context.Context, name string) (*State, error) {
 			return nil, err
 		}
 		name = state.Name
-		if state.Status == StatusInterrupted {
+		if state.Status == StatusInterrupted || state.Status == StatusWaiting {
 			return s.markStopped(name)
 		}
 		if !state.Active() {
@@ -141,10 +140,7 @@ func (s Store) begin(request Request) (*State, error) {
 	for _, other := range all {
 		switch {
 		case other.Active():
-			return nil, fmt.Errorf(
-				"task %s is still working in this folder; wait for it or stop it first",
-				other.Name,
-			)
+			return nil, stillWorking(other.Name)
 		case other.Name == request.Name && !request.Replace:
 			return nil, fmt.Errorf(
 				"task %s already exists (%s); pick another name or replace it",
@@ -158,7 +154,8 @@ func (s Store) begin(request Request) (*State, error) {
 	now := time.Now().UTC()
 	state := &State{
 		Name: request.Name, Agent: request.Agent, Task: request.Task,
-		Command: request.Command, Dir: s.Dir, Status: StatusRunning, Turn: 1,
+		Command: request.Command, ResumeCommand: request.ResumeCommand,
+		SessionFormat: request.SessionFormat, Dir: s.Dir, Status: StatusRunning, Turn: 1,
 		Created: now, Started: now,
 		WaitingExit: request.WaitingExit, LoginExit: request.LoginExit,
 		LoginText: request.LoginText, TimeoutSeconds: request.TimeoutSeconds,
@@ -171,16 +168,50 @@ func (s Store) resume(request Request) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	if state.Active() {
-		return nil, fmt.Errorf("task %s is still running", state.Name)
+	if err := s.resumable(state, request); err != nil {
+		return nil, err
+	}
+	if state.Status == StatusNoLogin && state.SessionID == "" {
+		state.SessionOffset = state.OutputBytes
 	}
 	state.Status, state.Turn = StatusRunning, state.Turn+1
-	state.Answer, state.Question, state.Error = request.Answer, "", ""
+	state.Answer, state.Error, state.Message = request.Answer, "", ""
+	state.Asked, state.Question, state.QuestionID, state.Options = state.Question, "", "", nil
 	state.ExitCode, state.Finished, state.Discarded = nil, nil, false
 	state.Kept, state.KeptBranch, state.KeptCommit = false, "", ""
 	state.SupervisorPID, state.SupervisorTick = 0, ""
 	state.Started = time.Now().UTC()
 	return state, s.save(state)
+}
+
+func (s Store) resumable(state *State, request Request) error {
+	switch {
+	case state.Active():
+		return fmt.Errorf("task %s is still running", state.Name)
+	case request.QuestionID != "" && request.QuestionID != state.QuestionID:
+		return fmt.Errorf(
+			"task %s is no longer asking question %s", state.Name, request.QuestionID)
+	case state.Status == StatusWaiting && strings.TrimSpace(request.Answer) == "":
+		return fmt.Errorf("task %s is waiting for your answer; answer it or stop it", state.Name)
+	}
+	return s.folderFree()
+}
+
+func (s Store) folderFree() error {
+	all, err := s.List()
+	if err != nil {
+		return err
+	}
+	for _, other := range all {
+		if other.Active() {
+			return stillWorking(other.Name)
+		}
+	}
+	return nil
+}
+
+func stillWorking(name string) error {
+	return fmt.Errorf("task %s is still working in this folder; wait for it or stop it first", name)
 }
 
 func (s Store) spawn(ctx context.Context, state *State, env []string) (*State, error) {
@@ -256,11 +287,18 @@ func (s Store) markStopped(name string) (*State, error) {
 	}
 	defer unlock()
 	state, err := s.Observe(name)
-	if err != nil || state.Status != StatusInterrupted {
-		return state, err
+	if err != nil {
+		return nil, err
 	}
-	now := time.Now().UTC()
-	state.Status, state.Finished = StatusStopped, &now
+	switch state.Status {
+	case StatusInterrupted:
+		now := time.Now().UTC()
+		state.Status, state.Finished = StatusStopped, &now
+	case StatusWaiting:
+		withdrawQuestion(state)
+	default:
+		return state, nil
+	}
 	return state, s.save(state)
 }
 
@@ -288,7 +326,10 @@ func (p *stopper) signal(state *State) error {
 }
 
 func within(offset, size int64) int64 {
-	if offset > size || offset < 0 {
+	if offset < 0 {
+		return max(size+offset, 0)
+	}
+	if offset > size {
 		return 0
 	}
 	return offset
@@ -391,152 +432,4 @@ func (v Supervisor) recordBase(ctx context.Context, state *State) {
 		return
 	}
 	state.BaseHead, state.BaseTree = r.head(ctx), tree
-}
-
-type agentResult struct {
-	code     int
-	err      error
-	stopped  bool
-	timedOut bool
-	last     string
-	tail     string
-}
-
-func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
-	out, err := os.OpenFile(v.Store.OutputPath(state.Name),
-		os.O_CREATE|os.O_APPEND|os.O_WRONLY, fileMode)
-	if err != nil {
-		return agentResult{err: err}
-	}
-	defer func() { _ = out.Close() }()
-	writer := newLineWriter(out, maskedValues())
-
-	cmd := agentCommand(ctx, state, writer)
-	if err := cmd.Start(); err != nil {
-		return agentResult{err: err}
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-
-	result := agentResult{}
-	waitErr := result.await(ctx, state, cmd.Process.Pid, done)
-	writer.Flush()
-	result.last, result.tail = writer.last, string(writer.tail)
-	if exit, ok := errors.AsType[*exec.ExitError](waitErr); ok {
-		result.code = exit.ExitCode()
-	} else if waitErr != nil && !errors.Is(waitErr, exec.ErrWaitDelay) {
-		result.err = waitErr
-	}
-	return result
-}
-
-func agentCommand(ctx context.Context, state *State, out io.Writer) *exec.Cmd {
-	//nolint:gosec // G204: the agent command the user chose for this task
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), "sh", "-c", state.Command)
-	cmd.Dir = state.Dir
-	cmd.Env = append(os.Environ(),
-		TaskVariable+"="+state.Task,
-		AnswerVariable+"="+state.Answer,
-		TurnVariable+"="+strconv.Itoa(state.Turn),
-		NameVariable+"="+state.Name,
-	)
-	if state.Answer != "" {
-		cmd.Stdin = strings.NewReader(state.Answer + "\n")
-	}
-	cmd.Stdout, cmd.Stderr = out, out
-	cmd.WaitDelay = waitDelay
-	ownGroup(cmd)
-	return cmd
-}
-
-func (result *agentResult) await(
-	ctx context.Context,
-	state *State,
-	pid int,
-	done <-chan error,
-) error {
-	var timeout <-chan time.Time
-	if state.TimeoutSeconds > 0 {
-		timer := time.NewTimer(time.Duration(state.TimeoutSeconds) * time.Second)
-		defer timer.Stop()
-		timeout = timer.C
-	}
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		result.stopped = true
-	case <-timeout:
-		result.timedOut = true
-	}
-	return endGroup(pid, done)
-}
-
-func endGroup(pid int, done <-chan error) error {
-	signalGroup(pid, softSignal)
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(killAfter):
-		signalGroup(pid, hardSignal)
-		return <-done
-	}
-}
-
-func (v Supervisor) settle(state *State, result agentResult) {
-	now := time.Now().UTC()
-	state.Finished, state.KeepsAwake = &now, false
-	code := result.code
-	state.ExitCode = &code
-	state.Status, state.Error = classify(state, result)
-	if state.Status == StatusWaiting {
-		state.Question = result.last
-	}
-	if state.BaseTree == "" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	r := repo{dir: state.Dir}
-	after, err := r.snapshot(ctx, v.Store.taskDir(state.Name))
-	if err != nil {
-		v.note("summarise the change: %v", err)
-		return
-	}
-	total, err := r.stat(ctx, state.BaseTree, after)
-	if err != nil {
-		v.note("summarise the change: %v", err)
-		return
-	}
-	state.Files, state.Added, state.Removed = total.files, total.added, total.removed
-}
-
-func classify(state *State, result agentResult) (status Status, text string) {
-	switch {
-	case result.stopped:
-		return StatusStopped, "stopped before the agent finished"
-	case result.timedOut:
-		return StatusFailed, fmt.Sprintf("the agent did not finish in %ds", state.TimeoutSeconds)
-	case result.err != nil:
-		return StatusFailed, "run the agent: " + result.err.Error()
-	case result.code == 0:
-		return StatusDone, ""
-	case state.WaitingExit != 0 && result.code == state.WaitingExit:
-		return StatusWaiting, ""
-	case notSignedIn(state, result.code, result.tail):
-		return StatusNoLogin, "the agent is not signed in"
-	}
-	return StatusFailed, fmt.Sprintf("the agent exited with code %d", result.code)
-}
-
-func notSignedIn(state *State, code int, tail string) bool {
-	if state.LoginExit != 0 && code == state.LoginExit {
-		return true
-	}
-	for _, text := range state.LoginText {
-		if strings.Contains(tail, text) {
-			return true
-		}
-	}
-	return false
 }

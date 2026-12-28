@@ -231,7 +231,14 @@ async function showDiff(task: AgentTask) {
           </p>
           {#if task.status === "waiting" && task.question}
             <p class="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm [overflow-wrap:anywhere]">{task.question}</p>
-            <form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); const answer = (answers[task.name] ?? "").trim(); if (answer) act(`answer-${task.name}`, async () => { await agentTaskAnswer(workspaceId, task.name, answer); answers = { ...answers, [task.name]: "" } }) }}>
+            {#if task.options?.length}
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Choices for {task.name}">
+                {#each task.options as option, choice (choice)}
+                  <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal text-left" disabled={busy !== "" || !running} onclick={() => act(`answer-${task.name}`, () => agentTaskAnswer(workspaceId, task.name, option, task.questionId))}>{option}</Button>
+                {/each}
+              </div>
+            {/if}
+            <form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); const answer = (answers[task.name] ?? "").trim(); if (answer) act(`answer-${task.name}`, async () => { await agentTaskAnswer(workspaceId, task.name, answer, task.questionId); answers = { ...answers, [task.name]: "" } }) }}>
               <Input aria-label="Answer for {task.name}" value={answers[task.name] ?? ""} oninput={(event) => (answers = { ...answers, [task.name]: event.currentTarget.value })} placeholder="Your answer" class="h-8 text-sm" />
               <Button type="submit" size="sm" disabled={busy !== "" || !running}>
                 {#if busy === `answer-${task.name}`}<Spinner />{/if}
@@ -259,6 +266,12 @@ async function showDiff(task: AgentTask) {
                 Stop
               </Button>
             {:else}
+              {#if task.status === "waiting"}
+                <Button size="sm" variant="ghost" disabled={busy !== "" || !running} onclick={() => act(`stop-${task.name}`, () => agentTaskStop(workspaceId, task.name))}>
+                  {#if busy === `stop-${task.name}`}<Spinner />{/if}
+                  Dismiss question
+                </Button>
+              {/if}
               {#if index === 0 && task.files > 0 && !task.discarded}
                 <Button size="sm" variant="outline" aria-expanded={diffTask === task.name} disabled={busy !== "" || !running} onclick={() => showDiff(task)}>
                   {#if busy === `diff-${task.name}`}<Spinner />{/if}

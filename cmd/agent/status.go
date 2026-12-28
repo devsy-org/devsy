@@ -23,6 +23,9 @@ func describe(state *agenttask.State) string {
 	switch {
 	case state.Status == agenttask.StatusWaiting && state.Question != "":
 		text += ": " + state.Question
+		if len(state.Options) > 0 {
+			text += " [" + strings.Join(state.Options, " / ") + "]"
+		}
 	case state.Error != "":
 		text += ": " + state.Error
 	}

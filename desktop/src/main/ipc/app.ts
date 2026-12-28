@@ -1,5 +1,5 @@
 import { join } from "node:path"
-import { app, dialog, ipcMain } from "electron"
+import { app, dialog, ipcMain, shell } from "electron"
 import { isAppNavigationRequest } from "../../shared/app-route.js"
 import { rendererEvent, trackEvent } from "../analytics.js"
 import { sanitizeAppSettingsPatch } from "../app-settings.js"
@@ -75,6 +75,15 @@ export function registerAppIpc(
   })
 
   // ── System ──
+  ipcMain.handle("state_reload", async () => {
+    await deps.reloadState?.()
+  })
+
+  ipcMain.handle("logs_open", async () => {
+    const failure = await shell.openPath(app.getPath("logs"))
+    if (failure) throw new Error(failure)
+  })
+
   ipcMain.handle("devsy_version", async () => {
     return cli.runRaw(["--version"])
   })

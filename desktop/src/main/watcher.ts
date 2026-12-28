@@ -11,6 +11,11 @@ import { sendRendererEvent } from "./renderer-events.js"
 import type { DaemonState, Machine, Workspace } from "./state.js"
 import type { WorkspaceJobs } from "./workspace-jobs.js"
 import { normalizeWorkspaceStatus } from "./workspace-status.js"
+import {
+  type ReportedTask,
+  type StreamEvent,
+  WorkspaceStream,
+} from "./workspace-stream.js"
 
 const WORKSPACE_POLL_INTERVAL_MS = 3000
 const WORKSPACE_STATUS_INTERVAL_MS = 10_000
@@ -24,6 +29,14 @@ interface WatcherDeps {
   getMainWindow: () => BrowserWindow | null
   providerJobs: ProviderJobs
   workspaceJobs: WorkspaceJobs
+  agentTasks?: AgentTaskSink
+}
+
+export interface AgentTaskSink {
+  apply: (workspace: string, reported: ReportedTask[]) => void
+  forget: (workspace: string) => void
+  retain: (workspaces: string[]) => void
+  follow: (streaming: boolean) => void
 }
 
 interface ContextEntry {
@@ -61,11 +74,15 @@ export function isIgnoredWatchPath(
   )
 }
 
+const CLI_UNAVAILABLE =
+  "Devsy's command line tool could not be started. Reinstall Devsy, then try again."
+
 function loadErrorMessage(error: unknown): string {
   const cliMessage = (error as { cliError?: { message?: string } } | null)
     ?.cliError?.message
   if (cliMessage) return cliMessage
-  return error instanceof Error ? error.message : String(error)
+  const message = error instanceof Error ? error.message : String(error)
+  return /^spawn .+ (ENOENT|EACCES)$/.test(message) ? CLI_UNAVAILABLE : message
 }
 
 export function isContextConfigPath(path: string): boolean {
@@ -101,6 +118,8 @@ export class Watcher {
   private workspaceRevision = 0
   private workspaceLoadError: string | undefined
   private providerLoadError: string | undefined
+  private machineLoadError: string | undefined
+  private contextLoadError: string | undefined
   private polling = false
   private pollQueued = false
   private providerPollQueued = false
@@ -115,6 +134,10 @@ export class Watcher {
   private workspaceStatusChain: Promise<void> = Promise.resolve()
   private workspaceStatusPolling = false
   private statusFailures = new Map<string, { count: number; retryAt: number }>()
+
+  private stream: WorkspaceStream | null = null
+  private streamLive = false
+  private streamed = new Map<string, string | undefined>()
 
   constructor(private deps: WatcherDeps) {}
 
@@ -144,12 +167,73 @@ export class Watcher {
       )
     }
 
-    return this.pollOnce().then(() => {
-      void this.refreshWorkspaceStatuses()
+    return this.pollOnce().then(async () => {
+      await this.refreshWorkspaceStatuses()
+      this.startStream()
     })
   }
 
+  private startStream(): void {
+    if (!this.pollTimer) return
+    this.stream = new WorkspaceStream(
+      () => this.deps.cli.stream(["workspace", "watch", "--exit-with-stdin"]),
+      {
+        event: (event) => this.onStreamEvent(event),
+        down: () => this.onStreamDown(),
+      },
+    )
+    this.stream.start()
+  }
+
+  private onStreamEvent(event: StreamEvent): void {
+    switch (event.kind) {
+      case "workspace":
+        this.onStreamedWorkspace(event.workspace.id, event.workspace.state)
+        break
+      case "workspaceRemoved":
+        this.streamed.delete(event.id)
+        this.deps.agentTasks?.forget(event.id)
+        this.schedulePoll(false)
+        break
+      case "agentTasks":
+        this.deps.agentTasks?.apply(event.workspace, event.tasks)
+        break
+      case "synced":
+        this.streamLive = true
+        this.deps.agentTasks?.retain([...this.streamed.keys()])
+        this.deps.agentTasks?.follow(true)
+        break
+    }
+  }
+
+  private onStreamedWorkspace(id: string, state: string | undefined): void {
+    this.streamed.set(id, state)
+    const listed = this.deps.state.workspaceList().some((ws) => ws.id === id)
+    if (!listed) this.schedulePoll(false)
+    else if (state && this.deps.state.updateWorkspaceStatus(id, state)) {
+      this.statusFailures.delete(id)
+      this.broadcastWorkspaces()
+    }
+  }
+
+  private applyStreamedStatuses(): boolean {
+    let changed = false
+    for (const [id, state] of this.streamed) {
+      if (state && this.deps.state.updateWorkspaceStatus(id, state))
+        changed = true
+    }
+    return changed
+  }
+
+  private onStreamDown(): void {
+    this.streamLive = false
+    this.streamed.clear()
+    this.deps.agentTasks?.follow(false)
+  }
+
   stop(): void {
+    this.stream?.stop()
+    this.stream = null
     if (this.pollTimer) {
       clearInterval(this.pollTimer)
       this.pollTimer = null
@@ -230,6 +314,15 @@ export class Watcher {
     await this.queueWorkspacePoll(true)
   }
 
+  async reload(): Promise<void> {
+    await Promise.allSettled([
+      this.queueWorkspacePoll(),
+      this.queueProviderPoll(),
+      this.pollMachines(),
+      this.pollContexts(),
+    ])
+  }
+
   async refreshWorkspaceStatus(workspaceId: string): Promise<void> {
     await this.queueWorkspaceStatusPoll([workspaceId], true)
   }
@@ -291,7 +384,11 @@ export class Watcher {
       const requested =
         workspaceIds ?? this.deps.state.workspaceList().map((ws) => ws.id)
       const ids = scheduled
-        ? requested.filter((id) => this.statusBackoffElapsed(id))
+        ? requested.filter(
+            (id) =>
+              !(this.streamLive && this.streamed.has(id)) &&
+              this.statusBackoffElapsed(id),
+          )
         : requested
       const concurrency = 6
       let next = 0
@@ -372,7 +469,8 @@ export class Watcher {
         return
       }
       this.pruneStatusFailures(workspaces)
-      const changed = this.deps.state.updateWorkspaces(workspaces)
+      const listChanged = this.deps.state.updateWorkspaces(workspaces)
+      const changed = this.applyStreamedStatuses() || listChanged
       const recovered = this.workspaceLoadError !== undefined
       this.workspaceLoadError = undefined
       if (changed || recovered) {
@@ -472,14 +570,21 @@ export class Watcher {
         () => this.deps.cli.run<Machine[]>(["machine", "list"]),
       )
       const changed = this.deps.state.updateMachines(machines)
-      if (changed) {
-        this.send("machines-changed", {
-          machines: this.deps.state.machineList(),
-        })
-      }
-    } catch {
-      // Silently ignore poll failures
+      const recovered = this.machineLoadError !== undefined
+      this.machineLoadError = undefined
+      if (changed || recovered) this.broadcastMachines()
+    } catch (error) {
+      mainLog.warn("[watcher] machine poll failed", error)
+      this.machineLoadError = loadErrorMessage(error)
+      this.broadcastMachines()
     }
+  }
+
+  private broadcastMachines(): void {
+    this.send("machines-changed", {
+      machines: this.deps.state.machineList(),
+      loadError: this.machineLoadError,
+    })
   }
 
   private async pollContexts(): Promise<void> {
@@ -491,15 +596,25 @@ export class Watcher {
       )
       const active = entries.find((e) => e.default)?.name ?? ""
       const contexts = entries.map((e) => ({ name: e.name }))
+      const previous = this.deps.state.currentContext()
       const changed = this.deps.state.updateContexts(contexts, active)
-      if (changed) {
-        const { contexts: ctxList, activeContext } =
-          this.deps.state.contextList()
-        this.send("contexts-changed", { contexts: ctxList, activeContext })
-      }
-    } catch {
-      // Silently ignore poll failures
+      if (previous && previous !== this.deps.state.currentContext())
+        this.stream?.restart()
+      const recovered = this.contextLoadError !== undefined
+      this.contextLoadError = undefined
+      if (changed || recovered) this.broadcastContexts()
+    } catch (error) {
+      mainLog.warn("[watcher] context poll failed", error)
+      this.contextLoadError = loadErrorMessage(error)
+      this.broadcastContexts()
     }
+  }
+
+  private broadcastContexts(): void {
+    this.send("contexts-changed", {
+      ...this.deps.state.contextList(),
+      loadError: this.contextLoadError,
+    })
   }
 
   private send(channel: string, payload: unknown): void {

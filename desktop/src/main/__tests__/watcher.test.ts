@@ -1,6 +1,8 @@
+import { EventEmitter } from "node:events"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { PassThrough } from "node:stream"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { DaemonState } from "../state.js"
@@ -43,6 +45,7 @@ function makeWatcher(
       return Promise.resolve([])
     }),
     runRaw: vi.fn(runRaw),
+    stream: vi.fn(() => Object.assign(new EventEmitter(), { kill: vi.fn() })),
   }
   const providerJobs = { snapshot: vi.fn().mockReturnValue({}) }
   const workspaceJobs = new WorkspaceJobs()
@@ -787,5 +790,98 @@ describe("scheduled provider polls", () => {
 
     watcher.stop()
     rmSync(home, { recursive: true, force: true })
+  })
+})
+
+describe("workspace status stream", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("applies streamed states and stops polling the workspaces it covers", async () => {
+    vi.useFakeTimers()
+    const stdout = new PassThrough()
+    const child = Object.assign(new EventEmitter(), {
+      stdout,
+      stderr: new PassThrough(),
+      stdin: new PassThrough(),
+      kill: vi.fn(),
+    })
+    const workspaces = [{ id: "a", status: "Stopped" }]
+    const window = {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      isMinimized: () => false,
+      webContents: { send: vi.fn(), isDestroyed: () => false },
+    }
+    const { watcher, cli, state } = makeWatcher(
+      async () => ({}),
+      workspaces,
+      async () => '{"state":"Stopped"}',
+      () => window,
+    )
+    Object.assign(cli, { stream: vi.fn(() => child) })
+    Object.assign(state, {
+      updateMachines: vi.fn().mockReturnValue(false),
+      updateContexts: vi.fn().mockReturnValue(false),
+      currentContext: vi.fn().mockReturnValue("default"),
+    })
+    await watcher.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(cli.stream).toHaveBeenCalledWith([
+      "workspace",
+      "watch",
+      "--exit-with-stdin",
+    ])
+
+    stdout.write(
+      '{"kind":"workspace","schemaVersion":1,"workspace":{"id":"a","state":"Running"}}\n{"kind":"synced","schemaVersion":1}\n',
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(state.updateWorkspaceStatus).toHaveBeenCalledWith("a", "Running")
+
+    cli.runRaw.mockClear()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(cli.runRaw).not.toHaveBeenCalled()
+
+    child.emit("close", 1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(cli.runRaw).toHaveBeenCalled()
+    watcher.stop()
+  })
+})
+
+describe("Watcher.reload", () => {
+  it("reports machine and context failures, then clears them on recovery", async () => {
+    const send = vi.fn()
+    let broken = true
+    const cli = {
+      run: vi.fn(async (args: string[]) => {
+        if (broken && (args[0] === "machine" || args[0] === "context"))
+          throw new Error("spawn devsy ENOENT")
+        return args[0] === "provider" ? {} : []
+      }),
+    }
+    const watcher = new Watcher({
+      cli: cli as never,
+      state: new DaemonState(),
+      getMainWindow: (() => ({
+        isDestroyed: () => false,
+        webContents: { send },
+      })) as never,
+      providerJobs: { snapshot: () => ({}) } as never,
+      workspaceJobs: new WorkspaceJobs(),
+    })
+    const last = (channel: string) =>
+      send.mock.calls.filter(([name]) => name === channel).at(-1)?.[1]
+
+    await watcher.reload()
+    for (const channel of ["machines-changed", "contexts-changed"])
+      expect(last(channel).loadError).toContain("could not be started")
+
+    broken = false
+    await watcher.reload()
+    for (const channel of ["machines-changed", "contexts-changed"])
+      expect(last(channel).loadError).toBeUndefined()
   })
 })

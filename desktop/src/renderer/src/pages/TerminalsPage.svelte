@@ -5,6 +5,9 @@ import {
   Monitor,
   X,
   SquareTerminal,
+  Search,
+  AArrowDown,
+  AArrowUp,
 } from "@lucide/svelte"
 import {
   terminalCreate,
@@ -16,8 +19,19 @@ import {
   addTerminal,
   removeTerminal,
   renameTerminal,
+  requestedTerminal,
 } from "$lib/stores/terminals.js"
-import { destroyTerminalInstance } from "$lib/stores/terminal-instances.js"
+import {
+  destroyTerminalInstance,
+  getTerminalInstance,
+} from "$lib/stores/terminal-instances.js"
+import {
+  changeTerminalFontSize,
+  MAX_TERMINAL_FONT_SIZE,
+  MIN_TERMINAL_FONT_SIZE,
+  terminalFontSize,
+} from "$lib/stores/terminal-font.js"
+import { terminalShortcutLabel } from "$lib/utils/terminal-shortcuts.js"
 import { workspaces } from "$lib/stores/workspaces.js"
 import { workspaceLabel } from "$lib/utils/workspaceLabel.js"
 import TerminalComponent from "$lib/components/terminal/Terminal.svelte"
@@ -50,6 +64,12 @@ onMount(() => {
   if (!activeSessionId && $terminals.length > 0) {
     activeSessionId = $terminals.at(-1)?.id
   }
+})
+
+$effect(() => {
+  if (!$requestedTerminal) return
+  activeSessionId = $requestedTerminal
+  requestedTerminal.set(undefined)
 })
 
 let runningWorkspaces = $derived(
@@ -98,15 +118,21 @@ async function closeSession(id: string) {
   }
 }
 
-function handleExit(exitCode?: number) {
+function resizeText(delta: number) {
+  changeTerminalFontSize(delta)
+  if (activeSessionId) getTerminalInstance(activeSessionId)?.term.focus()
+}
+
+function handleExit(id: string, exitCode?: number) {
   if (exitCode === -1)
     toasts.error(
       "The connection failed. The workspace may not be running or its SSH server is not available.",
     )
-  if (activeSessionId) {
-    const idx = $terminals.findIndex((t) => t.id === activeSessionId)
-    destroyTerminalInstance(activeSessionId)
-    removeTerminal(activeSessionId)
+  const idx = $terminals.findIndex((t) => t.id === id)
+  if (idx === -1) return
+  destroyTerminalInstance(id)
+  removeTerminal(id)
+  if (activeSessionId === id) {
     const remaining = $terminals
     activeSessionId =
       remaining.length > 0
@@ -117,6 +143,7 @@ function handleExit(exitCode?: number) {
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
+  <h1 class="sr-only">Terminals</h1>
   <!-- Tab bar -->
   <div class="flex items-center gap-1 border-b bg-muted/30 px-2">
     <!-- Tabs -->
@@ -159,7 +186,7 @@ function handleExit(exitCode?: number) {
 
           <button
             type="button"
-            class="ml-auto shrink-0 rounded p-0.5 opacity-0 transition-opacity hover:bg-muted group-hover/tab:opacity-60 hover:!opacity-100"
+            class="ml-auto shrink-0 rounded p-0.5 opacity-0 transition-opacity hover:bg-muted group-hover/tab:opacity-60 hover:!opacity-100 focus-visible:!opacity-100"
             title="Close"
             aria-label="Close {session.label}"
             onclick={(e) => { e.stopPropagation(); closeSession(session.id) }}
@@ -174,6 +201,19 @@ function handleExit(exitCode?: number) {
 
     <!-- Actions -->
     <div class="flex shrink-0 items-center gap-0.5">
+      {#if $terminals.length > 0}
+        <Button variant="ghost" size="icon-sm" onclick={() => activeSessionId && getTerminalInstance(activeSessionId)?.openSearch?.()} title="Find in output ({terminalShortcutLabel('find')})" aria-label="Find in output">
+          <Search class="h-4 w-4" />
+        </Button>
+        <Button variant="ghost" size="icon-sm" onclick={() => resizeText(-1)} disabled={$terminalFontSize <= MIN_TERMINAL_FONT_SIZE} title="Smaller text ({terminalShortcutLabel('font-smaller')})" aria-label="Smaller text">
+          <AArrowDown class="h-4 w-4" />
+        </Button>
+        <Button variant="ghost" size="icon-sm" onclick={() => resizeText(1)} disabled={$terminalFontSize >= MAX_TERMINAL_FONT_SIZE} title="Larger text ({terminalShortcutLabel('font-larger')})" aria-label="Larger text">
+          <AArrowUp class="h-4 w-4" />
+        </Button>
+        <Separator orientation="vertical" class="mx-1 h-5" />
+      {/if}
+
       <Button variant="ghost" size="icon-sm" onclick={createShell} title="New shell" aria-label="New shell">
         <Plus class="h-4 w-4" />
       </Button>
@@ -209,7 +249,7 @@ function handleExit(exitCode?: number) {
     <div class="relative min-h-0 flex-1 m-2 rounded-lg border border-border overflow-hidden">
       {#each $terminals as session (session.id)}
         <div class="absolute inset-0" class:hidden={session.id !== activeSessionId}>
-          <TerminalComponent sessionId={session.id} active={session.id === activeSessionId} onExit={handleExit} onGpgForwardFailed={(reason) => toasts.error(`GPG agent forwarding is unavailable for ${session.label}: ${reason}. The terminal will continue without GPG signing.`)} />
+          <TerminalComponent sessionId={session.id} active={session.id === activeSessionId} onExit={(exitCode) => handleExit(session.id, exitCode)} onGpgForwardFailed={(reason) => toasts.error(`GPG agent forwarding is unavailable for ${session.label}: ${reason}. The terminal will continue without GPG signing.`)} />
         </div>
       {/each}
     </div>

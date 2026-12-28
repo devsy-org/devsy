@@ -204,6 +204,7 @@ type follower struct {
 	name      string
 	out       io.Writer
 	untilDone bool
+	retry     bool
 	offset    int64
 	delay     time.Duration
 	warned    bool
@@ -215,10 +216,17 @@ func (c *client) follow(
 	out io.Writer,
 	untilDone bool,
 ) (*agenttask.State, error) {
-	f := &follower{
+	return c.follower(target, out, untilDone).run(ctx)
+}
+
+func (c *client) follower(target [2]string, out io.Writer, untilDone bool) *follower {
+	return &follower{
 		client: c, workspace: target[0], name: target[1],
 		out: out, untilDone: untilDone, delay: retryFirst,
 	}
+}
+
+func (f *follower) run(ctx context.Context) (*agenttask.State, error) {
 	for {
 		state, err := f.step(ctx)
 		if !errors.Is(err, errMore) {
@@ -262,7 +270,7 @@ func (f *follower) step(ctx context.Context) (*agenttask.State, error) {
 }
 
 func (f *follower) lost(ctx context.Context, err error) error {
-	if !f.untilDone || !retryable(err) {
+	if (!f.untilDone && !f.retry) || !retryable(err) {
 		return err
 	}
 	if !f.warned {

@@ -18,7 +18,7 @@ import {
   agentTaskKeep,
   agentTaskOutput,
   agentTaskStop,
-  workspaceExpire,
+  workspaceExtend,
 } from "$lib/ipc/commands.js"
 import type { InboxItem, InboxKind } from "$lib/stores/inbox.js"
 import { toasts } from "$lib/stores/toasts.js"
@@ -109,23 +109,29 @@ function toggleOutput() {
 function keepLonger() {
   const workspace = item.workspace
   if (!workspace?.expiresAt) return
-  const left = new Date(workspace.expiresAt).getTime() - Date.now()
-  const hours = Math.ceil(Math.max(left, 0) / 3_600_000) + WEEK_HOURS
   act("extend", async () => {
-    await workspaceExpire(workspace.id, hours, workspace.onExpiry)
+    await workspaceExtend(workspace.id, WEEK_HOURS)
     await reloadWorkspaces()
+  })
+}
+
+function reply(text: string) {
+  const current = task
+  if (!text || !current) return
+  act("answer", async () => {
+    await agentTaskAnswer(
+      current.workspace,
+      current.name,
+      text,
+      current.questionId,
+    )
+    answer = ""
   })
 }
 
 function send(event: SubmitEvent) {
   event.preventDefault()
-  const text = answer.trim()
-  const current = task
-  if (!text || !current) return
-  act("answer", async () => {
-    await agentTaskAnswer(current.workspace, current.name, text)
-    answer = ""
-  })
+  reply(answer.trim())
 }
 
 function review() {
@@ -157,6 +163,7 @@ function review() {
             Send
           </Button>
         </form>
+        <Button variant="ghost" size="sm" aria-label="Dismiss the question from {item.title}" disabled={blocked} onclick={() => act("stop", () => agentTaskStop(task.workspace, task.name))}>Dismiss</Button>
       {:else if task && item.kind === "changes"}
         <Button variant="outline" size="sm" aria-expanded={diff !== undefined} disabled={blocked} onclick={review}>
           {#if busy === "diff"}<Spinner />{/if}
@@ -181,6 +188,13 @@ function review() {
       {/if}
     </div>
   </div>
+  {#if task && item.kind === "question" && task.options?.length}
+    <div class="flex flex-wrap gap-2 pl-8" role="group" aria-label="Choices for {item.title}">
+      {#each task.options as option, index (index)}
+        <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal text-left" disabled={blocked} onclick={() => reply(option)}>{option}</Button>
+      {/each}
+    </div>
+  {/if}
   {#if task && stopped && (item.kind === "question" || item.kind === "changes")}
     <p class="text-xs text-muted-foreground">Start the workspace to answer or review.</p>
   {/if}

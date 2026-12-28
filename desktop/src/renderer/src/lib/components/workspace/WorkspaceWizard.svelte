@@ -48,7 +48,10 @@ import {
   getHostPlatform,
   getImagePlatforms,
 } from "$lib/ipc/commands.js"
-import { buildWorkspaceSource } from "$lib/utils/workspace-source.js"
+import {
+  buildWorkspaceSource,
+  stripCloneCommand,
+} from "$lib/utils/workspace-source.js"
 import type {
   WorkspaceSourceType,
   GitRefType,
@@ -85,6 +88,13 @@ import {
   uniqueWorkspaceId,
   workspaceIdRule,
 } from "$lib/utils/workspace-id.js"
+import {
+  lastUsedProvider,
+  loadLaunchHistory,
+  recentSourceLabel,
+  recentSources,
+  recordLaunch,
+} from "$lib/utils/workspace-history.js"
 import {
   findAliasConflict,
   findLabelConflict,
@@ -254,10 +264,21 @@ let currentStep = $state<Step>("form")
 let editorOpen = $state(false)
 let namesOpen = $state(false)
 
-// Form state
-let selectedProvider = $state(
-  $providers.find((p) => p.isDefault && p.state?.initialized)?.name ?? "",
-)
+function preferredProvider(): string {
+  const ready = $providers
+    .filter((p) => p.state?.initialized)
+    .map((p) => p.name)
+  const query = window.location.hash.split("?")[1] ?? ""
+  const requested = new URLSearchParams(query).get("provider") ?? ""
+  if (ready.includes(requested)) return requested
+  return (
+    $providers.find((p) => p.isDefault && p.state?.initialized)?.name ??
+    lastUsedProvider($workspaces, ready)
+  )
+}
+
+let history = $state(loadLaunchHistory())
+let selectedProvider = $state(preferredProvider())
 let sourceType = $state<WorkspaceSourceType>("git")
 let repoUrl = $state("")
 let localPath = $state("")
@@ -270,8 +291,8 @@ let devcontainerValue = $state("")
 let prebuildRepository = $state("")
 let workspaceFolder = $state("")
 let advancedOpen = $state(false)
-let selectedIde = $state("none")
-let selectedAgents = $state<string[]>([])
+let selectedIde = $state(loadLaunchHistory().ide)
+let selectedAgents = $state<string[]>(loadLaunchHistory().agents)
 let machineProfile = $state("")
 let expiresAfter = $state("")
 let onExpiry = $state<OnExpiry>("stop")
@@ -312,6 +333,14 @@ let primarySourceValue = $derived(
     : sourceType === "local"
       ? localPath.trim()
       : imageRef.trim(),
+)
+
+let recent = $derived(recentSources(sourceType, $workspaces, history))
+
+let templateName = $derived(
+  sourceType === "git"
+    ? TEMPLATES.find((t) => t.source === repoUrl.trim())?.name
+    : undefined,
 )
 
 let sourceHasSpaces = $derived(
@@ -421,7 +450,9 @@ let filteredIdes = $derived(
 let resolvedId = $derived(
   workspaceName ||
     (primarySourceValue
-      ? uniquifyName(deriveWorkspaceNameFromSource(assembled.source))
+      ? uniquifyName(
+          deriveWorkspaceNameFromSource(templateName ?? assembled.source),
+        )
       : ""),
 )
 
@@ -534,8 +565,12 @@ let canCreate = $derived(
 )
 
 $effect(() => {
-  if (open && !selectedProvider && initializedProviders.length === 1)
+  if (!open || selectedProvider) return
+  if (initializedProviders.length === 1) {
     selectedProvider = initializedProviders[0].name
+    return
+  }
+  selectedProvider = untrack(preferredProvider)
 })
 
 function clearWatchdog() {
@@ -549,8 +584,9 @@ function reset() {
   currentStep = "form"
   editorOpen = false
   namesOpen = false
-  selectedProvider =
-    $providers.find((p) => p.isDefault && p.state?.initialized)?.name ?? ""
+  const launchHistory = loadLaunchHistory()
+  history = launchHistory
+  selectedProvider = preferredProvider()
   sourceType = "git"
   repoUrl = ""
   localPath = ""
@@ -563,8 +599,8 @@ function reset() {
   prebuildRepository = ""
   workspaceFolder = ""
   advancedOpen = false
-  selectedIde = "none"
-  selectedAgents = []
+  selectedIde = launchHistory.ide
+  selectedAgents = [...launchHistory.agents]
   machineProfile = ""
   expiresAfter = ""
   onExpiry = "stop"
@@ -1041,17 +1077,52 @@ function createOnEnter(event: KeyboardEvent) {
 function create() {
   if (!canCreate) return
   workspaceName = resolvedId
+  recordLaunch({
+    type: sourceType,
+    value: primarySourceValue,
+    ide: selectedIde,
+    agents: [...selectedAgents],
+  })
   currentStep = "launch"
   handleLaunch()
 }
 
-function selectTemplate(t: { name: string; source: string }) {
-  repoUrl = t.source
-  if (!workspaceName) {
-    workspaceName = uniquifyName(deriveWorkspaceId(t.name))
-  }
+function selectRecent(value: string) {
+  if (sourceType === "git") repoUrl = value
+  else if (sourceType === "local") localPath = value
+  else imageRef = value
+}
+
+function focusSource(event: Event) {
+  const input = document.getElementById("workspace-repository-url")
+  if (!input) return
+  event.preventDefault()
+  input.focus()
 }
 </script>
+
+{#snippet recentSection(label: string, selected: string)}
+  {#if recent.length > 0}
+    <div class="space-y-2">
+      <h3 class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Recent</h3>
+      <ul aria-label={label} class="flex flex-wrap gap-2">
+        {#each recent as value (value)}
+          <li class="min-w-0 max-w-full">
+            <button
+              type="button"
+              aria-pressed={selected === value}
+              title={value}
+              class="block max-w-full truncate rounded-lg border bg-card px-2.5 py-1.5 font-mono text-xs transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring {selected === value ? 'border-primary ring-1 ring-primary' : ''}"
+              onclick={() => selectRecent(value)}
+            >
+              {recentSourceLabel(sourceType, value)}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+{/snippet}
 
 {#snippet advancedSection(isGit: boolean)}
   <div>
@@ -1191,7 +1262,7 @@ function selectTemplate(t: { name: string; source: string }) {
 {/snippet}
 
 <Dialog.Root {open} onOpenChange={handleOpenChange}>
-  <Dialog.Content class="{currentStep === 'launch' ? 'sm:max-w-2xl' : 'sm:max-w-4xl'} max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
+  <Dialog.Content onOpenAutoFocus={focusSource} class="{currentStep === 'launch' ? 'sm:max-w-2xl' : 'sm:max-w-4xl'} max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
     <Dialog.Header class="border-b px-6 pt-5 pb-3 text-left">
       <Dialog.Title class="text-xl font-semibold tracking-tight">Create Workspace</Dialog.Title>
       <Dialog.Description class="mt-1 text-sm text-muted-foreground">
@@ -1233,7 +1304,7 @@ function selectTemplate(t: { name: string; source: string }) {
                   aria-describedby="workspace-repository-help"
                   placeholder="github.com/org/repo"
                   value={repoUrl}
-                  oninput={(e) => (repoUrl = e.currentTarget.value)}
+                  oninput={(e) => (repoUrl = stripCloneCommand(e.currentTarget.value))}
                   onkeydown={createOnEnter}
                   aria-invalid={sourceHasSpaces}
                 />
@@ -1243,7 +1314,9 @@ function selectTemplate(t: { name: string; source: string }) {
                 <p id="workspace-repository-help" class="text-xs text-muted-foreground">Enter a repository URL, or choose a template below.</p>
               </div>
 
-              <div class="space-y-2">
+              {@render recentSection("Recent repositories", repoUrl)}
+
+              <div class="space-y-2" data-testid="quick-start">
                 <h3 class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Quick Start Templates</h3>
                 <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {#each TEMPLATES as template (template.name)}
@@ -1251,7 +1324,7 @@ function selectTemplate(t: { name: string; source: string }) {
                       type="button"
                       aria-pressed={repoUrl === template.source}
                       class="flex min-w-0 items-center gap-2 rounded-lg border bg-card p-2 text-left text-sm transition-colors hover:bg-accent/50 {repoUrl === template.source ? 'border-primary ring-1 ring-primary' : ''}"
-                      onclick={() => selectTemplate(template)}
+                      onclick={() => (repoUrl = template.source)}
                     >
                       <LanguageIcon name={template.name} class="h-6 w-6 shrink-0" />
                       <span class="truncate text-xs">{template.name}</span>
@@ -1284,12 +1357,15 @@ function selectTemplate(t: { name: string; source: string }) {
                 </p>
               </div>
 
+              {@render recentSection("Recent folders", localPath)}
+
               {@render advancedSection(false)}
             </div>
 
           <!-- IMAGE -->
           {:else}
             <div class="space-y-4 pt-2" data-testid="source-panel">
+              {@render recentSection("Recent images", imageRef)}
               <ImagePicker bind:value={imageRef} />
             </div>
           {/if}

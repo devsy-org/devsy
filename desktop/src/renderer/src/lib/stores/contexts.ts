@@ -7,6 +7,7 @@ import type { Context } from "$lib/types/index.js"
 export const contexts = writable<Context[]>([])
 export const activeContext = writable<string>("")
 export const contextsLoading = writable(true)
+export const contextsLoadError = writable<string | undefined>(undefined)
 
 let unlisten: UnlistenFn | null = null
 
@@ -33,7 +34,8 @@ export async function initContexts() {
   }
 
   try {
-    unlisten = await onContextsChanged((updated, active) => {
+    unlisten = await onContextsChanged((updated, active, loadError) => {
+      contextsLoadError.set(loadError)
       contexts.set(updated)
       activeContext.set(active)
     })

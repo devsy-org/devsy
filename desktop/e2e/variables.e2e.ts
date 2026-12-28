@@ -10,7 +10,7 @@ async function navigate(hash: string) {
     window.location.hash = route
   }, hash)
   await expect(
-    page.getByRole("heading", { name: "Workspace Variables", exact: true }),
+    page.getByRole("heading", { name: "Secrets and variables", exact: true }),
   ).toBeVisible()
 }
 
@@ -31,7 +31,7 @@ test("unified navigation uses URL tabs and replaces legacy routes", async () => 
     sidebar.locator('a[href="#/secrets"], a[href="#/env"]'),
   ).toHaveCount(0)
   await page
-    .getByRole("tab", { name: "Environment Variables", exact: true })
+    .getByRole("tab", { name: "Environment variables", exact: true })
     .click()
   await expect(page).toHaveURL(/#\/variables\?tab=env$/)
   await navigate("/secrets")

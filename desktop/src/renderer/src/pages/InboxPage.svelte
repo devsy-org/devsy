@@ -35,6 +35,7 @@ let loading = $derived(
 )
 let needsProvider = $derived(
   !($providersLoadError && $providers.length === 0) &&
+    !($workspacesLoadError && $providers.length === 0) &&
     !$providers.some((p) => p.state?.initialized === true),
 )
 let running = $derived(

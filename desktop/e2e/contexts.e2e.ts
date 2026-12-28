@@ -44,15 +44,15 @@ test.describe("Contexts Page", () => {
     await expect(main).toContainText("active", { timeout: 10000 })
   })
 
-  test("opens the sheet when clicking beside Set Active on a card", async () => {
+  test("opens the sheet when clicking beside Set active on a card", async () => {
     const card = page
       .locator('[data-slot="sidebar-inset"] main div.relative.rounded-xl')
       .filter({ hasText: "staging" })
-    const setActive = card.getByRole("button", { name: "Set Active" })
+    const setActive = card.getByRole("button", { name: "Set active" })
     await setActive.click({ trial: true })
     const row = setActive.locator("..")
     const box = await row.boundingBox()
-    if (!box) throw new Error("Set Active row has no box")
+    if (!box) throw new Error("Set active row has no box")
 
     await page.mouse.click(box.x + box.width - 20, box.y + box.height / 2)
 
@@ -79,7 +79,7 @@ test.describe("Contexts Page", () => {
     // Should show option sections
     await expect(sheet).toContainText("General", { timeout: 5000 })
     await expect(sheet).toContainText("SSH", { timeout: 5000 })
-    await expect(sheet).toContainText("Credential Forwarding", {
+    await expect(sheet).toContainText("Credential forwarding", {
       timeout: 5000,
     })
     await expect(sheet).toContainText("Dotfiles", { timeout: 5000 })
@@ -87,14 +87,14 @@ test.describe("Contexts Page", () => {
 
   test("should show toggle switches for boolean options", async () => {
     const sheet = page.locator('[role="dialog"]')
-    // Should have toggle switches for boolean options like Telemetry, SSH Agent Forwarding, etc.
+    // Should have toggle switches for boolean options like Telemetry, SSH agent forwarding, etc.
     const switches = sheet.locator('button[role="switch"]')
     const switchCount = await switches.count()
     expect(switchCount).toBeGreaterThanOrEqual(5) // At least: telemetry, docker creds, git creds, ssh agent, etc.
   })
   test("saves and reloads independent GitHub forwarding and retains edits on failed save", async () => {
     const sheet = page.getByRole("dialog")
-    const github = sheet.getByRole("switch", { name: "GitHub CLI Credentials" })
+    const github = sheet.getByRole("switch", { name: "GitHub CLI credentials" })
     await expect(github).toBeVisible()
     await expect(github).toHaveAttribute("aria-checked", "false")
     await github.click()

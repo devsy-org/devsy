@@ -350,6 +350,14 @@ export async function getImagePlatforms(ref: string): Promise<string[]> {
   return invoke<string[]>("image_inspect_platforms", { ref })
 }
 
+export async function stateReload(): Promise<void> {
+  return invoke("state_reload")
+}
+
+export async function logsOpen(): Promise<void> {
+  return invoke("logs_open")
+}
+
 // Machine commands
 export async function machineList(): Promise<Machine[]> {
   return invoke<Machine[]>("machine_list")
@@ -822,8 +830,14 @@ export async function agentTaskAnswer(
   workspace: string,
   name: string,
   text: string,
+  questionId?: string,
 ): Promise<void> {
-  return invoke<void>("agent_task_answer", { workspace, name, text })
+  return invoke<void>("agent_task_answer", {
+    workspace,
+    name,
+    text,
+    questionId,
+  })
 }
 
 export async function agentTaskResume(
@@ -868,10 +882,9 @@ export async function agentTaskOutput(
   return invoke<string>("agent_task_output", { workspace, name })
 }
 
-export async function workspaceExpire(
+export async function workspaceExtend(
   workspaceId: string,
   hours: number,
-  onExpiry?: string,
 ): Promise<void> {
-  return invoke<void>("workspace_expire", { workspaceId, hours, onExpiry })
+  return invoke<void>("workspace_extend", { workspaceId, hours })
 }

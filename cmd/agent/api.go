@@ -20,6 +20,13 @@ type TaskRef struct {
 	Name      string
 }
 
+type AnswerRequest struct {
+	TaskRef
+	Answer     string
+	QuestionID string
+	PassEnv    []string
+}
+
 type StartRequest struct {
 	Workspace   string
 	Task        string
@@ -80,22 +87,21 @@ func (t *Tasks) Status(ctx context.Context, ref TaskRef) ([]View, error) {
 	return t.client.views(ctx, args)
 }
 
-func (t *Tasks) Answer(
-	ctx context.Context,
-	ref TaskRef,
-	answer string,
-	passEnv []string,
-) (View, error) {
-	view := View{Workspace: ref.Workspace}
-	if _, err := t.client.heldKeys(ref.Workspace, passEnv); err != nil {
+func (t *Tasks) Answer(ctx context.Context, in AnswerRequest) (View, error) {
+	view := View{Workspace: in.Workspace}
+	if err := checkAnswer(in.Answer); err != nil {
 		return view, err
 	}
-	env, err := batch.PassedEnv(passEnv)
+	if _, err := t.client.heldKeys(in.Workspace, in.PassEnv); err != nil {
+		return view, err
+	}
+	env, err := batch.PassedEnv(in.PassEnv)
 	if err != nil {
 		return view, err
 	}
-	view.State, err = t.client.request(ctx, ref.Workspace, "continue",
-		agenttask.Request{Name: ref.Name, Env: env, Answer: answer})
+	view.State, err = t.client.request(ctx, in.Workspace, "continue", agenttask.Request{
+		Name: in.Name, Env: env, Answer: in.Answer, QuestionID: in.QuestionID,
+	})
 	return view, err
 }
 

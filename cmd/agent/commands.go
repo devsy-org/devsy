@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agenttask"
@@ -23,6 +25,7 @@ func taskArg(args []string) string {
 
 func newLogsCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	var follow bool
+	var tail int
 	c := &cobra.Command{
 		Use:   "logs <workspace> [task]",
 		Short: "Show an agent task's output (the latest task by default)",
@@ -32,21 +35,39 @@ func newLogsCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if follow {
-				return c.watch(cobraCmd.Context(), args[0], taskArg(args), os.Stdout)
-			}
-			_, err = c.follow(
-				cobraCmd.Context(),
-				[2]string{args[0], taskArg(args)},
-				os.Stdout,
-				false,
-			)
-			return err
+			target := [2]string{args[0], taskArg(args)}
+			return c.logs(cobraCmd.Context(), target, logsOptions{follow: follow, tail: tail})
 		},
 	}
-	cliflags.Add(c, cliflags.Bool(&follow, names.Follow, false,
-		"Keep showing output until the agent stops, through lost connections").Shorthand("f"))
+	cliflags.Add(c,
+		cliflags.Bool(&follow, names.Follow, false,
+			"Keep showing output until the agent stops, through lost connections").Shorthand("f"),
+		cliflags.Int(&tail, names.Tail, 0, "Start with only the last N lines of output"),
+	)
 	return c
+}
+
+type logsOptions struct {
+	follow bool
+	tail   int
+}
+
+func (c *client) logs(ctx context.Context, target [2]string, options logsOptions) error {
+	switch {
+	case options.tail < 0:
+		return errors.New("--tail takes a number of lines above zero")
+	case options.tail == 0 && options.follow:
+		return c.watch(ctx, target[0], target[1], os.Stdout)
+	case options.tail == 0:
+		_, err := c.follow(ctx, target, os.Stdout, false)
+		return err
+	}
+	f, err := c.tail(ctx, target, options, os.Stdout)
+	if err != nil || !options.follow {
+		return err
+	}
+	f.out, f.untilDone = os.Stdout, true
+	return watchFollower(ctx, f)
 }
 
 func newWaitCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -78,6 +99,7 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 	var name string
 	var passEnv []string
 	var follow bool
+	var questionID string
 	c := &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -94,8 +116,11 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 			if _, err := c.heldKeys(args[0], passEnv); err != nil {
 				return err
 			}
-			request := agenttask.Request{Name: name, Env: env}
+			request := agenttask.Request{Name: name, Env: env, QuestionID: questionID}
 			if count > 1 {
+				if err := checkAnswer(args[1]); err != nil {
+					return err
+				}
 				request.Answer = args[1]
 			}
 			state, err := c.request(cobraCmd.Context(), args[0], "continue", request)
@@ -114,11 +139,26 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 			"Host environment variable the agent receives; its value is not saved"),
 		cliflags.Bool(&follow, names.Follow, false, "Stay and show the agent's output"),
 	)
+	if count > 1 {
+		cliflags.Add(c, cliflags.String(&questionID, names.QuestionID, "",
+			"Only answer if the task still asks this question"))
+	}
 	return c
 }
 
+func checkAnswer(answer string) error {
+	if strings.TrimSpace(answer) == "" {
+		return errors.New("the answer is empty")
+	}
+	return nil
+}
+
 func newStopCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return namedCmd(globalFlags, "stop", "Stop a running agent task; its edits so far stay")
+	return namedCmd(
+		globalFlags,
+		"stop",
+		"Stop a running agent task, or drop its question; its edits so far stay",
+	)
 }
 
 func newDiscardCmd(globalFlags *flags.GlobalFlags) *cobra.Command {

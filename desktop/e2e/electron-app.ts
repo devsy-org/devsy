@@ -1,4 +1,4 @@
-import { chmodSync, unlinkSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -6,6 +6,18 @@ import type { ElectronApplication, Page } from "@playwright/test"
 import { _electron as electron } from "@playwright/test"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+
+let testHome: string | undefined
+const pageErrors: Error[] = []
+
+function isolatedHome(): string {
+  if (testHome) return testHome
+  const home = mkdtempSync(join(tmpdir(), "devsy-e2e-home-"))
+  mkdirSync(join(home, ".devsy"))
+  process.once("exit", () => rmSync(home, { recursive: true, force: true }))
+  testHome = home
+  return home
+}
 
 export async function launchApp(): Promise<{
   app: ElectronApplication
@@ -19,10 +31,17 @@ export async function launchApp(): Promise<{
     chmodSync(mockBinary, 0o755)
   }
 
+  const home = isolatedHome()
   const app = await electron.launch({
-    args: [resolve(ROOT, "dist/main/index.js")],
+    args: [
+      `--user-data-dir=${join(home, "user-data")}`,
+      resolve(ROOT, "dist/main/index.js"),
+    ],
     env: {
       ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      XDG_CONFIG_HOME: join(home, ".config"),
       NODE_ENV: "test",
       DEVSY_DISABLE_DAEMON: "true",
       DEVSY_CLI_PATH: mockBinary,
@@ -34,6 +53,7 @@ export async function launchApp(): Promise<{
   }
 
   const page = await app.firstWindow()
+  await failOnPageErrors(app, page)
   await page.waitForLoadState("domcontentloaded")
   await page.locator('[data-sidebar="sidebar"]').waitFor({ timeout: 10000 })
 
@@ -42,6 +62,24 @@ export async function launchApp(): Promise<{
   await page.waitForTimeout(4000)
 
   return { app, page }
+}
+
+async function failOnPageErrors(
+  app: ElectronApplication,
+  page: Page,
+): Promise<void> {
+  page.on("pageerror", (error) => pageErrors.push(error))
+  pageErrors.push(...(await page.pageErrors({ filter: "all" })))
+
+  const close = app.close.bind(app)
+  app.close = async () => {
+    await close()
+    const errors = pageErrors.splice(0)
+    if (errors.length > 0) {
+      const details = errors.map((error) => error.stack ?? error.message)
+      throw new Error(`The app threw during the test:\n${details.join("\n")}`)
+    }
+  }
 }
 
 export async function openSettingsSection(

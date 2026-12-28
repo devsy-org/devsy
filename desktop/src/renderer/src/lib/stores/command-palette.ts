@@ -1,3 +1,4 @@
+import type { Component } from "svelte"
 import { writable } from "svelte/store"
 
 export interface PaletteItem {
@@ -5,6 +6,7 @@ export interface PaletteItem {
   label: string
   description?: string
   keywords?: string[]
+  icon?: Component
   category?: string
   href?: string
   action?: () => void

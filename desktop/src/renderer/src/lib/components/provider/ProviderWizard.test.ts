@@ -62,6 +62,15 @@ function renderWizard() {
   return render(ProviderWizard, { open: true })
 }
 
+async function openDisclosure(name: RegExp) {
+  const toggle = await screen.findByRole("button", { name })
+  if (toggle.getAttribute("aria-expanded") === "false")
+    await fireEvent.click(toggle)
+}
+
+const openCustom = () => openDisclosure(/^Custom source, name/)
+const openOptional = () => openDisclosure(/^Optional settings/)
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason?: unknown) => void
@@ -176,6 +185,7 @@ describe("ProviderWizard", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "catalog unavailable",
     )
+    await openCustom()
     const sourceInput = screen.getByLabelText("Provider source")
     expect((sourceInput as HTMLInputElement).disabled).toBe(false)
     await fireEvent.input(sourceInput, { target: { value: "my-org/provider" } })
@@ -206,6 +216,7 @@ describe("ProviderWizard", () => {
     expect(
       await screen.findByRole("heading", { name: "Configure aws" }),
     ).toBeDefined()
+    await openOptional()
     expect(screen.getByLabelText("REGION").getAttribute("placeholder")).toBe(
       "us-west-2",
     )
@@ -230,6 +241,7 @@ describe("ProviderWizard", () => {
     )
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 
+    await openOptional()
     const configInput = await screen.findByRole("textbox", { name: "CONFIG" })
     expect((configInput as HTMLInputElement).value).toBe(expression)
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
@@ -253,6 +265,7 @@ describe("ProviderWizard", () => {
     )
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 
+    await openOptional()
     const configInput = (await screen.findByRole("textbox", {
       name: "CONFIG",
     })) as HTMLInputElement
@@ -282,6 +295,7 @@ describe("ProviderWizard", () => {
         REGION: { name: "REGION", default: "local" },
       })
       const page = renderWizard()
+      await openCustom()
       await fireEvent.click(
         screen.getByRole("button", { name: /docker Local Docker/ }),
       )
@@ -290,6 +304,7 @@ describe("ProviderWizard", () => {
           screen.getByRole("switch", { name: "Reuse machine" }),
         )
       await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+      await openOptional()
       await fireEvent.input(
         await screen.findByRole("textbox", { name: "REGION" }),
         { target: { value: "remote" } },
@@ -335,6 +350,7 @@ describe("ProviderWizard", () => {
       screen.getByRole("button", { name: "Retry loading options" }),
     )
 
+    await openOptional()
     expect(await screen.findByRole("textbox", { name: "REGION" })).toBeDefined()
     expect(providerAdd).toHaveBeenCalledExactlyOnceWith(
       "docker",
@@ -516,6 +532,7 @@ describe("ProviderWizard", () => {
     )
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 
+    await openOptional()
     expect(await screen.findByText("Micro plan")).toBeDefined()
     const modeTrigger = screen.getByText("Select...").closest("button")
     expect(modeTrigger).not.toBeNull()
@@ -590,6 +607,7 @@ describe("ProviderWizard", () => {
     )
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 
+    await openOptional()
     expect(await screen.findByText("Stored empty")).toBeDefined()
     expect(screen.getByText("Default empty")).toBeDefined()
     const modeTrigger = screen.getAllByText("Select...")[0]
@@ -643,6 +661,7 @@ describe("ProviderWizard", () => {
 
   it("forwards the bare Microsandbox alias to the CLI", async () => {
     const page = renderWizard()
+    await openCustom()
     await fireEvent.input(
       screen.getByPlaceholderText("github.com/org/provider"),
       {
@@ -669,6 +688,7 @@ describe("ProviderWizard", () => {
 
   it("uses a custom name before the preset name", async () => {
     const page = renderWizard()
+    await openCustom()
     await fireEvent.click(
       screen.getByRole("button", {
         name: /microsandbox Hardware-isolated microVMs/,
@@ -694,6 +714,7 @@ describe("ProviderWizard", () => {
 
   it("does not retain the preset name after the source is edited", async () => {
     const page = renderWizard()
+    await openCustom()
     await fireEvent.click(
       screen.getByRole("button", {
         name: /microsandbox Hardware-isolated microVMs/,
@@ -730,6 +751,7 @@ describe("ProviderWizard", () => {
 
   it("requires an explicit name and source when typing a short source that matches the name", async () => {
     const page = renderWizard()
+    await openCustom()
     await fireEvent.input(screen.getByLabelText("Provider source"), {
       target: { value: "my-provider" },
     })
@@ -791,6 +813,7 @@ describe("ProviderWizard", () => {
 
   it("clears preset selection when manually entering the same preset source", async () => {
     const page = renderWizard()
+    await openCustom()
     const dockerPreset = screen.getByRole("button", {
       name: /docker Local Docker/,
     })
@@ -825,7 +848,33 @@ describe("ProviderWizard", () => {
     page.unmount()
   })
 
-  it("rejects an existing Microsandbox name before IPC and preserves the provider", async () => {
+  it("suggests a free name for a preset that is already added", async () => {
+    const existing = makeProvider("microsandbox")
+    providers.set([existing, makeProvider("microsandbox-2")])
+    const page = renderWizard()
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: /microsandbox Hardware-isolated microVMs/,
+      }),
+    )
+
+    expect(
+      screen.getByText(
+        "microsandbox is already added. This adds another one named microsandbox-3.",
+      ),
+    ).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => {
+      expect(providerAdd).toHaveBeenCalledExactlyOnceWith(
+        "microsandbox-3",
+        "microsandbox",
+        false,
+      )
+    })
+    page.unmount()
+  })
+
+  it("rejects an existing name before IPC and preserves the provider", async () => {
     const existing = makeProvider("microsandbox")
     providers.set([existing])
     const page = renderWizard()
@@ -834,6 +883,9 @@ describe("ProviderWizard", () => {
         name: /microsandbox Hardware-isolated microVMs/,
       }),
     )
+    await fireEvent.input(screen.getByLabelText(/^Name/), {
+      target: { value: "microsandbox" },
+    })
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 
     expect(
@@ -843,6 +895,22 @@ describe("ProviderWizard", () => {
     ).toBeTruthy()
     expect(providerAdd).not.toHaveBeenCalled()
     expect(get(providers)).toEqual([existing])
+    page.unmount()
+  })
+
+  it("adds a preset straight away on double click", async () => {
+    const page = renderWizard()
+    await fireEvent.dblClick(
+      screen.getByRole("button", { name: /docker Local Docker/ }),
+    )
+
+    await waitFor(() => {
+      expect(providerAdd).toHaveBeenCalledExactlyOnceWith(
+        "docker",
+        undefined,
+        false,
+      )
+    })
     page.unmount()
   })
 
@@ -961,6 +1029,7 @@ describe("ProviderWizard", () => {
       screen.getByRole("button", { name: /docker Local Docker/ }),
     )
     await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await openOptional()
     await fireEvent.input(
       await screen.findByRole("textbox", { name: "TOKEN" }),
       {

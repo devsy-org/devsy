@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -164,8 +165,12 @@ func (cmd *startCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, ws
 
 func (cmd *startCmd) request() (agenttask.Request, error) {
 	request := agenttask.Request{
-		Name: cmd.name, TimeoutSeconds: int(cmd.timeout.Seconds()), Replace: cmd.replace,
+		Name: cmd.name, Replace: cmd.replace,
 	}
+	if cmd.timeout < 0 {
+		return request, fmt.Errorf("%s cannot be negative", names.Flag(names.Timeout))
+	}
+	request.TimeoutSeconds = int(math.Ceil(cmd.timeout.Seconds()))
 	task, err := readTask(cmd.task, cmd.taskFile)
 	if err != nil {
 		return request, err
@@ -183,6 +188,7 @@ func (cmd *startCmd) request() (agenttask.Request, error) {
 	}
 	request.Task, request.Env = task, env
 	request.Agent, request.Command = agent.Name, agent.Command
+	request.ResumeCommand, request.SessionFormat = agent.Resume, agent.Session
 	request.WaitingExit, request.LoginExit = agent.WaitingExit, agent.LoginExit
 	request.LoginText = agent.LoginText
 	return request, agenttask.ValidName(request.Name)
@@ -261,9 +267,13 @@ func slug(task string) string {
 }
 
 func (c *client) watch(ctx context.Context, ws, name string, out io.Writer) error {
+	return watchFollower(ctx, c.follower([2]string{ws, name}, out, true))
+}
+
+func watchFollower(ctx context.Context, f *follower) error {
 	ctx, cancel := up.WithSignals(ctx)
 	defer cancel()
-	state, err := c.follow(ctx, [2]string{ws, name}, out, true)
+	state, err := f.run(ctx)
 	if errors.Is(err, context.Canceled) {
 		_, _ = fmt.Fprintln(os.Stderr, "\nStopped watching. The agent keeps working.")
 		return nil
@@ -271,7 +281,7 @@ func (c *client) watch(ctx context.Context, ws, name string, out io.Writer) erro
 	if err != nil {
 		return err
 	}
-	return outcome(ws, state)
+	return outcome(f.workspace, state)
 }
 
 func outcome(ws string, state *agenttask.State) error {

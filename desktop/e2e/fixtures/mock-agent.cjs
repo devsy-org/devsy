@@ -51,6 +51,8 @@ module.exports = (args, out) => {
         task: flag(args, "--task"),
         status: "waiting",
         question: "Which greeting should it use?",
+        questionId: `${flag(args, "--name")}-1`,
+        options: ["Good morning", "Howdy"],
         turn: 1,
         started: new Date().toISOString(),
         files: 0,
@@ -62,8 +64,17 @@ module.exports = (args, out) => {
     update(workspace, flag(args, "--name"), (task) => ({
       ...finished,
       question: "",
+      questionId: "",
+      options: [],
       lastOutput: `Used ${rest[0]}`,
       turn: task.turn + 1,
+    }))
+  } else if (verb === "stop") {
+    update(workspace, rest[0], () => ({
+      status: "stopped",
+      question: "",
+      questionId: "",
+      options: [],
     }))
   } else if (verb === "diff") {
     process.stdout.write(

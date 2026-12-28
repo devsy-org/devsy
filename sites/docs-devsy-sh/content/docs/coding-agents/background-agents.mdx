@@ -41,6 +41,7 @@ down when idle also waits for a working agent, for at most 12 hours.
 ```sh
 devsy agent status                       # every running workspace
 devsy agent logs my-workspace --follow   # output, through lost connections
+devsy agent logs my-workspace --tail 50  # last 50 lines (1.38.0 or later)
 devsy agent wait my-workspace            # returns when the agent stops
 ```
 
@@ -54,6 +55,18 @@ devsy agent wait my-workspace            # returns when the agent stops
 | `stopped` | You stopped it |
 | `interrupted` | The workspace stopped or restarted while the agent worked |
 
+## Questions
+
+A built-in agent is told that nobody can answer while it works, and that it may
+stop and ask when it cannot continue without your decision. When it does, the
+task reads `waiting`, with the question and sometimes a few choices. Reply with
+one of them or in your own words. The app shows them in the **Inbox**.
+
+This depends on the model following that instruction. An agent that asks in
+ordinary words instead shows as `done`, and your reply still continues its
+session. Your own command asks by exiting with the status you give as
+`--waiting-exit`, and its last output line is the question.
+
 ## Answer, continue, stop
 
 ```sh
@@ -62,9 +75,22 @@ devsy agent resume my-workspace
 devsy agent stop my-workspace
 ```
 
+To drop a question without answering it, use `devsy agent stop`, or
+**Dismiss** in the app. `discard` also drops it. Only one task in a folder can
+work at a time, so wait for the running task before you answer another.
+
 `answer` also gives a finished agent a follow-up instruction. `resume` runs an
 interrupted, stopped or failed task again in the same folder; edits made before
 the interruption are still there.
+
+A task started by an earlier version of Devsy has no session to continue, so a
+reply runs its agent from the start again.
+
+A built-in agent continues its own session, so it remembers the task and what it
+did. Agents keep sessions in the workspace's home folder. If that folder was
+erased, for example by a rebuild, or the first run stopped at sign-in, the agent
+starts a new session with the task, your reply and the edits still in the folder. Your own command runs again with
+your reply in `DEVSY_ANSWER`.
 
 ## Review the change
 
@@ -107,7 +133,7 @@ recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`
 
 In Devsy 1.36.0 and later, open a running workspace and select **Activity**. Under **Background agents**, select **New task**, choose an agent that is already signed in inside the workspace, enter the task and select **Start task**.
 
-**Inbox** lists active tasks under **Working**, questions under **Waiting on you**, and changes you can review under **Ready to review**. You can use **Watch output** for a running task. To reply to a question, enter your answer and select **Send**.
+**Inbox** lists active tasks under **Working**, questions under **Waiting on you**, and changes you can review under **Ready to review**. You can use **Watch output** for a running task. To reply to a question, select one of its choices, or enter your answer and select **Send**.
 
 Use **Review changes** before you choose **Keep** or **Discard** in **Inbox**. On the workspace's **Activity** tab the keep button is **Keep changes**. Discarding also undoes edits you made in the workspace folder after the task started.
 

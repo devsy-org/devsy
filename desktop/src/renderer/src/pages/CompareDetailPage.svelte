@@ -200,7 +200,7 @@ onDestroy(() => clearInterval(timer))
   </Button>
 
   {#if !comparison && loadError}
-    <LoadError title="Could not load this comparison" message={loadError} />
+    <LoadError title="Could not load this comparison" message={loadError} onRetry={load} />
   {:else if !comparison}
     <p class="text-sm text-muted-foreground" role="status">Loading comparison...</p>
   {:else}

@@ -46,6 +46,8 @@ commands:
     container-status: bool "true"
     timeout: string "30s"
   workspace describe: {}
+  workspace watch:
+    exit-with-stdin: bool "false"
   workspace ssh:
     stdio: bool "false"
     user: string ""
@@ -79,6 +81,7 @@ commands:
     login-exit: int "0"
   agent status: {}
   agent answer:
+    question-id: string ""
     name: string ""
     pass-env: stringArray "[]"
   agent diff:
@@ -143,7 +146,7 @@ mcpTools:
     optional: [workspace, name]
   agent_answer:
     required: [workspace, answer]
-    optional: [name, pass_env]
+    optional: [name, question_id, pass_env]
   agent_review:
     required: [workspace]
     optional: [name]
@@ -188,6 +191,12 @@ outputs:
     effectiveDisplayName: string
     preferredSSHHost: string
     canonicalSSHHost: string
+  watchedWorkspace:
+    id: string
+    context: string
+    provider: string
+    state: string?
+    statusError: string?
   contextListEntry:
     name: string
     default: bool
@@ -198,6 +207,8 @@ outputs:
     status: string
     task: string
     question: string?
+    questionId: string?
+    options: array?
     lastOutput: string?
     error: string?
     unreachable: string?

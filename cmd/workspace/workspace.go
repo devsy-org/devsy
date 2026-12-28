@@ -24,6 +24,7 @@ func NewWorkspaceCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd.AddCommand(NewListCmd(globalFlags))
 	cmd.AddCommand(NewStatusCmd(globalFlags))
 	cmd.AddCommand(NewEventsCmd(globalFlags))
+	cmd.AddCommand(NewWatchCmd(globalFlags))
 	cmd.AddCommand(NewDescribeCmd(globalFlags))
 	cmd.AddCommand(NewLogsCmd(globalFlags))
 	cmd.AddCommand(NewBuildCmd(globalFlags))

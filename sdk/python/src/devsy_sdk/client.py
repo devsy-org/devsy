@@ -42,6 +42,8 @@ class AgentTask:
     agent: str = ""
     task: str = ""
     question: str = ""
+    question_id: str = ""
+    options: tuple[str, ...] = ()
     last_output: str = ""
     error: str = ""
     files: int = 0
@@ -272,13 +274,18 @@ class Client:
         answer: str,
         *,
         name: str | None = None,
+        question_id: str | None = None,
         pass_env: Sequence[str] = (),
         timeout: float | None = None,
     ) -> AgentTask:
         _check_task(workspace, name)
         if not answer:
             raise ValueError("an answer is required")
-        flags = [*(f"--pass-env={each}" for each in pass_env), *_flag("--name", name)]
+        flags = [
+            *(f"--pass-env={each}" for each in pass_env),
+            *_flag("--question-id", question_id),
+            *_flag("--name", name),
+        ]
         args = ["agent", "answer", *flags, "--", workspace, answer]
         return self._agent_task(Invocation(args, timeout))
 
@@ -637,6 +644,8 @@ def _agent_task(item: Mapping[str, Any]) -> AgentTask:
         agent=item.get("agent", ""),
         task=item.get("task", ""),
         question=item.get("question", ""),
+        question_id=item.get("questionId", ""),
+        options=tuple(item.get("options") or ()),
         last_output=item.get("lastOutput", ""),
         error=item.get("error", ""),
         files=item.get("files", 0),

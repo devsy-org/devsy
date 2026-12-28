@@ -30,6 +30,18 @@ test.afterAll(async () => {
 })
 
 test.describe("Workspaces Page", () => {
+  test("should open the list without renderer errors", async () => {
+    const errors: string[] = []
+    const record = (error: Error) => errors.push(error.message)
+    page.on("pageerror", record)
+    await page.click('[data-sidebar="sidebar"] a[href="#/"]')
+    await page.click('[data-sidebar="sidebar"] a[href="#/workspaces"]')
+    await page.locator("table").waitFor({ timeout: 10000 })
+    await page.waitForTimeout(500)
+    page.off("pageerror", record)
+    expect(errors).toEqual([])
+  })
+
   test("should list workspaces from CLI with correct names", async () => {
     const table = page.locator("table")
     await expect(table).toBeVisible()
@@ -107,7 +119,9 @@ test.describe("Workspace lifecycle badges", () => {
         source: "https://example.com/deleteprobe.git",
         workspaceId: "deleteprobe",
       })
-      await expect(main.locator("text=deleteprobe")).toBeVisible({
+      await expect(
+        main.getByRole("button", { name: "deleteprobe", exact: true }),
+      ).toBeVisible({
         timeout: 5000,
       })
 
@@ -116,7 +130,9 @@ test.describe("Workspace lifecycle badges", () => {
       deleteAccepted = true
 
       await expect(main).toContainText("Deleting", { timeout: 3000 })
-      await expect(main.locator("text=deleteprobe")).not.toBeVisible({
+      await expect(
+        main.getByRole("button", { name: "deleteprobe", exact: true }),
+      ).not.toBeVisible({
         timeout: 10000,
       })
       await waitForDeleteToSettle()
@@ -252,6 +268,7 @@ test.describe("Workspace detail flow", () => {
     await page.getByRole("button", { name: /^stop$/i }).click()
     await expect(main).toContainText("Stopping", { timeout: 3000 })
     await expect(main).toContainText("Stopped", { timeout: 10000 })
+    await expect(page.getByRole("button", { name: /^stop$/i })).toHaveCount(0)
 
     await page.getByRole("button", { name: /^start$/i }).click()
     await expect(main).toContainText(/starting|streaming/i, { timeout: 3000 })
@@ -333,11 +350,14 @@ test.describe
         dialog.getByRole("textbox", { name: "Repository URL *", exact: true }),
       ).toBeVisible()
       await expect(
+        dialog.getByRole("textbox", { name: "Repository URL *", exact: true }),
+      ).toBeFocused()
+      await expect(
         dialog.getByRole("button", { name: /^create$/i }),
       ).toBeDisabled()
       await expect(dialog).toContainText("Quick Start Templates")
 
-      const gitPanel = dialog.getByTestId("source-panel")
+      const gitPanel = dialog.getByTestId("quick-start")
       for (const lang of ["Python", "Node.js", "Go", "Rust", "Java"]) {
         await expect(
           gitPanel.locator("button", { hasText: lang }),
@@ -357,7 +377,7 @@ test.describe
     test("should fill the form from a template", async () => {
       const dialog = page.locator('[role="dialog"]').first()
       await dialog
-        .getByTestId("source-panel")
+        .getByTestId("quick-start")
         .locator("button", { hasText: "Python" })
         .click()
 

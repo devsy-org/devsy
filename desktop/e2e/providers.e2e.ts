@@ -110,7 +110,7 @@ test.describe("Providers Page", () => {
         browserWindow.setBounds({ width: 1000, height: 700 }),
       )
       await page
-        .getByRole("button", { name: "Add Provider", exact: true })
+        .getByRole("button", { name: "Add provider", exact: true })
         .click()
       const wizard = page.getByRole("dialog", {
         name: "Add Provider",
@@ -119,6 +119,7 @@ test.describe("Providers Page", () => {
       await expect(
         wizard.getByRole("list", { name: "Provider setup steps" }),
       ).toBeVisible()
+      await wizard.getByRole("button", { name: /^Custom source, name/ }).click()
       await wizard
         .getByLabel("Provider source", { exact: true })
         .fill("https://example.test/provider.yaml")
@@ -153,6 +154,7 @@ test.describe("Providers Page", () => {
       await expect(
         wizard.getByRole("heading", { name: "Configure catalog-probe" }),
       ).toBeVisible()
+      await wizard.getByRole("button", { name: /^Optional settings/ }).click()
       await expect(wizard.getByLabel("Docker Host")).toHaveValue(
         "unix:///var/run/docker.sock",
       )
@@ -217,7 +219,7 @@ test.describe("Provider lifecycle badges", () => {
     if (await dialog.isVisible()) await page.keyboard.press("Escape")
     try {
       await page
-        .getByRole("button", { name: "Add Provider", exact: true })
+        .getByRole("button", { name: "Add provider", exact: true })
         .click()
       const wizard = page.getByRole("dialog", {
         name: "Add Provider",

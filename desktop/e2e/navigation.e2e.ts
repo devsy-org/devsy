@@ -56,7 +56,7 @@ test.describe("Sidebar Navigation", () => {
   test("should navigate to Settings page", async () => {
     await page.click('[data-sidebar="sidebar"] a[href="#/settings"]')
     const heading = page.locator('[data-slot="sidebar-inset"] h1').first()
-    await expect(heading).toContainText(/settings/i, { timeout: 5000 })
+    await expect(heading).toContainText(/general/i, { timeout: 5000 })
   })
 
   test("should navigate back to the Inbox", async () => {

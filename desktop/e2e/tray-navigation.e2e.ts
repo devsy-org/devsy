@@ -20,7 +20,7 @@ test("main-process tray navigation reaches the renderer route", async () => {
   await expect(page).toHaveURL(/#\/settings$/)
   await expect(
     page.locator('[data-slot="sidebar-inset"] h1').first(),
-  ).toContainText(/settings/i)
+  ).toContainText(/general/i)
 
   await page.evaluate(() =>
     window.electronAPI?.invoke("test_app_navigation", {

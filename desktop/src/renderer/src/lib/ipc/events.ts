@@ -111,10 +111,12 @@ interface ProvidersPayload {
 }
 interface MachinesPayload {
   machines: Machine[]
+  loadError?: string
 }
 interface ContextsPayload {
   contexts: Context[]
   activeContext: string
+  loadError?: string
 }
 
 export function onWorkspacesChanged(
@@ -152,18 +154,26 @@ export function onProvidersChanged(
 }
 
 export function onMachinesChanged(
-  callback: (machines: Machine[]) => void,
+  callback: (machines: Machine[], loadError?: string) => void,
 ): Promise<UnlistenFn> {
   return listen<MachinesPayload>(EVENT_NAMES.MACHINES_CHANGED, (event) => {
-    callback(event.payload.machines)
+    callback(event.payload.machines, event.payload.loadError)
   })
 }
 
 export function onContextsChanged(
-  callback: (contexts: Context[], activeContext: string) => void,
+  callback: (
+    contexts: Context[],
+    activeContext: string,
+    loadError?: string,
+  ) => void,
 ): Promise<UnlistenFn> {
   return listen<ContextsPayload>(EVENT_NAMES.CONTEXTS_CHANGED, (event) => {
-    callback(event.payload.contexts, event.payload.activeContext)
+    callback(
+      event.payload.contexts,
+      event.payload.activeContext,
+      event.payload.loadError,
+    )
   })
 }
 

@@ -102,6 +102,7 @@ test.describe
       await expect(
         wizard.getByRole("heading", { name: "Configure docker" }),
       ).toBeVisible()
+      await wizard.getByRole("button", { name: /^Optional settings/ }).click()
       await expect(wizard.getByLabel("Docker Host")).toHaveValue(
         "unix:///var/run/docker.sock",
       )
@@ -190,6 +191,7 @@ test.describe
       await expect(
         wizard.getByRole("heading", { name: "Configure docker" }),
       ).toBeVisible()
+      await wizard.getByRole("button", { name: /^Optional settings/ }).click()
       await expect(wizard.getByLabel("Docker Host")).toHaveValue(
         "unix:///var/run/docker.sock",
       )
@@ -240,7 +242,7 @@ test.describe
 
       // Scope to the Git panel because the image catalog also has a Node.js card.
       await dialog
-        .getByTestId("source-panel")
+        .getByTestId("quick-start")
         .locator("button", { hasText: "Node.js" })
         .click()
       const sourceInput = dialog.locator('input[placeholder*="github"]')
@@ -352,9 +354,8 @@ test.describe
       const dialog = page.locator('[role="dialog"]').first()
       await dialog.waitFor({ timeout: 5000 })
 
-      // Scope to the Git panel because the image catalog also has a Python card.
       await dialog
-        .getByTestId("source-panel")
+        .getByTestId("quick-start")
         .locator("button", { hasText: "Python" })
         .click()
       const sourceInput = dialog.locator('input[placeholder*="github"]')

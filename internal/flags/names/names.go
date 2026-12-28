@@ -51,6 +51,8 @@ const (
 	ProviderOption            = "provider-option"
 	MachineProfile            = "machine-profile"
 	ExpiresAfter              = "expires-after"
+	Extend                    = "extend"
+	Tail                      = "tail"
 	OnExpiry                  = "on-expiry"
 	StopOnly                  = "stop-only"
 	Expired                   = "expired"
@@ -374,6 +376,7 @@ const (
 	Parallel   = "parallel"
 	KeepFailed = "keep-failed"
 	PassEnv    = "pass-env"
+	QuestionID = "question-id"
 	WaitFor    = "wait-for"
 
 	RestrictHostAccess = "restrict-host-access"

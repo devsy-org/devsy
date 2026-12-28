@@ -38,6 +38,7 @@ export class AgentTaskMonitor {
   private timer: ReturnType<typeof setTimeout> | undefined
   private inflight: Promise<void> | undefined
   private stopped = false
+  private followed = false
 
   constructor(private deps: AgentTaskMonitorDeps) {
     try {
@@ -57,6 +58,31 @@ export class AgentTaskMonitor {
     void this.refresh()
   }
 
+  follow(streaming: boolean): void {
+    if (this.followed === streaming) return
+    this.followed = streaming
+    clearTimeout(this.timer)
+    if (!streaming && !this.stopped) void this.refresh()
+  }
+
+  apply(workspace: string, reported: Reported[]): void {
+    const known = this.list.tasks.filter((task) => task.workspace === workspace)
+    const others = this.list.tasks.filter(
+      (task) => task.workspace !== workspace,
+    )
+    this.accept([...others, ...mergeTasks(known, reported)])
+  }
+
+  forget(workspace: string): void {
+    this.apply(workspace, [])
+  }
+
+  retain(workspaces: string[]): void {
+    const listed = new Set(workspaces)
+    const tasks = this.list.tasks.filter((task) => listed.has(task.workspace))
+    this.publish({ ...this.list, tasks })
+  }
+
   stop(): void {
     this.stopped = true
     clearTimeout(this.timer)
@@ -74,20 +100,11 @@ export class AgentTaskMonitor {
     clearTimeout(this.timer)
     try {
       const reported = await this.deps.cli.run<Reported[]>(["agent", "status"])
-      const tasks = mergeTasks(this.list.tasks, reported ?? [])
-      const notices = agentTaskNotices(
-        this.list.tasks,
-        tasks,
-        this.deps.getLevel(),
-      )
-      this.publish({ ...this.list, tasks })
-      if (!this.deps.isAppFocused())
-        for (const notice of notices)
-          this.deps.notify(notice.workspace, notice.body)
+      this.accept(mergeTasks(this.list.tasks, reported ?? []))
     } catch {
       this.publish(this.list)
     } finally {
-      if (!this.stopped) {
+      if (!this.stopped && !this.followed) {
         const busy = this.list.tasks.some((task) => task.status === "running")
         this.timer = setTimeout(
           () => void this.refresh(),
@@ -95,6 +112,18 @@ export class AgentTaskMonitor {
         )
       }
     }
+  }
+
+  private accept(tasks: AgentTask[]): void {
+    const notices = agentTaskNotices(
+      this.list.tasks,
+      tasks,
+      this.deps.getLevel(),
+    )
+    this.publish({ ...this.list, tasks })
+    if (!this.deps.isAppFocused())
+      for (const notice of notices)
+        this.deps.notify(notice.workspace, notice.body)
   }
 
   private publish(next: AgentTaskList): void {

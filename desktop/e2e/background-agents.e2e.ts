@@ -59,4 +59,58 @@ test.describe("Background agents", () => {
       section.getByRole("button", { name: "Keep changes" }),
     ).toHaveCount(0)
   })
+
+  test("answers a question from the Inbox with one of its choices", async () => {
+    await page.evaluate(() => {
+      location.hash = "/workspaces/test-workspace"
+    })
+    const section = page.locator('[data-slot="background-agents"]')
+    await section.getByRole("button", { name: "New task" }).click()
+    await section
+      .getByLabel("Task", { exact: true })
+      .fill("Friendlier greeting")
+    await section.getByRole("button", { name: "Own command" }).click()
+    await section.getByLabel("Agent command").fill("my-agent")
+    await section.getByRole("button", { name: "Start task" }).click()
+    await expect(
+      section.getByText("Which greeting should it use?"),
+    ).toBeVisible()
+
+    await page.evaluate(() => {
+      location.hash = "/"
+    })
+    const item = page
+      .locator('[data-slot="inbox-item"]')
+      .filter({ hasText: "Which greeting should it use?" })
+    await expect(item.getByRole("button", { name: "Howdy" })).toBeVisible()
+    await page.screenshot({ path: "/tmp/inbox-question.png" })
+    await item.getByRole("button", { name: "Howdy" }).click()
+    await expect(item).toHaveCount(0)
+  })
+
+  test("drops a question from the Inbox without answering it", async () => {
+    await page.evaluate(() => {
+      location.hash = "/workspaces/test-workspace"
+    })
+    const section = page.locator('[data-slot="background-agents"]')
+    await section.getByRole("button", { name: "New task" }).click()
+    await section
+      .getByLabel("Task", { exact: true })
+      .fill("Friendlier greeting")
+    await section.getByRole("button", { name: "Own command" }).click()
+    await section.getByLabel("Agent command").fill("my-agent")
+    await section.getByRole("button", { name: "Start task" }).click()
+    await expect(
+      section.getByRole("button", { name: "Dismiss question" }),
+    ).toBeVisible()
+
+    await page.evaluate(() => {
+      location.hash = "/"
+    })
+    const item = page
+      .locator('[data-slot="inbox-item"]')
+      .filter({ hasText: "Which greeting should it use?" })
+    await item.getByRole("button", { name: /Dismiss the question/ }).click()
+    await expect(item).toHaveCount(0)
+  })
 })
