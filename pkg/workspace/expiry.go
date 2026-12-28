@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"time"
@@ -104,10 +105,7 @@ func applyExpiry(
 	case request.After > 0:
 		expiresAt := deadline(now, request.After)
 		workspace.ExpiresAt = &expiresAt
-		workspace.OnExpiry = OnExpiryStop
-		if request.OnExpiry != "" {
-			workspace.OnExpiry = request.OnExpiry
-		}
+		workspace.OnExpiry = cmp.Or(request.OnExpiry, OnExpiryStop)
 	case request.OnExpiry != "":
 		if workspace.ExpiresAt == nil || Expired(workspace, now) {
 			return false, errExpiryNeedsTime
