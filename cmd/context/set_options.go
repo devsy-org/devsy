@@ -50,10 +50,14 @@ func NewSetOptionsCmd(flags *flags.GlobalFlags) *cobra.Command {
 
 // Run runs the command logic.
 func (cmd *SetOptionsCmd) Run(ctx context.Context, context string) error {
-	return config.UpdateConfig("", cmd.Provider, func(devsyConfig *config.Config) error {
+	return config.UpdateConfig("", "", func(devsyConfig *config.Config) error {
+		if context == "" {
+			context = cmd.Context
+		}
 		if context == "" {
 			context = devsyConfig.DefaultContext
-		} else if devsyConfig.Contexts[context] == nil {
+		}
+		if devsyConfig.Contexts[context] == nil {
 			return fmt.Errorf("context %q doesn't exist", context)
 		}
 
