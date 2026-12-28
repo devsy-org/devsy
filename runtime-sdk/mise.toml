@@ -11,7 +11,7 @@ go = "1.27.5"
 golangci-lint = "2.15.0"
 prek = "0.5.12"
 buf = "1.75.0"
-protoc = "36.1"
+protoc = "36.2"
 
 [tasks.setup]
 description = "Install dependencies and git hooks"
