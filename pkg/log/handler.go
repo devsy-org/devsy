@@ -142,9 +142,27 @@ func captureAttrs(attrs []slog.Attr) []slog.Attr {
 		if attr.Value.Kind() == slog.KindGroup {
 			attr.Value = slog.GroupValue(captureAttrs(attr.Value.Group())...)
 		}
-		captured[i] = readableAttr(attr)
+		captured[i] = snapshotAttr(readableAttr(attr))
 	}
 	return captured
+}
+
+func snapshotAttr(attr slog.Attr) slog.Attr {
+	if attr.Value.Kind() != slog.KindAny {
+		return attr
+	}
+	value := attr.Value.Any()
+	_, marshals := value.(json.Marshaler)
+	if failure, ok := value.(error); ok && !marshals {
+		return slog.String(attr.Key, fmt.Sprint(failure))
+	}
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return slog.String(attr.Key, "!ERROR:"+err.Error())
+	}
+	return slog.Any(attr.Key, json.RawMessage(bytes.TrimSpace(buf.Bytes())))
 }
 
 func (h *consoleHandler) levelLabel(level slog.Level) string {

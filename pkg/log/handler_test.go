@@ -53,6 +53,18 @@ func TestConsoleKeepsBoundValuesAndEnvelopeNamedFields(t *testing.T) {
 	)
 }
 
+func TestConsoleSnapshotsBoundMapsAndSlices(t *testing.T) {
+	out := render(t, formatText, func(l *slog.Logger) {
+		values := map[string]string{"a": "<before>"}
+		list := []int{1}
+		derived := l.With("map", values, "list", list, "err", errors.New("boom"))
+		values["a"], list[0] = "after", 2
+		derived.Info("m")
+	})
+
+	assert.Contains(t, out, `{"map":{"a":"<before>"},"list":[1],"err":"boom"}`)
+}
+
 type publicOnly struct{ Private string }
 
 func (publicOnly) MarshalLog() any { return "public" }
