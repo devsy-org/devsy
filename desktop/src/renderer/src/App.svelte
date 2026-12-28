@@ -226,7 +226,7 @@ onDestroy(() => {
 
 <svelte:window onkeydown={handleKeydown} onpointerdown={() => window.focus()} />
 
-<SidebarUI.Provider>
+<SidebarUI.Provider class={isSettingsPath($location) ? "h-svh" : ""}>
   <Sidebar terminalCount={$terminalCount} />
 
   <SidebarUI.Inset class="min-h-0 overflow-hidden">
@@ -247,7 +247,7 @@ onDestroy(() => {
         {#if isSettingsPath($location)}
           <SettingsNav />
         {/if}
-        <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col {isSettingsPath($location) ? 'overflow-y-auto' : 'overflow-hidden'}">
           <Router {routes} />
         </div>
       </div>

@@ -24,13 +24,13 @@ const GROUPS: { label: string; items: Entry[] }[] = [
         href: "/settings",
         label: "General",
         settings: [
-          setting("setting-on-build-failure", "On Build Failure", "rebuild"),
+          setting("setting-on-build-failure", "On build failure", "rebuild"),
           setting(
             "setting-ssh-key-for-git-commit-signing",
-            "SSH Key for Git Commit Signing",
+            "SSH key for Git commit signing",
           ),
-          setting("setting-shortcuts", "Keyboard Shortcuts"),
-          setting("startup", "Run at Startup", "login open to tray"),
+          setting("setting-shortcuts", "Keyboard shortcuts"),
+          setting("startup", "Run at startup", "login open to tray"),
           setting("desktop-launcher", "Applications menu", "launcher"),
         ],
         keywords:
@@ -41,7 +41,7 @@ const GROUPS: { label: string; items: Entry[] }[] = [
         label: "Appearance",
         settings: [
           setting("setting-theme", "Theme", "dark light"),
-          setting("setting-ui-scale", "UI Scale", "zoom size"),
+          setting("setting-ui-scale", "UI scale", "zoom size"),
         ],
         keywords: "theme dark light scale zoom",
       },
@@ -51,7 +51,7 @@ const GROUPS: { label: string; items: Entry[] }[] = [
         settings: [
           setting(
             "setting-workspace-notifications",
-            "Workspace Notifications",
+            "Workspace notifications",
             "alerts",
           ),
         ],
@@ -94,9 +94,9 @@ const GROUPS: { label: string; items: Entry[] }[] = [
         href: "/settings?section=network",
         label: "Network and proxy",
         settings: [
-          setting("setting-http-proxy", "HTTP Proxy"),
-          setting("setting-https-proxy", "HTTPS Proxy"),
-          setting("setting-no-proxy", "No Proxy"),
+          setting("setting-http-proxy", "HTTP proxy"),
+          setting("setting-https-proxy", "HTTPS proxy"),
+          setting("setting-no-proxy", "No proxy"),
         ],
         keywords: "http https no proxy",
       },
@@ -106,12 +106,12 @@ const GROUPS: { label: string; items: Entry[] }[] = [
         settings: [
           setting(
             "setting-desktop-application-logging",
-            "Desktop Application Logging",
+            "Desktop application logging",
             "log level",
           ),
           setting(
             "setting-cli-capture-logging",
-            "CLI Capture Logging",
+            "CLI capture logging",
             "log level",
           ),
         ],

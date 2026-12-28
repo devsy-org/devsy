@@ -1,10 +1,10 @@
 <script lang="ts">
+import PageLayout from "$lib/components/layout/PageLayout.svelte"
 import { KeyRound, Copy, Plus, ShieldCheck, ShieldAlert } from "@lucide/svelte"
 import { onMount } from "svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import { Label } from "$lib/components/ui/label/index.js"
-import { Separator } from "$lib/components/ui/separator/index.js"
 import * as Select from "$lib/components/ui/select/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import { ScrollArea } from "$lib/components/ui/scroll-area/index.js"
@@ -85,18 +85,17 @@ async function copyPublicKey(key: SshKeyInfo) {
 }
 </script>
 
-<div class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h1 class="text-2xl font-bold">SSH Keys</h1>
+<PageLayout title="SSH keys" description="Keys in ~/.ssh on this computer.">
+  {#snippet actions()}
     <Button onclick={() => { showGenerate = !showGenerate }}>
-      <Plus class="mr-1 h-4 w-4" />
-      Generate Key
+      <Plus class="mr-2 h-4 w-4" />
+      Generate key
     </Button>
-  </div>
+  {/snippet}
 
   {#if showGenerate}
     <div class="rounded-lg border bg-card p-4 shadow-sm space-y-4">
-      <h2 class="text-lg font-semibold">Generate New SSH Key</h2>
+      <h2 class="text-lg font-semibold">Generate new SSH key</h2>
 
       {#if generateError}
         <div class="rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
@@ -106,7 +105,7 @@ async function copyPublicKey(key: SshKeyInfo) {
 
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="space-y-2">
-          <Label for="ssh-key-name">Key Name</Label>
+          <Label for="ssh-key-name">Key name</Label>
           <Input
             id="ssh-key-name"
             placeholder="e.g. devsy-aws"
@@ -115,7 +114,7 @@ async function copyPublicKey(key: SshKeyInfo) {
           />
         </div>
         <div class="space-y-2">
-          <Label for="ssh-key-type">Key Type</Label>
+          <Label for="ssh-key-type">Key type</Label>
           <Select.Root type="single" bind:value={newKeyType}>
             <Select.Trigger id="ssh-key-type" class="w-full">
               <span>
@@ -151,8 +150,6 @@ async function copyPublicKey(key: SshKeyInfo) {
       </div>
     </div>
   {/if}
-
-  <Separator />
 
   {#if loading}
     <div class="space-y-3">
@@ -204,7 +201,7 @@ async function copyPublicKey(key: SshKeyInfo) {
               onclick={() => copyPublicKey(key)}
             >
               <Copy class="mr-1 h-3 w-3" />
-              {copiedKey === key.name ? "Copied!" : "Copy Public Key"}
+              {copiedKey === key.name ? "Copied!" : "Copy public key"}
             </Button>
           </div>
         {/each}
@@ -212,4 +209,4 @@ async function copyPublicKey(key: SshKeyInfo) {
     </ScrollArea>
 
   {/if}
-</div>
+</PageLayout>

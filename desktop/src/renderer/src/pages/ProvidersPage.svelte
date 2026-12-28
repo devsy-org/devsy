@@ -1,4 +1,5 @@
 <script lang="ts">
+import PageLayout from "$lib/components/layout/PageLayout.svelte"
 import LoadError from "$lib/components/LoadError.svelte"
 import {
   AlertCircle,
@@ -6,7 +7,9 @@ import {
   ChevronsUpDown,
   Hash,
   Plug,
+  Plus,
   RefreshCw,
+  Search,
   SearchX,
 } from "@lucide/svelte"
 import { onMount } from "svelte"
@@ -81,14 +84,13 @@ let filtered = $derived.by(() => {
 })
 </script>
 
-<div class="mx-auto w-full max-w-6xl space-y-6">
-  <div class="flex flex-wrap items-start justify-between gap-4">
-    <div class="space-y-1">
-      <h1 class="text-2xl font-semibold tracking-tight">Providers</h1>
-      <p class="text-sm text-muted-foreground">Choose where your workspaces run. Manage setup and provider settings here.</p>
-    </div>
-    <Button onclick={() => goto("/providers/add")}>Add Provider</Button>
-  </div>
+<PageLayout title="Providers" description="Choose where your workspaces run. Manage setup and provider settings here.">
+  {#snippet actions()}
+    <Button onclick={() => goto("/providers/add")}>
+      <Plus class="mr-2 h-4 w-4" />
+      Add provider
+    </Button>
+  {/snippet}
 
   <div class="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 px-3 py-2" role="status">
     <div class="min-w-0 flex-1 text-sm">
@@ -112,13 +114,16 @@ let filtered = $derived.by(() => {
   </div>
 
   <div class="flex flex-wrap gap-2">
-    <Input
-      aria-label="Search installed providers"
-      placeholder="Search by name, source, description, version..."
-      value={search}
-      oninput={(e) => (search = e.currentTarget.value)}
-      class="flex-1"
-    />
+    <div class="relative flex-1">
+      <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        aria-label="Search installed providers"
+        placeholder="Search by name, source, description, version…"
+        value={search}
+        oninput={(e) => (search = e.currentTarget.value)}
+        class="pl-9"
+      />
+    </div>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
@@ -178,7 +183,7 @@ let filtered = $derived.by(() => {
       {/each}
     </div>
   {/if}
-</div>
+</PageLayout>
 
 {#if activeProvider}
   <ProviderSheet

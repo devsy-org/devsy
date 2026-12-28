@@ -1,5 +1,5 @@
 <script lang="ts">
-import { Eye, EyeOff, Ellipsis } from "@lucide/svelte"
+import { Eye, EyeOff, Ellipsis, Search } from "@lucide/svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import { Switch } from "$lib/components/ui/switch/index.js"
@@ -102,7 +102,10 @@ async function setAttached(row: EnvVar, attached: boolean) {
 </script>
 <div class="space-y-4">
   <p class="rounded-md border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">Environment variables are stored as non-sensitive plaintext configuration. Use Secrets for passwords, tokens, and other credentials.</p>
-  <Input aria-label="Search environment variables" placeholder="Search name or context…" bind:value={search} />
+  <div class="relative flex-1">
+    <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+    <Input aria-label="Search environment variables" placeholder="Search name or context…" bind:value={search} class="pl-9" />
+  </div>
   {#if $envLoading}<TableSkeleton columns={5} />
   {:else if $envError}<div role="alert" class="space-y-2"><p>Unable to load environment variables.</p><Button variant="outline" onclick={() => initEnv()}>Retry</Button></div>
   {:else if $envVars.length === 0}<div class="space-y-3 py-8 text-center"><p>No environment variables yet.</p></div>

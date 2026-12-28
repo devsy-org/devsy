@@ -28,7 +28,7 @@ import VariablesPage from "./VariablesPage.svelte"
 
 const query = querystring as ReturnType<typeof writable<string>>
 
-describe("Workspace Variables navigation", () => {
+describe("Secrets and variables navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     query.set("")
@@ -44,7 +44,7 @@ describe("Workspace Variables navigation", () => {
       query.set(qs)
       render(VariablesPage)
       expect(
-        screen.getByRole("heading", { name: "Workspace Variables" }),
+        screen.getByRole("heading", { name: "Secrets and variables" }),
       ).toBeTruthy()
       expect(screen.getByRole("button", { name: "Add secret" })).toBeTruthy()
       expect(
@@ -63,7 +63,7 @@ describe("Workspace Variables navigation", () => {
     expect(screen.queryByRole("button", { name: "Add secret" })).toBeNull()
     expect(
       screen
-        .getByRole("tab", { name: "Environment Variables" })
+        .getByRole("tab", { name: "Environment variables" })
         .getAttribute("aria-selected"),
     ).toBe("true")
     expect(refreshProtection).not.toHaveBeenCalled()
@@ -72,7 +72,7 @@ describe("Workspace Variables navigation", () => {
   it("updates the URL on tab selection and responds to history query changes", async () => {
     render(VariablesPage)
     await fireEvent.click(
-      screen.getByRole("tab", { name: "Environment Variables" }),
+      screen.getByRole("tab", { name: "Environment variables" }),
     )
     await vi.waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/variables?tab=env"),

@@ -55,7 +55,7 @@ describe("ContextSheet option loading", () => {
     expect(responses).toHaveLength(1)
     responses[0]({})
     await settle()
-    const github = ui.getByRole("switch", { name: "GitHub CLI Credentials" })
+    const github = ui.getByRole("switch", { name: "GitHub CLI credentials" })
     expect(github.hasAttribute("disabled")).toBe(false)
     await fireEvent.click(github)
     expect(ui.getByRole("button", { name: "Save" })).toBeTruthy()
@@ -83,7 +83,7 @@ describe("ContextSheet option loading", () => {
     for (const resolve of responses.slice(1)) resolve({})
     await settle()
     const initialRequests = responses.length
-    const github = ui.getByRole("switch", { name: "GitHub CLI Credentials" })
+    const github = ui.getByRole("switch", { name: "GitHub CLI credentials" })
     await fireEvent.click(github)
     expect(ui.getByRole("button", { name: "Save" })).toBeTruthy()
 
@@ -111,7 +111,7 @@ describe("ContextSheet option loading", () => {
     ])
     responses[1]({ SSH_INJECT_GITHUB_CREDENTIALS: { value: "true" } })
     await settle()
-    const github = ui.getByRole("switch", { name: "GitHub CLI Credentials" })
+    const github = ui.getByRole("switch", { name: "GitHub CLI credentials" })
     expect(github.getAttribute("aria-checked")).toBe("true")
     responses[0]({})
     await settle()
@@ -132,13 +132,13 @@ describe("ContextSheet option loading", () => {
     responses[0]({ SSH_INJECT_GITHUB_CREDENTIALS: { value: "true" } })
     await settle()
     expect(
-      ui.queryByRole("switch", { name: "GitHub CLI Credentials" }),
+      ui.queryByRole("switch", { name: "GitHub CLI credentials" }),
     ).toBeNull()
     responses[1]({})
     await settle()
     expect(
       ui
-        .getByRole("switch", { name: "GitHub CLI Credentials" })
+        .getByRole("switch", { name: "GitHub CLI credentials" })
         .getAttribute("aria-checked"),
     ).toBe("false")
     expect(contextOptions).toHaveBeenCalledTimes(2)
@@ -154,7 +154,7 @@ describe("ContextSheet option loading", () => {
     await settle()
     responses[0]({})
     await settle()
-    const github = ui.getByRole("switch", { name: "GitHub CLI Credentials" })
+    const github = ui.getByRole("switch", { name: "GitHub CLI credentials" })
     await fireEvent.click(github)
     await fireEvent.click(ui.getByRole("button", { name: "Save" }))
     await settle()
@@ -181,7 +181,7 @@ describe("ContextSheet option loading", () => {
     await settle()
     expect(
       ui
-        .getByRole("switch", { name: "GitHub CLI Credentials" })
+        .getByRole("switch", { name: "GitHub CLI credentials" })
         .getAttribute("aria-checked"),
     ).toBe("true")
     expect(ui.queryByRole("button", { name: "Save" })).toBeNull()
@@ -200,7 +200,7 @@ describe("ContextSheet option loading", () => {
       props: { context: { name: "default" }, isActive: true, open: true },
     })
     await settle()
-    const github = ui.getByRole("switch", { name: "GitHub CLI Credentials" })
+    const github = ui.getByRole("switch", { name: "GitHub CLI credentials" })
     expect(github.getAttribute("aria-checked")).toBe("false")
     expect(github.hasAttribute("disabled")).toBe(false)
     expect(ui.queryByRole("button", { name: "Save" })).toBeNull()
@@ -225,7 +225,7 @@ describe("ContextSheet option loading", () => {
     )
     await ui.rerender({ context: { name: "staging" } })
     await settle()
-    const github = ui.getByRole("switch", { name: "GitHub CLI Credentials" })
+    const github = ui.getByRole("switch", { name: "GitHub CLI credentials" })
     expect(github.getAttribute("aria-checked")).toBe("false")
     expect(ui.queryByDisplayValue("https://a.invalid")).toBeNull()
     expect(ui.queryByRole("button", { name: "Save" })).toBeNull()
@@ -255,13 +255,13 @@ describe("ContextSheet option loading", () => {
         await settle()
       }
       expect(
-        ui.queryByRole("switch", { name: "GitHub CLI Credentials" }),
+        ui.queryByRole("switch", { name: "GitHub CLI credentials" }),
       ).toBeNull()
       responses[1]({ SSH_INJECT_GITHUB_CREDENTIALS: { value: "true" } })
       await settle()
       expect(
         ui
-          .getByRole("switch", { name: "GitHub CLI Credentials" })
+          .getByRole("switch", { name: "GitHub CLI credentials" })
           .getAttribute("aria-checked"),
       ).toBe("true")
       expect(ui.queryByRole("button", { name: "Save" })).toBeNull()
