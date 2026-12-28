@@ -96,3 +96,14 @@ test("opens web links outside the app", async () => {
     .poll(() => app.evaluate(() => Reflect.get(globalThis, "opened")))
     .toEqual(["https://devsy.sh/"])
 })
+
+test("closes the terminal that exited, not the one in view", async () => {
+  await page.getByRole("button", { name: "New shell", exact: true }).click()
+  await expect(page.getByRole("tab")).toHaveCount(2)
+  await expect(page.locator(".xterm-rows:visible")).toContainText(/[$#]/)
+  await page.locator(".xterm-helper-textarea:visible").focus()
+  await page.keyboard.type("sleep 1; exit\n")
+  await page.getByRole("tab", { name: /Shell 1/ }).click()
+  await expect(page.getByRole("tab")).toHaveCount(1)
+  await expect(page.getByRole("tab", { name: /Shell 1/ })).toBeVisible()
+})
