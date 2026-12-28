@@ -105,26 +105,31 @@ func (s *JSONLogStreamer) ErrorOutput() string {
 // LogLine processes one line. It is exported for callers that need to feed a
 // line directly, while Write remains the normal subprocess boundary API.
 func (s *JSONLogStreamer) LogLine(line string) {
-	line = strings.TrimSpace(line)
-	line = strings.ReplaceAll(line, "\r", "")
-	if line == "" {
+	normalized := normalizeLine(line)
+	if normalized == "" {
 		return
 	}
-
-	level, text, fields := s.routeLine(line)
-	logAtZapLevel(level, text, s.masker.keysAndValues(fields))
+	if decoded, ok := s.decodeEnvelope(normalized); ok {
+		logAtZapLevel(
+			decoded.level,
+			s.redactor.Redact(decoded.text),
+			s.masker.keysAndValues(decoded.fields),
+		)
+		return
+	}
+	s.logPlainLine(normalizeLine(s.redactor.Redact(line)))
 }
 
-func (s *JSONLogStreamer) routeLine(
-	line string,
-) (level zapcore.Level, text string, fields map[string]any) {
-	if decoded, ok := s.decodeEnvelope(line); ok {
-		return decoded.level, decoded.text, decoded.fields
+func normalizeLine(line string) string {
+	return strings.ReplaceAll(strings.TrimSpace(line), "\r", "")
+}
+
+func (s *JSONLogStreamer) logPlainLine(line string) {
+	level := s.fallbackLevel
+	if detected, ok := s.routePrefix(line); ok {
+		level = detected
 	}
-	if level, ok := s.routePrefix(line); ok {
-		return level, line, nil
-	}
-	return s.fallbackLevel, line, nil
+	logAtZapLevel(level, line, nil)
 }
 
 func (s *JSONLogStreamer) decodeEnvelope(line string) (decodedJSONLogLine, bool) {
@@ -150,9 +155,9 @@ func (s *JSONLogStreamer) process(reader io.Reader) {
 	scanner.Buffer(buf, 1024*1024)
 
 	for scanner.Scan() {
-		line := s.redactor.Redact(scanner.Text())
+		line := scanner.Text()
 		s.LogLine(line)
-		s.capture(line)
+		s.capture(s.redactor.Redact(line))
 	}
 	if err := scanner.Err(); err != nil {
 		Debugf("error reading subprocess output: %v", err)

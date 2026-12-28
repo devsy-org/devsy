@@ -92,13 +92,24 @@ func TestStreamerKeepsLargeIntegers(t *testing.T) {
 }
 
 func TestStreamerMasksCredentialFieldNamedLikeASecret(t *testing.T) {
-	logs := InitTestObserved(t, zapcore.DebugLevel)
-	streamer := NewJSONLogStreamer(StreamerOptions{
-		Redactor: secretmask.NewRedactor([]string{"PASSWORD=token"}),
-	})
-	streamer.LogLine(`{"level":"info","msg":"m","token":"unregistered-value"}`)
-	require.NoError(t, streamer.Close())
+	const line = `{"level":"info","msg":"m","token":"unregistered-value"}`
+	for name, feed := range map[string]func(*JSONLogStreamer) error{
+		"write": func(s *JSONLogStreamer) error { _, err := s.Write([]byte(line + "\n")); return err },
+		"line":  func(s *JSONLogStreamer) error { s.LogLine(line); return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := InitTestObserved(t, zapcore.DebugLevel)
+			streamer := NewJSONLogStreamer(StreamerOptions{
+				CaptureLines: 1,
+				Redactor:     secretmask.NewRedactor([]string{"PASSWORD=token"}),
+			})
+			require.NoError(t, feed(streamer))
+			require.NoError(t, streamer.Close())
 
-	require.Equal(t, 1, logs.Len())
-	assert.NotContains(t, fmt.Sprintf("%v", logs.All()[0].ContextMap()), "unregistered-value")
+			require.Equal(t, 1, logs.Len())
+			fields := logs.All()[0].ContextMap()
+			assert.NotContains(t, fmt.Sprintf("%v", fields), "unregistered-value")
+			assert.NotContains(t, streamer.ErrorOutput(), `"token"`)
+		})
+	}
 }
