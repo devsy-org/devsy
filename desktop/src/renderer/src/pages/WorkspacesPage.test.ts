@@ -75,4 +75,20 @@ describe("WorkspacesPage long lists", () => {
     await fireEvent.input(search(), { target: { value: "ws-59" } })
     expect(screen.getByText("ws-59")).toBeTruthy()
   })
+
+  it("goes back to the first page when the search changes", async () => {
+    workspaces.set(Array.from({ length: 160 }, (_, i) => ({ id: `ws-${i}` })))
+    workspacesLoading.set(false)
+    comparisonsReady.set(true)
+    render(WorkspacesPage)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show more workspaces (110)" }),
+    )
+    await fireEvent.input(search(), { target: { value: "ws-" } })
+
+    expect(
+      screen.getByRole("button", { name: "Show more workspaces (110)" }),
+    ).toBeTruthy()
+  })
 })
