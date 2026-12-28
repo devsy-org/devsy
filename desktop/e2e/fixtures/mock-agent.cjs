@@ -61,12 +61,13 @@ module.exports = (args, out) => {
       },
     ])
   } else if (verb === "answer") {
-    update(workspace, flag(args, "--name"), (task) => ({
+    const [target, answer] = args.slice(args.indexOf("--") + 1)
+    update(target, flag(args, "--name"), (task) => ({
       ...finished,
       question: "",
       questionId: "",
       options: [],
-      lastOutput: `Used ${rest[0]}`,
+      lastOutput: `Used ${answer}`,
       turn: task.turn + 1,
     }))
   } else if (verb === "stop") {
