@@ -133,6 +133,22 @@ func (s *LandSuite) TestNeverMovesTheBranchBackwardsOrOverSomeoneElsesWork() {
 	s.NoError(err)
 }
 
+func (s *LandSuite) TestMergePreservesTheCallersIndex() {
+	s.branch("csv", "main", map[string]string{csvFile: "c\n"})
+	s.git("checkout", "-q", "main")
+	s.write(listFile, "local staged changes\n")
+	s.git("add", listFile)
+	before := s.git("diff", "--cached", "--binary")
+	s.Require().NotEmpty(before)
+	s.T().Setenv("GIT_INDEX_FILE", filepath.Join(s.repo, ".git", "index"))
+
+	record, err := Add(s.T().Context(), s.request("csv"))
+
+	s.Equal(before, s.git("diff", "--cached", "--binary"))
+	s.Require().NoError(err)
+	s.Equal(Added, record.Outcome)
+}
+
 func (s *LandSuite) TestRefusals() {
 	s.branch("csv", "main", map[string]string{csvFile: "c\n"})
 	missing := s.request("csv")
