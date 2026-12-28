@@ -589,6 +589,21 @@ func (suite *ExtendTestSuite) TestFindContainerUsersUsesMetadataAndImageUserFall
 	suite.Equal("vscode", remoteUser)
 }
 
+func TestFindContainerUsersDefaultsRemoteUserToContainerUser(t *testing.T) {
+	const workspaceUser = "developer"
+	effectiveMetadata := &config.ImageMetadataConfig{
+		Config: []*config.ImageMetadata{{ContainerUser: workspaceUser}},
+	}
+
+	containerUser, remoteUser := findContainerUsers(effectiveMetadata, "", "root")
+	if containerUser != workspaceUser || remoteUser != workspaceUser {
+		t.Errorf(
+			"got container user %q and remote user %q, want %q for both",
+			containerUser, remoteUser, workspaceUser,
+		)
+	}
+}
+
 func (suite *ExtendTestSuite) TestBuildLegacyIDMap() {
 	features := map[string]*config.FeatureSet{
 		"ghcr.io/org/features/current-name": {
