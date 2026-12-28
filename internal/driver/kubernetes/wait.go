@@ -334,16 +334,15 @@ func restartableInitContainer(p *corev1.ContainerRestartPolicy) bool {
 // waitPodDeleted deletes the pod for an explicit stop and waits until the API
 // server reports it gone.
 func (k *KubernetesDriver) waitPodDeleted(ctx context.Context, id string) error {
-	err := k.client.Client().CoreV1().Pods(k.namespace).Delete(ctx, id, metav1.DeleteOptions{
-		GracePeriodSeconds: &[]int64{10}[0],
-	})
-	if err != nil {
-		if kerrors.IsNotFound(err) {
-			return nil
-		}
-
-		return fmt.Errorf("delete pod: %w", err)
+	pod, err := k.getPod(ctx, id)
+	if err != nil || pod == nil {
+		return err
 	}
-
-	return k.waitPodGone(ctx, id, "")
+	if err := verifyOwnedPod(pod, id, ""); err != nil {
+		return err
+	}
+	if pod.DeletionTimestamp != nil {
+		return k.waitPodGone(ctx, id, pod.UID)
+	}
+	return k.deleteObservedPod(ctx, id, pod.UID)
 }
