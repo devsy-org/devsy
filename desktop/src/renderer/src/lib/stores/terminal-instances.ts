@@ -1,9 +1,14 @@
 import type { FitAddon } from "@xterm/addon-fit"
+import type { SearchAddon } from "@xterm/addon-search"
 import type { Terminal } from "@xterm/xterm"
 
 export interface TerminalInstance {
   term: Terminal
   fitAddon: FitAddon
+  searchAddon: SearchAddon
+  host: HTMLElement
+  openSearch?: () => void
+  onExit?: (exitCode?: number, signal?: number) => void
   unlistenOutput?: () => void
   unlistenExit?: () => void
   unsubscribeTheme?: () => void
