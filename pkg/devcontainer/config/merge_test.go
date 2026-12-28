@@ -2,12 +2,14 @@ package config
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/types"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -611,6 +613,38 @@ func TestMergeLifestyleHooks_MultipleFeatures(t *testing.T) {
 	if _, ok := got[2]["img"]; !ok {
 		t.Errorf("expected image hook last, got %v", got[2])
 	}
+}
+
+func TestMergeConfigurationLastMountForTargetWins(t *testing.T) {
+	const configJSON = `{
+		"image": "alpine",
+		"mounts": [
+			"type=volume,source=project-cache,target=/cache",
+			"type=volume,source=project-tools,target=/tools",
+			"type=volume,source=project-local-tools,target=/tools"
+		]
+	}`
+	var cfg DevContainerConfig
+	require.NoError(t, json.Unmarshal([]byte(configJSON), &cfg))
+	var entries []*ImageMetadata
+	require.NoError(t, json.Unmarshal([]byte(`[
+		{"mounts":["type=volume,source=image-cache,target=/cache"]},
+		{"mounts":["type=volume,source=feature-data,target=/data"]}
+	]`), &entries))
+	entries = append(entries, &ImageMetadata{NonComposeBase: cfg.NonComposeBase})
+
+	merged, err := MergeConfiguration(&cfg, entries)
+	require.NoError(t, err)
+	require.Len(t, merged.Mounts, 3)
+	byTarget := make(map[string]string, len(merged.Mounts))
+	for _, mount := range merged.Mounts {
+		byTarget[mount.Target] = mount.Source
+	}
+	require.Equal(t, map[string]string{
+		"/cache": "project-cache",
+		"/data":  "feature-data",
+		"/tools": "project-local-tools",
+	}, byTarget)
 }
 
 func TestMergeConfiguration_ShutdownActionDefault_ImageConfig(t *testing.T) {

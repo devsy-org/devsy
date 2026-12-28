@@ -16,6 +16,7 @@ const (
 	userValue = "[user]"
 	gpg       = "[gpg]"
 	commit    = "[commit]"
+	chmodTool = "chmod"
 )
 
 const (
@@ -256,10 +257,14 @@ func TestFormatGitConfigValue_QuotesOnlySpecialCharacters(t *testing.T) {
 }
 
 func TestRootCommand_UsesSudoOnlyWhenNotRoot(t *testing.T) {
-	assert.Equal(t, []string{"chmod", "+x", "helper"}, rootCommand(0, "chmod", "+x", "helper").Args)
 	assert.Equal(
 		t,
-		[]string{"sudo", "chmod", "+x", "helper"},
-		rootCommand(1000, "chmod", "+x", "helper").Args,
+		[]string{chmodTool, "+x", "helper"},
+		rootCommand(0, chmodTool, "+x", "helper").Args,
+	)
+	assert.Equal(
+		t,
+		[]string{"sudo", chmodTool, "+x", "helper"},
+		rootCommand(1000, chmodTool, "+x", "helper").Args,
 	)
 }

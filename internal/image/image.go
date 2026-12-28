@@ -34,7 +34,7 @@ func GetImage(ctx context.Context, image string) (v1.Image, error) {
 		return nil, fmt.Errorf("create authentication keychain: %w", err)
 	}
 
-	img, err := remote.Image(ref, remote.WithAuthFromKeychain(keychain))
+	img, err := remote.Image(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(keychain))
 	if err != nil {
 		return nil, fmt.Errorf("retrieve image %s: %w", image, SanitizeRegistryError(err))
 	}
@@ -165,7 +165,7 @@ func GetImagePlatforms(ctx context.Context, image string) ([]string, error) {
 		return nil, fmt.Errorf("create authentication keychain: %w", err)
 	}
 
-	idx, err := remote.Index(ref, remote.WithAuthFromKeychain(keychain))
+	idx, err := remote.Index(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(keychain))
 	if err == nil {
 		manifest, mErr := idx.IndexManifest()
 		if mErr != nil {
