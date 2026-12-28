@@ -92,9 +92,7 @@ export const setupFailures = derived(
     for (const workspace of $workspaces) {
       const entry = $entries[workspace.id]
       const failure =
-        entry?.key === keyOf(workspace)
-          ? entry.failure
-          : workspace.setupFailure
+        entry?.key === keyOf(workspace) ? entry.failure : workspace.setupFailure
       if (failure && isRunning(workspace)) failures[workspace.id] = failure
     }
     return failures
