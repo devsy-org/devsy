@@ -18,7 +18,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"go.uber.org/zap/zapcore"
 )
 
 func NewCustomDriver(workspaceInfo *provider.AgentWorkspaceInfo) driver.Driver {
@@ -320,7 +319,7 @@ func (c *customDriver) runCommand(
 	environ = append(environ, runOpts.extraEnv...)
 
 	environ = append(environ, pkgconfig.EnvLogLevel+"="+log.LevelString())
-	if log.Underlying().Core().Enabled(zapcore.DebugLevel) {
+	if log.DebugEnabled() {
 		environ = append(environ, pkgconfig.EnvDebug+"="+pkgconfig.BoolTrue)
 	}
 

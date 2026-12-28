@@ -1,32 +1,36 @@
 package log
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/logging"
 	"github.com/devsy-org/devsy/pkg/config"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
 	"golang.org/x/term"
 )
 
 var (
-	sugar atomic.Pointer[zap.SugaredLogger]
+	current atomic.Pointer[slog.Logger]
 	// extraSinks fans every log line out to writers added by AddSink. The
-	// stderr core remains the primary destination; sinks are additive.
+	// stderr output remains the primary destination; sinks are additive.
 	extraSinks = &writerFanout{}
-	// atomicLevel backs both cores so SetLevel can change it after Init.
-	atomicLevel = zap.NewAtomicLevel()
-	jsonSinks   = &writerFanout{}
+	// levelVar backs every output so SetLevel can change it after Init.
+	levelVar  = &slog.LevelVar{}
+	jsonSinks = &writerFanout{}
+	outputs   atomic.Pointer[[]*redactingWriter]
 )
 
 func init() {
-	sugar.Store(zap.NewNop().Sugar())
+	current.Store(slog.New(slog.DiscardHandler))
 }
 
 // Config holds logger configuration parsed from CLI flags.
@@ -68,7 +72,7 @@ func InitProvider(providerName string) {
 		format = formatJSON
 	}
 	Init(Config{Level: level, Format: format})
-	sugar.Store(sugar.Load().Named(providerName))
+	current.Store(current.Load().With("logger", providerName))
 }
 
 // Init configures the global logger. Called once in root command PersistentPreRunE.
@@ -80,26 +84,17 @@ func Init(cfg Config) {
 	if cfg.Format == "" {
 		cfg.Format = os.Getenv(config.EnvLogFormat)
 	}
-	atomicLevel.SetLevel(resolveLevel(cfg))
-	encoder := resolveEncoder(cfg.Format)
-	stderrWriter := zapcore.Lock(&redactingWriter{next: os.Stderr, redactor: cfg.Redactor})
-	stderrCore := zapcore.NewCore(encoder, consoleWriter{next: stderrWriter}, atomicLevel)
-	// A separate core writes to the fanout sink with the same level/encoder
-	// so AddSink consumers see the same output stderr does.
-	sinkCore := zapcore.NewCore(
-		resolveEncoder(cfg.Format),
-		&redactingWriter{next: extraSinks, redactor: cfg.Redactor},
-		atomicLevel,
-	)
-	jsonCore := zapcore.NewCore(
-		zapcore.NewJSONEncoder(jsonEncoderConfig()),
-		&redactingWriter{next: jsonSinks, redactor: cfg.Redactor},
-		atomicLevel,
-	)
-	core := zapcore.NewTee(stderrCore, sinkCore, jsonCore)
+	levelVar.Set(resolveLevel(cfg))
+	stderr := &redactingWriter{next: consoleWriter{next: os.Stderr}, redactor: cfg.Redactor}
+	sink := &redactingWriter{next: extraSinks, redactor: cfg.Redactor}
+	jsonSink := &redactingWriter{next: jsonSinks, redactor: cfg.Redactor}
+	outputs.Store(&[]*redactingWriter{stderr, sink, jsonSink})
 
-	logger := zap.New(core, zap.AddStacktrace(zapcore.FatalLevel))
-	sugar.Store(logger.Sugar())
+	current.Store(slog.New(slog.NewMultiHandler(
+		newHandler(cfg.Format, stderr),
+		newHandler(cfg.Format, sink),
+		newHandler(formatJSON, jsonSink),
+	)))
 }
 
 var consoleOutput = struct {
@@ -107,7 +102,7 @@ var consoleOutput = struct {
 	suppressed int
 }{}
 
-type consoleWriter struct{ next zapcore.WriteSyncer }
+type consoleWriter struct{ next *os.File }
 
 func (w consoleWriter) Write(p []byte) (int, error) {
 	consoleOutput.RLock()
@@ -196,7 +191,7 @@ func AddJSONSink(w io.Writer) (remove func()) {
 	return jsonSinks.add(w)
 }
 
-// writerFanout is a zapcore.WriteSyncer that dispatches every Write to a
+// writerFanout is a writer that dispatches every Write to a
 // dynamic set of writers. Safe for concurrent use.
 type writerFanout struct {
 	mu      sync.RWMutex
@@ -211,8 +206,6 @@ func (f *writerFanout) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
-
-func (*writerFanout) Sync() error { return nil }
 
 func (f *writerFanout) add(w io.Writer) (remove func()) {
 	f.mu.Lock()
@@ -230,7 +223,7 @@ func (f *writerFanout) add(w io.Writer) (remove func()) {
 	}
 }
 
-func resolveLevel(cfg Config) zapcore.Level {
+func resolveLevel(cfg Config) slog.Level {
 	if level, ok := resolveExplicitLevel(cfg); ok {
 		return level
 	}
@@ -240,12 +233,12 @@ func resolveLevel(cfg Config) zapcore.Level {
 // Precedence: deprecated Quiet > Debug > Verbosity > Level > persisted default.
 // The deprecated fields only matter for provider binaries built against an older
 // API, and they keep winning over Level as they did before.
-func resolveExplicitLevel(cfg Config) (zapcore.Level, bool) {
+func resolveExplicitLevel(cfg Config) (slog.Level, bool) {
 	if cfg.Quiet {
-		return zapcore.ErrorLevel, true
+		return slog.LevelError, true
 	}
 	if cfg.Debug {
-		return zapcore.DebugLevel, true
+		return slog.LevelDebug, true
 	}
 	if cfg.VerbositySet || cfg.Verbosity > 0 {
 		return VerbosityToLevel(cfg.Verbosity), true
@@ -253,16 +246,16 @@ func resolveExplicitLevel(cfg Config) (zapcore.Level, bool) {
 	return resolveConfiguredLevel(cfg.Level, cfg.DefaultLevel)
 }
 
-func resolveConfiguredLevel(explicit, fallback string) (zapcore.Level, bool) {
+func resolveConfiguredLevel(explicit, fallback string) (slog.Level, bool) {
 	if explicit != "" {
-		return LevelFromString(explicit)
+		return parseLevel(explicit)
 	}
 	if fallback != "" {
-		if level, ok := LevelFromString(fallback); ok {
+		if level, ok := parseLevel(fallback); ok {
 			return level, true
 		}
 	}
-	level, _ := LevelFromString(DefaultLevel)
+	level, _ := parseLevel(DefaultLevel)
 	return level, true
 }
 
@@ -273,12 +266,12 @@ func SetLevel(name string) error {
 	if name == "" {
 		return nil
 	}
-	parsed, ok := LevelFromString(name)
+	parsed, ok := parseLevel(name)
 	if !ok {
 		return fmt.Errorf("invalid log level %q, expected one of: %s",
 			name, strings.Join(ValidLevels(), ", "))
 	}
-	atomicLevel.SetLevel(parsed)
+	levelVar.Set(parsed)
 	return nil
 }
 
@@ -297,21 +290,6 @@ func resolveFormat(format string) string {
 	}
 }
 
-func resolveEncoder(format string) zapcore.Encoder {
-	switch resolveFormat(format) {
-	case formatJSON:
-		return zapcore.NewJSONEncoder(jsonEncoderConfig())
-	case "logfmt":
-		return newLogfmtEncoder()
-	default:
-		// "text" - use console encoder, with color if stderr is a terminal
-		if colorEnabled() {
-			return zapcore.NewConsoleEncoder(colorEncoderConfig())
-		}
-		return zapcore.NewConsoleEncoder(plainEncoderConfig())
-	}
-}
-
 func colorEnabled() bool {
 	if os.Getenv("NO_COLOR") != "" {
 		return false
@@ -319,52 +297,69 @@ func colorEnabled() bool {
 	return term.IsTerminal(int(os.Stderr.Fd()))
 }
 
-func jsonEncoderConfig() zapcore.EncoderConfig {
-	cfg := zap.NewProductionEncoderConfig()
-	cfg.TimeKey = "ts"
-	cfg.EncodeTime = zapcore.ISO8601TimeEncoder
-	return cfg
-}
-
-func colorEncoderConfig() zapcore.EncoderConfig {
-	cfg := zap.NewDevelopmentEncoderConfig()
-	cfg.EncodeLevel = zapcore.CapitalColorLevelEncoder
-	cfg.EncodeTime = zapcore.ISO8601TimeEncoder
-	return cfg
-}
-
-func plainEncoderConfig() zapcore.EncoderConfig {
-	cfg := zap.NewDevelopmentEncoderConfig()
-	cfg.EncodeLevel = zapcore.CapitalLevelEncoder
-	cfg.EncodeTime = zapcore.ISO8601TimeEncoder
-	return cfg
-}
-
-// Underlying returns the raw *zap.Logger for advanced use cases.
-func Underlying() *zap.Logger {
-	return sugar.Load().Desugar()
-}
-
 // Sync flushes any buffered log entries. Call before process exit.
 func Sync() error {
-	return sugar.Load().Desugar().Sync()
+	writers := outputs.Load()
+	if writers == nil {
+		return nil
+	}
+	var errs []error
+	for _, writer := range *writers {
+		errs = append(errs, writer.Sync())
+	}
+	return errors.Join(errs...)
 }
 
 // --- Package-level logging functions ---
 
-func Debugf(format string, args ...any) { sugar.Load().Debugf(format, args...) }
-func Infof(format string, args ...any)  { sugar.Load().Infof(format, args...) }
-func Warnf(format string, args ...any)  { sugar.Load().Warnf(format, args...) }
-func Errorf(format string, args ...any) { sugar.Load().Errorf(format, args...) }
-func Fatalf(format string, args ...any) { sugar.Load().Fatalf(format, args...) }
+func Debugf(format string, args ...any) { logf(slog.LevelDebug, format, args) }
+func Infof(format string, args ...any)  { logf(slog.LevelInfo, format, args) }
+func Warnf(format string, args ...any)  { logf(slog.LevelWarn, format, args) }
+func Errorf(format string, args ...any) { logf(slog.LevelError, format, args) }
+func Fatalf(format string, args ...any) {
+	if len(args) > 0 {
+		format = fmt.Sprintf(format, args...)
+	}
+	fatal(format)
+}
 
-func Debug(args ...any) { sugar.Load().Debug(args...) }
-func Info(args ...any)  { sugar.Load().Info(args...) }
-func Warn(args ...any)  { sugar.Load().Warn(args...) }
-func Error(args ...any) { sugar.Load().Error(args...) }
-func Fatal(args ...any) { sugar.Load().Fatal(args...) }
+func Debug(args ...any) { logArgs(slog.LevelDebug, args) }
+func Info(args ...any)  { logArgs(slog.LevelInfo, args) }
+func Warn(args ...any)  { logArgs(slog.LevelWarn, args) }
+func Error(args ...any) { logArgs(slog.LevelError, args) }
+func Fatal(args ...any) { fatal(fmt.Sprint(args...)) }
 
-func Debugw(msg string, keysAndValues ...any) { sugar.Load().Debugw(msg, keysAndValues...) }
-func Infow(msg string, keysAndValues ...any)  { sugar.Load().Infow(msg, keysAndValues...) }
-func Warnw(msg string, keysAndValues ...any)  { sugar.Load().Warnw(msg, keysAndValues...) }
-func Errorw(msg string, keysAndValues ...any) { sugar.Load().Errorw(msg, keysAndValues...) }
+func Debugw(msg string, keysAndValues ...any) { logw(slog.LevelDebug, msg, keysAndValues) }
+func Infow(msg string, keysAndValues ...any)  { logw(slog.LevelInfo, msg, keysAndValues) }
+func Warnw(msg string, keysAndValues ...any)  { logw(slog.LevelWarn, msg, keysAndValues) }
+func Errorw(msg string, keysAndValues ...any) { logw(slog.LevelError, msg, keysAndValues) }
+
+func enabled(level slog.Level) bool {
+	return current.Load().Enabled(context.Background(), level)
+}
+
+func logw(level slog.Level, msg string, keysAndValues []any) {
+	current.Load().Log(context.Background(), level, msg, keysAndValues...)
+}
+
+func logf(level slog.Level, format string, args []any) {
+	if !enabled(level) {
+		return
+	}
+	if len(args) > 0 {
+		format = fmt.Sprintf(format, args...)
+	}
+	logw(level, format, nil)
+}
+
+func logArgs(level slog.Level, args []any) {
+	if enabled(level) {
+		logw(level, fmt.Sprint(args...), nil)
+	}
+}
+
+func fatal(msg string) {
+	logw(logging.LevelFatal, msg, []any{"stacktrace", string(debug.Stack())})
+	_ = Sync()
+	os.Exit(1)
+}
