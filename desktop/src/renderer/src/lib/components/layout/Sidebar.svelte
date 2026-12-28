@@ -7,7 +7,7 @@ import { userWorkspaces as workspaces } from "$lib/stores/comparisons.js"
 import { inboxCount } from "$lib/stores/inbox.js"
 import { isSettingsPath } from "$lib/components/layout/SettingsNav.svelte"
 import { togglePalette } from "$lib/stores/command-palette.js"
-import type { Component } from "svelte"
+import { type Component, untrack } from "svelte"
 
 let { terminalCount = 0 }: { terminalCount?: number } = $props()
 
@@ -17,6 +17,18 @@ const SHORTCUT_BY_HREF: Record<string, string> = {
   "/workspaces": "2",
   "/terminals": "3",
   "/settings": "0",
+}
+
+const sidebar = Sidebar.useSidebar()
+
+$effect(() => {
+  void $location
+  untrack(() => sidebar.setOpenMobile(false))
+})
+
+function openSearch() {
+  sidebar.setOpenMobile(false)
+  togglePalette()
 }
 
 const isMac =
@@ -120,7 +132,7 @@ function isActive(href: string): boolean {
         </Sidebar.MenuButton>
       </Sidebar.MenuItem>
       <Sidebar.MenuItem>
-        <Sidebar.MenuButton tooltipContent="Search ({modKey}K)" onclick={togglePalette}>
+        <Sidebar.MenuButton tooltipContent="Search ({modKey}K)" onclick={openSearch}>
           <Search />
           <span>Search</span>
           <kbd class="ml-auto rounded border bg-muted px-1.5 py-0.5 text-xs font-mono group-data-[collapsible=icon]:hidden">{modKey}K</kbd>
