@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from devsy_sdk import Client, Comparison, DevsyError, ExitError
+from devsy_sdk.client import AgentTask
 
 HERE = Path(__file__).parent
 CASES = json.loads((HERE.parent.parent / "conformance" / "cases.json").read_text())
@@ -124,6 +125,32 @@ def check(failure: BaseException, want: dict[str, Any]) -> None:
         assert isinstance(failure, DevsyError), failure
         assert failure.code == want["code"]
         assert failure.exit_code == want.get("exitCode", 0)
+
+
+def test_agent_task_accepts_legacy_positional_arguments() -> None:
+    task = AgentTask(
+        "ws",
+        "fix",
+        "failed",
+        "codex",
+        "fix it",
+        "which way?",
+        "output",
+        "error",
+        1,
+        2,
+        3,
+        True,
+        "fix-branch",
+        "commit",
+        "local",
+        "offline",
+    )
+    assert task.last_output == "output"
+    assert task.error == "error"
+    assert task.unreachable == "offline"
+    assert task.question_id == ""
+    assert task.options == ()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")

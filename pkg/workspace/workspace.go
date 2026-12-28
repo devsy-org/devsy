@@ -271,17 +271,25 @@ func Get(ctx context.Context, opts GetOptions) (client.BaseWorkspaceClient, erro
 		return nil, fmt.Errorf("%w for args: %v", ErrWorkspaceNotFound, opts.Args)
 	}
 
-	resolved, err := loadExistingWorkspace(
-		opts.DevsyConfig,
-		workspace.ID,
-		opts.ChangeLastUsed,
-	)
+	return openExisting(opts.DevsyConfig, workspace.ID, opts.ChangeLastUsed)
+}
+
+func OpenLocal(devsyConfig *config.Config, id string) (client.BaseWorkspaceClient, error) {
+	return openExisting(devsyConfig, id, false)
+}
+
+func openExisting(
+	devsyConfig *config.Config,
+	id string,
+	changeLastUsed bool,
+) (client.BaseWorkspaceClient, error) {
+	resolved, err := loadExistingWorkspace(devsyConfig, id, changeLastUsed)
 	if err != nil {
 		return nil, err
 	}
 
 	return getWorkspaceClient(
-		opts.DevsyConfig,
+		devsyConfig,
 		resolved.provider,
 		resolved.workspace,
 		resolved.machine,

@@ -7,12 +7,20 @@ export interface Workspace {
   onExpiry?: string
   imported?: boolean
   status?: string
+  statusError?: string
+  context?: string
   displayName?: string
   effectiveDisplayName?: string
   sshHostAlias?: string
   preferredSSHHost?: string
   canonicalSSHHost?: string
   [key: string]: unknown
+}
+
+export type WorkspaceRef = Pick<Workspace, "id" | "context">
+
+export function workspaceKey({ context, id }: WorkspaceRef): string {
+  return `${context ?? "default"}\0${id}`
 }
 
 export interface Provider {
@@ -50,10 +58,15 @@ export class DaemonState {
       const existing = this.workspaces.get(w.id)
       if (
         existing &&
-        typeof w.status === "undefined" &&
-        typeof existing.status !== "undefined"
+        existing.context === w.context &&
+        w.status === undefined &&
+        (existing.status !== undefined || existing.statusError !== undefined)
       ) {
-        return { ...w, status: existing.status }
+        return {
+          ...w,
+          status: existing.status,
+          statusError: existing.statusError,
+        }
       }
       return w
     })
@@ -64,10 +77,18 @@ export class DaemonState {
     return true
   }
 
-  updateWorkspaceStatus(id: string, status: string): boolean {
-    const workspace = this.workspaces.get(id)
-    if (!workspace || workspace.status === status) return false
-    this.workspaces.set(id, { ...workspace, status })
+  updateWorkspaceStatus(
+    ref: WorkspaceRef,
+    state?: string,
+    statusError?: string,
+  ): boolean {
+    const workspace = this.workspaces.get(ref.id)
+    if (!workspace || workspaceKey(workspace) !== workspaceKey(ref))
+      return false
+    const status = state ?? workspace.status
+    if (workspace.status === status && workspace.statusError === statusError)
+      return false
+    this.workspaces.set(ref.id, { ...workspace, status, statusError })
     this.notifyWorkspaceListeners()
     return true
   }

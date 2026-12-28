@@ -4,8 +4,13 @@ import { EventEmitter } from "node:events"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Readable } from "node:stream"
+import { ipcMain } from "electron"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { AgentTaskMonitor } from "../agent-tasks.js"
 import { CliRunner } from "../cli.js"
+import { registerAgentTaskIpc } from "../ipc/agents.js"
+
+vi.mock("electron", () => ({ ipcMain: { handle: vi.fn() } }))
 
 const analyticsId = vi.hoisted(() => ({ value: "test-id" }))
 vi.mock("../analytics.js", () => ({
@@ -446,6 +451,41 @@ describe("CliRunner", () => {
     expect(args).toContain("text")
     expect(args.filter((arg) => arg === "--result-format")).toHaveLength(1)
     expect(args.filter((arg) => arg === "--log-format")).toHaveLength(1)
+  })
+
+  it("passes a dash-prefixed agent answer verbatim as the final positional argument", async () => {
+    const mockExecFile = vi.mocked(execFile) as unknown as ReturnType<
+      typeof vi.fn
+    >
+    mockExecFile.mockImplementation(
+      (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+        callback(null, { stdout: "", stderr: "" }),
+    )
+    registerAgentTaskIpc(cli, {
+      refresh: async () => {},
+    } as AgentTaskMonitor)
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === "agent_task_answer")?.[1]
+    const text = `--log-format=text  ${"x".repeat(301)}`
+    await handler?.({} as never, {
+      workspace: "api",
+      name: "health",
+      questionId: "question",
+      text,
+    })
+
+    const args = mockExecFile.mock.calls[0][1] as string[]
+    const separator = args.indexOf("--")
+    expect(args.slice(separator)).toEqual(["--", "api", text])
+    expect(args.slice(0, separator)).toEqual(
+      expect.arrayContaining([
+        "--name=health",
+        "--question-id=question",
+        "--log-format",
+        "--log-level",
+      ]),
+    )
   })
 
   it("rejects non-JSON result formats on run before executing", async () => {

@@ -15,7 +15,9 @@ import (
 	"github.com/devsy-org/devsy/cmd/agent"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/core"
+	"github.com/devsy-org/devsy/internal/devcontainer"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/options"
 	"github.com/devsy-org/devsy/internal/workspacejournal"
 	"github.com/devsy-org/devsy/internal/workspacewatch"
 	"github.com/devsy-org/devsy/pkg/client"
@@ -70,13 +72,11 @@ func (cmd *WatchCmd) run(ctx context.Context, out io.Writer) error {
 		}()
 	}
 	listener := workspacewatch.NewListener()
+	defer listener.Close()
 	source := &watchSource{
-		cmd:   cmd,
-		tasks: agent.NewReader(cmd.GlobalFlags),
-		listening: func(runtime workspacewatch.Runtime) {
-			listener.Listen(ctx, runtime)
-		},
-		isListening: listener.Listening,
+		cmd:      cmd,
+		tasks:    agent.NewReader(cmd.GlobalFlags),
+		listener: listener,
 	}
 	return workspacewatch.Stream{
 		Source:  source,
@@ -87,14 +87,13 @@ func (cmd *WatchCmd) run(ctx context.Context, out io.Writer) error {
 }
 
 type watchSource struct {
-	cmd         *WatchCmd
-	tasks       agent.Reader
-	journal     journalCache
-	listening   func(workspacewatch.Runtime)
-	isListening func(string) bool
+	cmd      *WatchCmd
+	tasks    agent.Reader
+	journal  journalCache
+	listener *workspacewatch.Listener
 }
 
-func (s *watchSource) Workspaces(_ context.Context) ([]workspacewatch.Workspace, error) {
+func (s *watchSource) Workspaces(ctx context.Context) ([]workspacewatch.Workspace, error) {
 	devsyConfig, err := config.LoadConfig(s.cmd.Context, s.cmd.Provider)
 	if err != nil {
 		return nil, err
@@ -107,66 +106,92 @@ func (s *watchSource) Workspaces(_ context.Context) ([]workspacewatch.Workspace,
 	if err != nil {
 		return nil, err
 	}
-	runtimes := map[string]string{}
+	providers := map[string]*provider.ProviderConfig{}
+	runtimes := map[string]workspacewatch.Runtime{}
 	result := make([]workspacewatch.Workspace, 0, len(all))
 	for _, ws := range all {
 		name := ws.Provider.Name
-		runtime, known := runtimes[name]
+		manifest, known := providers[name]
 		if !known {
-			runtime = s.listen(devsyConfig, name)
-			runtimes[name] = runtime
+			manifest, _ = provider.LoadProviderConfig(devsyConfig.DefaultContext, name)
+			providers[name] = manifest
 		}
-		item := workspacewatch.Workspace{
-			ID:            ws.ID,
-			Context:       ws.Context,
-			Provider:      name,
-			LastOperation: operations[ws.ID],
-			Containers:    runtime,
-		}
-		stamp, err := json.Marshal([]any{
-			item.Context, name, ws.Machine, ws.Source, item.LastOperation,
-		})
+		item := watchWorkspace(devsyConfig, manifest, ws, runtimes)
+		item.LastOperation = operations[ws.ID]
+		stamp, err := json.Marshal([]any{ws.UID, name, ws.Machine, ws.Source})
 		if err != nil {
 			return nil, err
 		}
 		item.Stamp = string(stamp)
 		result = append(result, item)
 	}
+	s.listener.Sync(ctx, runtimes)
 	return result, nil
+}
+
+func watchWorkspace(
+	cfg *config.Config,
+	manifest *provider.ProviderConfig,
+	ws *provider.Workspace,
+	runtimes map[string]workspacewatch.Runtime,
+) workspacewatch.Workspace {
+	item := workspacewatch.Workspace{
+		ID:        ws.ID,
+		Context:   ws.Context,
+		Provider:  ws.Provider.Name,
+		RunnerID:  devcontainer.GetRunnerIDFromWorkspace(ws),
+		Container: strings.TrimPrefix(ws.Source.Container, "/"),
+	}
+	var machine *provider.Machine
+	if ws.Machine.ID != "" {
+		var err error
+		machine, err = provider.LoadMachineConfig(ws.Context, ws.Machine.ID)
+		if err != nil {
+			return item
+		}
+	}
+	agentConfig := options.ResolveAgentConfig(cfg, manifest, ws, machine)
+	item.Local = agentConfig.Local == config.BoolTrue
+	if !item.Local || !agentConfig.IsDockerDriver() {
+		return item
+	}
+	if runtime, ok := watchRuntime(manifest, agentConfig.Docker); ok {
+		item.Containers = runtime.Key()
+		runtimes[item.Containers] = runtime
+	}
+	return item
 }
 
 func (s *watchSource) Interval(ws workspacewatch.Workspace) time.Duration {
 	switch {
-	case ws.Containers == "":
+	case !ws.Local:
 		return watchRemoteInterval
-	case s.isListening(ws.Containers):
+	case s.listener.Listening(ws.Containers):
 		return watchListenedInterval
 	}
 	return watchLocalInterval
 }
 
-func (s *watchSource) State(ctx context.Context, id string) (string, error) {
-	devsyConfig, err := config.LoadConfig(s.cmd.Context, s.cmd.Provider)
+func (s *watchSource) State(ctx context.Context, ws workspacewatch.Workspace) (string, error) {
+	devsyConfig, err := config.LoadConfig(ws.Context, s.cmd.Provider)
 	if err != nil {
 		return "", err
 	}
-	workspaceClient, err := core.Open(ctx, devsyConfig, id, s.cmd.Owner)
+	workspaceClient, err := workspace2.OpenLocal(devsyConfig, ws.ID)
 	if err != nil {
 		return "", err
 	}
-	status, err := core.Status(ctx, workspaceClient, core.StatusOptions{
-		ContainerStatus: true,
-	})
+	state, err := workspaceClient.Status(ctx, client.StatusOptions{ContainerStatus: true})
 	if err != nil {
 		return "", err
 	}
-	return status.State, nil
+	return string(state), nil
 }
 
-func (s *watchSource) Tasks(ctx context.Context, id string) workspacewatch.Tasks {
-	views, err := s.tasks.Tasks(ctx, id)
+func (s *watchSource) Tasks(ctx context.Context, ws workspacewatch.Workspace) workspacewatch.Tasks {
+	views, err := s.tasks.Tasks(ctx, ws.Context, ws.ID)
 	if err != nil {
-		return unreachable(id, err.Error())
+		return unreachable(ws.ID, err.Error())
 	}
 	result := workspacewatch.Tasks{}
 	for _, view := range views {
@@ -180,38 +205,33 @@ func (s *watchSource) Stopped(id string) workspacewatch.Tasks {
 	return unreachable(id, fmt.Sprintf("workspace %s is not running", id))
 }
 
-func (s *watchSource) listen(devsyConfig *config.Config, name string) string {
-	providerConfig, err := provider.LoadProviderConfig(devsyConfig.DefaultContext, name)
-	if err != nil || providerConfig.Agent.Local != config.BoolTrue {
-		return ""
+func watchRuntime(
+	manifest *provider.ProviderConfig,
+	resolved provider.ProviderDockerDriverConfig,
+) (workspacewatch.Runtime, bool) {
+	original := manifest.Agent.Docker
+	elevation := watchDockerValue(resolved.Elevation, original.Elevation)
+	if elevation != "" && elevation != "none" {
+		return workspacewatch.Runtime{}, false
 	}
-	if driver := providerConfig.Agent.Driver; driver != "" && driver != provider.DockerDriver {
-		return "local"
-	}
-	options := devsyConfig.ProviderOptions(name)
-	runtime := workspacewatch.Runtime{
-		Command: expandOption(providerConfig.Agent.Docker.Path, options),
-	}
+	runtime := workspacewatch.Runtime{Command: watchDockerValue(resolved.Path, original.Path)}
 	if runtime.Command == "" {
 		runtime.Command = workspace2.DefaultDockerCommand
 	}
-	for key, value := range providerConfig.Agent.Docker.Env {
-		if expanded := expandOption(value, options); expanded != "" {
-			runtime.Env = append(runtime.Env, key+"="+expanded)
+	for key, value := range resolved.Env {
+		if value = watchDockerValue(value, original.Env[key]); value != "" {
+			runtime.Env = append(runtime.Env, key+"="+value)
 		}
 	}
 	slices.Sort(runtime.Env)
-	s.listening(runtime)
-	return runtime.Key()
+	return runtime, true
 }
 
-func expandOption(value string, options map[string]config.OptionValue) string {
-	return strings.TrimSpace(os.Expand(value, func(key string) string {
-		if option, ok := options[key]; ok && option.Value != "" {
-			return option.Value
-		}
-		return os.Getenv(key)
-	}))
+func watchDockerValue(resolved, original string) string {
+	if resolved == original {
+		return os.ExpandEnv(resolved)
+	}
+	return resolved
 }
 
 func unreachable(id, reason string) workspacewatch.Tasks {
@@ -237,7 +257,7 @@ func (c *journalCache) latest() (map[string]*client.OperationSummary, error) {
 	if c.operations != nil && stamp == c.stamp {
 		return c.operations, nil
 	}
-	events, err := workspacejournal.Read(dir, "", workspacejournal.MaxLimit)
+	events, err := workspacejournal.LatestByWorkspace(dir)
 	if err != nil {
 		return nil, err
 	}

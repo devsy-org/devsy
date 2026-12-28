@@ -18,6 +18,7 @@ import (
 	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/envfile"
 	"github.com/devsy-org/devsy/internal/platform"
+	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -538,6 +539,7 @@ func probeEnvWithCommand(ctx context.Context, probe string, run probeCommand) ma
 // workspace's running container.
 type ExecOneShotOptions struct {
 	WorkspaceName         string
+	LocalOnly             bool
 	Command               []string
 	Workdir               string
 	Env                   map[string]string
@@ -675,11 +677,7 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 		return resolvedExecTarget{}, fmt.Errorf("load config: %w", err)
 	}
 
-	client, err := Get(ctx, GetOptions{
-		DevsyConfig: devsyConfig,
-		Args:        []string{opts.WorkspaceName},
-		Owner:       opts.Owner,
-	})
+	client, err := openExecWorkspace(ctx, devsyConfig, opts)
 	if err != nil {
 		return resolvedExecTarget{}, fmt.Errorf("resolve workspace: %w", err)
 	}
@@ -694,6 +692,9 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 	if err != nil {
 		unlock()
 		return resolvedExecTarget{}, err
+	}
+	if local, ok := runtime.(*DockerRuntime); ok && opts.LocalOnly {
+		local.helper.Elevator = local.helper.Elevator.NonInteractive()
 	}
 
 	containerDetails, execResult, err := resolveExecContainer(
@@ -719,6 +720,19 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 		envMap:  envMap,
 		unlock:  unlock,
 	}, nil
+}
+
+func openExecWorkspace(
+	ctx context.Context, cfg *config.Config, opts ExecOneShotOptions,
+) (client2.BaseWorkspaceClient, error) {
+	if opts.LocalOnly {
+		return OpenLocal(cfg, opts.WorkspaceName)
+	}
+	return Get(ctx, GetOptions{
+		DevsyConfig: cfg,
+		Args:        []string{opts.WorkspaceName},
+		Owner:       opts.Owner,
+	})
 }
 
 type buildExecTargetEnvParams struct {

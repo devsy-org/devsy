@@ -42,8 +42,6 @@ class AgentTask:
     agent: str = ""
     task: str = ""
     question: str = ""
-    question_id: str = ""
-    options: tuple[str, ...] = ()
     last_output: str = ""
     error: str = ""
     files: int = 0
@@ -54,6 +52,8 @@ class AgentTask:
     kept_commit: str = ""
     delivered_to: str = ""
     unreachable: str = ""
+    question_id: str = ""
+    options: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

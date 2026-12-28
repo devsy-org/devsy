@@ -23,7 +23,11 @@ let expiry = $derived(
     ? `${workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} ${timeUntil(workspace.expiresAt, $clock)}`
     : "",
 )
-let task = $derived($latestAgentTasks[workspace.id])
+let task = $derived(
+  $agentTasks.context === workspace.context
+    ? $latestAgentTasks[workspace.id]
+    : undefined,
+)
 let taskSignal = $derived.by(() => {
   if (!task || task.discarded) return undefined
   if (task.status === "stopped") return undefined

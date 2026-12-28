@@ -462,18 +462,11 @@ func runWithWaitFor(
 	all []phaseHook,
 	waitFor LifecyclePhase,
 ) ([]phaseHook, error) {
-	if waitFor == PhaseInitializeCommand {
-		for _, ph := range all {
-			ph.params.recordAll(workspacelogs.InvocationDeferred, "")
-		}
-		return append([]phaseHook(nil), all...), nil
-	}
-
-	pastWaitFor := false
+	waitIndex := phaseIndex(waitFor)
 	var deferred []phaseHook
 
 	for i, ph := range all {
-		if pastWaitFor {
+		if phaseIndex(ph.phase) > waitIndex {
 			ph.params.recordAll(workspacelogs.InvocationDeferred, "")
 			deferred = append(deferred, ph)
 			continue
@@ -481,9 +474,6 @@ func runWithWaitFor(
 		if err := runPhaseHook(ph); err != nil {
 			recordNotReached(all[i+1:])
 			return nil, err
-		}
-		if ph.phase == waitFor {
-			pastWaitFor = true
 		}
 	}
 

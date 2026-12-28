@@ -25,7 +25,7 @@ cat > input.txt`
 
 func followUpStore(t *testing.T) Store {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEVSY_HOME", t.TempDir())
 	return newRepo(t)
 }
 
@@ -71,7 +71,7 @@ func TestReplyResumesTheAgentSession(t *testing.T) {
 func TestReplyAfterTheSessionIsLostCarriesTheTask(t *testing.T) {
 	store := followUpStore(t)
 	startStandIn(t, store)
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEVSY_HOME", t.TempDir())
 
 	reply(t, store, "and the tests")
 	task := content(t, store, "task.txt")
@@ -88,12 +88,13 @@ func TestReplyAfterTheSessionIsLostCarriesTheTask(t *testing.T) {
 func TestFreshSessionIsSavedBeforeTheAgentStarts(t *testing.T) {
 	store := followUpStore(t)
 	startStandIn(t, store)
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEVSY_HOME", t.TempDir())
 	state, err := store.Load(talk)
 	require.NoError(t, err)
 	state.Turn, state.Answer = 2, "and the tests"
 
-	next := Supervisor{Store: store}.plan(state, io.Discard)
+	next, err := Supervisor{Store: store}.plan(state, io.Discard)
+	require.NoError(t, err)
 
 	assert.Empty(t, next.session)
 	saved, err := store.Load(talk)
@@ -106,14 +107,15 @@ func TestSessionLookupErrorIsLogged(t *testing.T) {
 	store := followUpStore(t)
 	startStandIn(t, store)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	require.NoError(t, os.WriteFile(filepath.Join(home, ".devsy"), nil, 0o600))
+	t.Setenv("DEVSY_HOME", filepath.Join(home, "blocked"))
+	require.NoError(t, os.WriteFile(filepath.Join(home, "blocked"), nil, 0o600))
 	state, err := store.Load(talk)
 	require.NoError(t, err)
 	state.Turn = 2
 	log := &bytes.Buffer{}
 
-	next := Supervisor{Store: store, Log: log}.plan(state, io.Discard)
+	next, err := Supervisor{Store: store, Log: log}.plan(state, io.Discard)
+	require.NoError(t, err)
 
 	assert.Empty(t, next.session)
 	assert.Contains(t, log.String(), "look for the agent session")
@@ -134,6 +136,116 @@ printf '%s' "$DEVSY_TASK" > task.txt`
 	reply(t, store, "")
 	assert.Equal(t, withAskInstruction("first task"), content(t, store, "task.txt"))
 	assert.NoFileExists(t, filepath.Join(store.Dir, "resumed.txt"))
+}
+
+func TestResumeRetriesAnswerAfterSignInFailure(t *testing.T) {
+	store := followUpStore(t)
+	command := `cat <<'END'
+{"type":"thread.started","thread_id":"session"}
+` + codexSays(t, askedBlock) + `
+END`
+	resume := `[ "$TASK_REVIEW_TEST_TOKEN" = test ] || exit 41
+printf '%s' "$DEVSY_PROMPT" > delivered.txt`
+	_, err := store.Start(t.Context(), Request{
+		Name: talk, Command: command, ResumeCommand: resume, SessionFormat: SessionCodex,
+		LoginExit: 41,
+	})
+	require.NoError(t, err)
+	waiting := finished(t, store, talk)
+	require.Equal(t, StatusWaiting, waiting.Status)
+	_, err = store.Continue(t.Context(), Request{
+		Name: talk, QuestionID: waiting.QuestionID, Answer: choiceKeep,
+	})
+	require.NoError(t, err)
+	require.Equal(t, StatusNoLogin, finished(t, store, talk).Status)
+
+	env := []string{"TASK_REVIEW_TEST_TOKEN=test"}
+	_, err = store.Continue(t.Context(), Request{Name: talk, Env: env})
+	require.NoError(t, err)
+	require.Equal(t, StatusDone, finished(t, store, talk).Status)
+	assert.Equal(t, choiceKeep, content(t, store, "delivered.txt"))
+
+	_, err = store.Continue(t.Context(), Request{Name: talk, Env: env})
+	require.NoError(t, err)
+	require.Equal(t, StatusDone, finished(t, store, talk).Status)
+	assert.Equal(t, continuePrompt, content(t, store, "delivered.txt"))
+}
+
+func TestResumeRetriesAnswerInterruptedBeforeDelivery(t *testing.T) {
+	store := newRepo(t)
+	_, err := store.Start(t.Context(), Request{
+		Name: talk, WaitingExit: 7,
+		Command: `if [ "$DEVSY_TURN" = 1 ]; then echo 'Which way?'; exit 7; fi
+printf '%s' "$DEVSY_ANSWER" > delivered.txt`,
+	})
+	require.NoError(t, err)
+	waiting := finished(t, store, talk)
+	require.Equal(t, StatusWaiting, waiting.Status)
+	state, err := store.resume(
+		Request{Name: talk, QuestionID: waiting.QuestionID, Answer: choiceLeft},
+	)
+	require.NoError(t, err)
+	state.SupervisorPID, state.SupervisorTick = os.Getpid(), "different-process-start"
+	require.NoError(t, store.save(state))
+	observation, err := store.Observe(talk)
+	require.NoError(t, err)
+	require.Equal(t, StatusInterrupted, observation.Status)
+
+	reply(t, store, "")
+	assert.Equal(t, choiceLeft, content(t, store, "delivered.txt"))
+}
+
+func TestResumeRetriesAnswerAfterFailedStartWithLostSession(t *testing.T) {
+	store := followUpStore(t)
+	command := `if [ "$DEVSY_TURN" != 1 ]; then
+  printf '%s' "$DEVSY_TASK" > delivered.txt
+  exit 0
+fi
+cat <<'END'
+{"type":"thread.started","thread_id":"session"}
+` + codexSays(t, askedBlock) + `
+END`
+	_, err := store.Start(t.Context(), Request{
+		Name: talk, Command: command, ResumeCommand: standInResume, SessionFormat: SessionCodex,
+	})
+	require.NoError(t, err)
+	waiting := finished(t, store, talk)
+	require.Equal(t, StatusWaiting, waiting.Status)
+	waiting.Dir = filepath.Join(store.Dir, "missing")
+	require.NoError(t, store.save(waiting))
+
+	_, err = store.Continue(t.Context(), Request{
+		Name: talk, QuestionID: waiting.QuestionID, Answer: choiceKeep,
+	})
+	require.ErrorContains(t, err, "start the agent")
+	failed := finished(t, store, talk)
+	require.Equal(t, StatusFailed, failed.Status)
+	failed.Dir = store.Dir
+	require.NoError(t, store.save(failed))
+	require.NoError(t, os.Remove(store.sessionMarker(failed)))
+
+	reply(t, store, "")
+	delivered := content(t, store, "delivered.txt")
+	assert.Contains(t, delivered, "You asked:\nKeep the old format?")
+	assert.Contains(t, delivered, "The person now replies:\nKeep it")
+}
+
+func TestFailedSessionInvalidationDoesNotCreateMarker(t *testing.T) {
+	store := followUpStore(t)
+	startStandIn(t, store)
+	state, err := store.Load(talk)
+	require.NoError(t, err)
+	state.Turn++
+	marker := store.sessionMarker(state)
+	require.NoError(t, os.Remove(marker))
+	path := filepath.Join(store.taskDir(talk), stateFile)
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.Mkdir(path, 0o700))
+
+	result := Supervisor{Store: store}.agent(t.Context(), state)
+
+	require.ErrorContains(t, result.err, "forget the earlier agent session")
+	assert.NoFileExists(t, marker)
 }
 
 func TestSessionIDs(t *testing.T) {

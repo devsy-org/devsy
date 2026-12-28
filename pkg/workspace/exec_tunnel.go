@@ -1,16 +1,19 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/tunnel"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -27,32 +30,61 @@ func NewWorkspaceRuntime(
 	override string,
 ) (ContainerRuntime, error) {
 	full, ok := workspaceClient.(client.WorkspaceClient)
-	if ok {
-		_, info, err := full.AgentInfo(provider.CLIOptions{})
-		if err != nil {
-			return nil, err
-		}
-		kubernetes := info.Agent.Driver == provider.KubernetesDriver
-		boundDocker := info.Machine != nil && info.Agent.IsDockerDriver() && info.Agent.Local == ""
-		switch {
-		case boundDocker,
-			kubernetes,
-			info.Agent.Driver == provider.ExternalDriver,
-			info.Agent.Driver == provider.MicrosandboxDriver,
-			info.Agent.Driver == provider.DockerDriver && info.Agent.Local == "false":
-			if override != "" {
-				return nil, errors.New("--docker-path cannot override an agent-side runtime")
-			}
-			return &tunnelRuntime{
-				client: full, config: cfg, requireExisting: boundDocker, requireRunning: kubernetes,
-			}, nil
-		case info.Agent.IsDockerDriver() && info.Agent.Local == config.BoolTrue:
-			runtime := NewDockerRuntime(workspaceClient.WorkspaceConfig(), override)
-			runtime.localAgentDataPath = &info.Agent.DataPath
-			return runtime, nil
-		}
+	if !ok {
+		return NewContainerRuntime(workspaceClient.WorkspaceConfig(), override)
 	}
-	return NewContainerRuntime(workspaceClient.WorkspaceConfig(), override)
+	_, info, err := full.AgentInfo(provider.CLIOptions{})
+	if err != nil {
+		return nil, err
+	}
+	agent := info.Agent
+	boundDocker := info.Machine != nil && agent.IsDockerDriver() && agent.Local == ""
+	if !boundDocker && !usesAgentRuntime(agent) {
+		return localWorkspaceRuntime(workspaceClient.WorkspaceConfig(), agent, override)
+	}
+	if override != "" {
+		return nil, errors.New("--docker-path cannot override an agent-side runtime")
+	}
+	return &tunnelRuntime{
+		client: full, config: cfg, requireExisting: boundDocker,
+		requireRunning: agent.Driver == provider.KubernetesDriver,
+	}, nil
+}
+
+func usesAgentRuntime(agent provider.ProviderAgentConfig) bool {
+	switch agent.Driver {
+	case provider.KubernetesDriver, provider.ExternalDriver, provider.MicrosandboxDriver:
+		return true
+	case provider.DockerDriver:
+		return agent.Local == "false"
+	default:
+		return false
+	}
+}
+
+func localWorkspaceRuntime(
+	ws *provider.Workspace,
+	agent provider.ProviderAgentConfig,
+	override string,
+) (ContainerRuntime, error) {
+	if !agent.IsDockerDriver() || agent.Local != config.BoolTrue {
+		return NewContainerRuntime(ws, override)
+	}
+	elevator, err := docker.ElevatorFromName(agent.Docker.Elevation)
+	if err != nil {
+		return nil, err
+	}
+	runtime := NewDockerRuntime(ws, cmp.Or(override, os.ExpandEnv(agent.Docker.Path)))
+	runtime.helper.Elevator = elevator
+	for key, value := range agent.Docker.Env {
+		expanded := os.ExpandEnv(value)
+		if expanded == "" && value != "" {
+			continue
+		}
+		runtime.helper.Environment = append(runtime.helper.Environment, key+"="+expanded)
+	}
+	runtime.localAgentDataPath = &agent.DataPath
+	return runtime, nil
 }
 
 type tunnelRuntime struct {

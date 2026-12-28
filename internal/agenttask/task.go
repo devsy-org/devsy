@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	Protocol = 1
+	Protocol        = 1
+	GuardedContinue = "continue-guarded"
 
 	TaskVariable   = "DEVSY_TASK"
 	AnswerVariable = "DEVSY_ANSWER"
@@ -148,6 +149,9 @@ func (s Store) Load(name string) (*State, error) {
 	state := &State{}
 	if err := json.Unmarshal(raw, state); err != nil {
 		return nil, fmt.Errorf("read task %s: %w", name, err)
+	}
+	if state.Status == StatusWaiting && state.QuestionID == "" {
+		state.QuestionID = questionID(state)
 	}
 	return state, nil
 }

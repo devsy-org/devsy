@@ -54,6 +54,13 @@ func ElevatorFromName(name string) (*Elevator, error) {
 	}
 }
 
+func (e *Elevator) NonInteractive() *Elevator {
+	if e == nil || e.prefix[0] == elevationPkexec {
+		return nil
+	}
+	return &Elevator{prefix: []string{e.prefix[0], "-n"}}
+}
+
 // wrap builds the elevated invocation of dockerCommand. env (KEY=VAL entries,
 // e.g. DOCKER_HOST) is forwarded through env(1) because sudo/pkexec/doas reset
 // the child environment and would otherwise drop provider configuration.

@@ -19,6 +19,7 @@ func NewAgentTaskCmd() *cobra.Command {
 	cmd.AddCommand(
 		agentTaskRequestCmd("start", agenttask.Store.Start),
 		agentTaskRequestCmd("continue", agenttask.Store.Continue),
+		agentTaskRequestCmd(agenttask.GuardedContinue, agenttask.Store.ContinueGuarded),
 		agentTaskSuperviseCmd(),
 		agentTaskStatusCmd(),
 		agentTaskPollCmd(),

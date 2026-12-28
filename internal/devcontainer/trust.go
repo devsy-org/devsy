@@ -47,9 +47,10 @@ func checkBuildTrust(ctx context.Context, params *buildImageParams) error {
 	if err != nil {
 		return err
 	}
-	return rejectHostSettings(
+	return rejectHostSettings(append(
 		restricted.MergedHostSettings(merged, params.substitutionContext.DevContainerID),
-	)
+		restricted.HostVariableSettings(params.extendedBuildInfo.MetadataConfig.Raw)...,
+	))
 }
 
 func (r *runner) checkMergedTrust(
@@ -146,10 +147,14 @@ func (r *runner) hostSettings(
 			InitializeCommand: conf.InitializeCommand,
 		}
 	}
-	return restricted.HostSettings(conf, restricted.Scope{
+	settings := restricted.HostSettings(conf, restricted.Scope{
 		WorkspaceFolder: r.localWorkspaceFolder,
 		DevContainerID:  devContainerID,
 	})
+	if substituted.Raw == nil {
+		return settings
+	}
+	return append(settings, restricted.HostVariableSettings(substituted.Raw)...)
 }
 
 func asWritten(substituted *config.SubstitutedConfig) *config.DevContainerConfig {

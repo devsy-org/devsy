@@ -19,7 +19,7 @@ By default, Devsy asks about an untrusted source when the workspace runs on your
 - Uses Docker Compose, passes its own Docker run arguments, or sets its own image build options.
 - Runs in privileged mode, requests extra system permissions, or changes container security settings. Some settings, such as `SYS_PTRACE`, do not require approval.
 - Chooses what to share as the workspace folder or mounts host folders or volumes that are not isolated to this workspace.
-- Asks to read secrets from your environment or uses build files outside the repository.
+- Asks to read secrets or variables from your environment, such as `${localEnv:GITHUB_TOKEN}`, or uses build files outside the repository. `HOME`, `USERPROFILE`, `USER` and `USERNAME` do not require approval.
 
 There is no prompt for a dev container that only chooses an image or a Dockerfile and runs commands inside the container. For Kubernetes, only `initializeCommand` from the list above triggers the check. Workspaces on remote machines or on the platform do not ask about those settings.
 

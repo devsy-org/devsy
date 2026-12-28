@@ -26,16 +26,17 @@ describe("parseStreamEvent", () => {
     })
     expect(
       parseStreamEvent(
-        '{"kind":"workspace","schemaVersion":1,"workspace":{"id":"a"}}',
+        '{"kind":"workspace","schemaVersion":1,"workspace":{"id":"a","context":"team"}}',
       ),
-    ).toMatchObject({ workspace: { id: "a" } })
+    ).toMatchObject({ workspace: { id: "a", context: "team" } })
     for (const line of [
       "",
       "plain log",
       "null",
       '{"kind":"synced","schemaVersion":2}',
       '{"kind":"other","schemaVersion":1}',
-      '{"kind":"agentTasks","schemaVersion":1,"workspace":"a"}',
+      '{"kind":"agentTasks","schemaVersion":1,"workspace":"a","tasks":[]}',
+      '{"kind":"workspaceRemoved","schemaVersion":1,"id":"a"}',
       '{"kind":"workspace","schemaVersion":1}',
     ])
       expect(parseStreamEvent(line)).toBeUndefined()

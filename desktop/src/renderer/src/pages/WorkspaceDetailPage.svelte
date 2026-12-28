@@ -1060,7 +1060,7 @@ async function savePresentation() {
           {/if}
 
       <div data-slot="workspace-state" class="space-y-3">
-          <WorkspaceOperation {id} status={workspace.status} lastFailure={lastFailure?.id === id ? lastFailure.failure : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
+          <WorkspaceOperation {id} status={workspace.status} statusError={workspace.statusError} lastFailure={lastFailure?.id === id ? lastFailure.failure : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
 
         {#if operationRunning && activeTab !== "logs"}
           <Button variant="outline" size="sm" onclick={() => (activeTab = "logs")}>Watch output</Button>
@@ -1107,9 +1107,9 @@ async function savePresentation() {
       </Tabs.List>
 
       <Tabs.Content value="activity" class="min-h-0 overflow-y-auto">
-        {#if isRunning || $agentTasks.tasks.some((task) => task.workspace === id)}
+        {#if isRunning || ($agentTasks.context === workspace.context && $agentTasks.tasks.some((task) => task.workspace === id))}
           <div class="mt-4">
-            <BackgroundAgents workspaceId={id} running={isRunning} {agents} compareSource={workspace.source?.localFolder ?? ""} />
+            <BackgroundAgents workspaceId={id} context={workspace.context} running={isRunning} {agents} compareSource={workspace.source?.localFolder ?? ""} />
           </div>
         {/if}
         {#if isRunning && agents.length > 0}
