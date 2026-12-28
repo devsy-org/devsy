@@ -3,6 +3,7 @@
   "pages": [
     "create-a-workspace",
     "connect-to-a-workspace",
+    "desktop-app",
     "stop-and-delete-a-workspace",
     "devcontainer-json",
     "workspace-trust",
