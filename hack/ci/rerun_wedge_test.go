@@ -212,14 +212,24 @@ func (s *rerunSuite) TestPullRequestRunWithWedgedJob() {
 	failedPR := strings.Replace(failedRun, `"push"`, `"pull_request"`, 1)
 	cancelledPR := strings.Replace(failedPR, `"failure"`, `"cancelled"`, 1)
 	tests := []struct {
-		name   string
-		run    string
-		latest string
-		rerun  bool
+		name       string
+		run        string
+		latest     string
+		annotation string
+		rerun      bool
 	}{
 		{name: "failed run that is the latest", run: failedPR, latest: "7\n", rerun: true},
 		{name: "failed run that a newer push replaced", run: failedPR, latest: "9\n"},
 		{name: "cancelled run", run: cancelledPR, latest: "7\n"},
+		{
+			name: "cancelled run where the time limit ended the job", run: cancelledPR,
+			latest: "7\n", annotation: "The job has exceeded the maximum execution time of 12m0s",
+			rerun: true,
+		},
+		{
+			name: "timed out job that a newer push replaced", run: cancelledPR,
+			latest: "9\n", annotation: "The job has exceeded the maximum execution time of 12m0s",
+		},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -227,6 +237,8 @@ func (s *rerunSuite) TestPullRequestRunWithWedgedJob() {
 				testRunPath:  tt.run,
 				testJobsPath: wedgedUpFeatures + "\n" + passedJob,
 				testLatest:   tt.latest,
+				"repos/o/r/check-runs/0/annotations": `[[{"annotation_level":"failure","message":"` +
+					tt.annotation + `"}]]`,
 			}}
 
 			_, err := s.runRerun(fake)

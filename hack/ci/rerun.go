@@ -54,6 +54,7 @@ type ghJob struct {
 	amxCrash          bool
 	acquisitionFailed bool
 	optional          bool
+	timedOut          bool
 }
 
 type rerunPlan struct {
@@ -167,6 +168,9 @@ func (c rerunCommand) plan(ctx context.Context, opts rerunOptions, run ghRun) (r
 	}
 	if !acquisitionOnly(run) {
 		c.markAMXCrashes(ctx, opts, jobs)
+	}
+	if err := c.markTimedOut(ctx, opts, run, jobs); err != nil {
+		return rerunPlan{}, err
 	}
 	markOptional(jobs, c.optional, run.Event)
 	return c.guardRetry(ctx, opts, run, selectRerun(run, jobs, opts.ignore))
@@ -283,7 +287,7 @@ func (s *retryableSet) add(job ghJob, acquisitionOnly bool) bool {
 		s.noRunner = true
 	case !acquisitionOnly && job.amxCrash:
 		s.amxCrash = true
-	case !acquisitionOnly && job.wedgedSetup():
+	case (!acquisitionOnly || job.timedOut) && job.wedgedSetup():
 		s.wedged = true
 	default:
 		return false

@@ -3,7 +3,7 @@ name: macOS Runner Rerun
 # GitHub accepts reruns only after the original workflow completes.
 on:
   workflow_run:
-    workflows: [Pull Request]
+    workflows: [Pull Request, Release]
     types: [completed]
 
 permissions: {}
@@ -17,7 +17,7 @@ jobs:
        (github.event.workflow_run.conclusion == 'cancelled' &&
         contains(fromJSON('["push", "pull_request"]'), github.event.workflow_run.event)))
     concurrency:
-      group: runner-rerun-${{ github.event.workflow_run.head_sha }}
+      group: runner-rerun-${{ github.event.workflow_run.workflow_id }}-${{ github.event.workflow_run.head_sha }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
