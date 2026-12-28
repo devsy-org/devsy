@@ -5,7 +5,12 @@ import { dirname, join } from "node:path"
 import { PassThrough } from "node:stream"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { DaemonState } from "../state.js"
+import {
+  DaemonState,
+  type Workspace,
+  type WorkspaceRef,
+  workspaceKey,
+} from "../state.js"
 import {
   isIgnoredWatchPath,
   parseProviderEntries,
@@ -20,7 +25,7 @@ const fixtureDir = join(
 
 function makeWatcher(
   runProviderList: () => Promise<Record<string, unknown>>,
-  workspaces: Array<{ id: string; status?: string }> = [],
+  workspaces: Workspace[] = [],
   runRaw: (args: string[]) => Promise<unknown> = async () => ({}),
   getMainWindow: () => unknown = () => null,
 ) {
@@ -30,12 +35,21 @@ function makeWatcher(
     providerReadRevision: vi.fn().mockReturnValue(0),
     providerList: vi.fn().mockReturnValue([]),
     workspaceList: vi.fn().mockReturnValue(workspaces),
-    updateWorkspaceStatus: vi.fn((id: string, status: string) => {
-      const workspace = workspaces.find((item) => item.id === id)
-      if (!workspace || workspace.status === status) return false
-      workspace.status = status
-      return true
-    }),
+    currentContext: vi.fn(() => "default"),
+    updateWorkspaceStatus: vi.fn(
+      (ref: WorkspaceRef, status?: string, statusError?: string) => {
+        const workspace = workspaces.find(
+          (item) => workspaceKey(item) === workspaceKey(ref),
+        )
+        if (!workspace) return false
+        const next = status ?? workspace.status
+        if (workspace.status === next && workspace.statusError === statusError)
+          return false
+        workspace.status = next
+        workspace.statusError = statusError
+        return true
+      },
+    ),
   }
   const cli = {
     run: vi.fn((args: string[]) => {
@@ -798,6 +812,92 @@ describe("workspace status stream", () => {
     vi.useRealTimers()
   })
 
+  it("ignores streamed status for the same ID in another context", async () => {
+    vi.useFakeTimers()
+    const stdout = new PassThrough()
+    const workspaces = [{ id: "app", context: "b", status: "Stopped" }]
+    const { watcher, cli } = makeWatcher(
+      async () => ({}),
+      workspaces,
+      async () => '{"state":"Stopped","context":"b"}',
+      () => ({
+        isDestroyed: () => false,
+        isVisible: () => true,
+        isMinimized: () => false,
+      }),
+    )
+    cli.stream.mockReturnValue(
+      Object.assign(new EventEmitter(), { stdout, kill: vi.fn() }),
+    )
+    try {
+      await watcher.start()
+      cli.runRaw.mockClear()
+      stdout.write(
+        '{"kind":"workspace","schemaVersion":1,"workspace":{"id":"app","context":"a","state":"Running"}}\n{"kind":"synced","schemaVersion":1}\n',
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      expect(workspaces[0].status).toBe("Stopped")
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(cli.runRaw).toHaveBeenCalledWith(
+        expect.arrayContaining(["--context", "b"]),
+      )
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it("reports the last known status and falls back when the stream reports an error", async () => {
+    vi.useFakeTimers()
+    const stdout = new PassThrough()
+    const workspaces = [{ id: "app", context: "default" }]
+    const send = vi.fn()
+    const { watcher, cli } = makeWatcher(
+      async () => ({}),
+      workspaces,
+      async () => {
+        throw new Error("runtime offline")
+      },
+      () => ({
+        isDestroyed: () => false,
+        isVisible: () => true,
+        isMinimized: () => false,
+        webContents: { send, isDestroyed: () => false },
+      }),
+    )
+    cli.stream.mockReturnValue(
+      Object.assign(new EventEmitter(), { stdout, kill: vi.fn() }),
+    )
+    try {
+      await watcher.start()
+      stdout.write(
+        '{"kind":"workspace","schemaVersion":1,"workspace":{"id":"app","context":"default","state":"Running","statusError":"runtime offline"}}\n{"kind":"synced","schemaVersion":1}\n',
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      expect(send).toHaveBeenCalledWith(
+        "workspaces-changed",
+        expect.objectContaining({
+          workspaces: [
+            expect.objectContaining({
+              id: "app",
+              status: "Running",
+              statusError: "runtime offline",
+            }),
+          ],
+        }),
+      )
+      cli.runRaw.mockClear()
+      cli.runRaw.mockResolvedValue('{"state":"Stopped"}')
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(cli.runRaw).toHaveBeenCalled()
+      expect(workspaces[0]).toMatchObject({ status: "Stopped" })
+      expect(
+        watcher.workspaceSnapshot().workspaces[0].statusError,
+      ).toBeUndefined()
+    } finally {
+      watcher.stop()
+    }
+  })
+
   it("applies streamed states and stops polling the workspaces it covers", async () => {
     vi.useFakeTimers()
     const stdout = new PassThrough()
@@ -835,10 +935,10 @@ describe("workspace status stream", () => {
     ])
 
     stdout.write(
-      '{"kind":"workspace","schemaVersion":1,"workspace":{"id":"a","state":"Running"}}\n{"kind":"synced","schemaVersion":1}\n',
+      '{"kind":"workspace","schemaVersion":1,"workspace":{"id":"a","context":"default","state":"Running"}}\n{"kind":"synced","schemaVersion":1}\n',
     )
     await vi.advanceTimersByTimeAsync(0)
-    expect(state.updateWorkspaceStatus).toHaveBeenCalledWith("a", "Running")
+    expect(workspaces[0].status).toBe("Running")
 
     cli.runRaw.mockClear()
     await vi.advanceTimersByTimeAsync(30_000)

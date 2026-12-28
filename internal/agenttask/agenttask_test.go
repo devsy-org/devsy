@@ -136,6 +136,35 @@ read -r line; echo "$line" > answer.txt; echo "went $DEVSY_ANSWER on turn $DEVSY
 	assert.Equal(t, "left\n", string(answer))
 }
 
+func TestAnswerWhileAnotherTaskRunsIsRefused(t *testing.T) {
+	store := newRepo(t)
+	_, err := store.Start(
+		t.Context(),
+		Request{Name: "ask", Command: "echo Which?; exit 7", WaitingExit: 7},
+	)
+	require.NoError(t, err)
+	waiting := finished(t, store, "ask")
+	require.Equal(t, StatusWaiting, waiting.Status)
+
+	other, err := store.Start(t.Context(), Request{
+		Name: "other", Command: `while [ ! -f finish ]; do sleep 0.1; done`,
+	})
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, os.WriteFile(filepath.Join(store.Dir, "finish"), nil, 0o600))
+		finished(t, store, "other")
+	}()
+	require.Equal(t, StatusRunning, other.Status)
+	_, err = store.Continue(t.Context(), Request{
+		Name: waiting.Name, QuestionID: waiting.QuestionID, Answer: choiceLeft,
+	})
+	require.ErrorContains(t, err, "task other is still working")
+	state, err := store.Observe(waiting.Name)
+	require.NoError(t, err)
+	assert.Equal(t, waiting.QuestionID, state.QuestionID)
+	assert.Equal(t, StatusWaiting, state.Status)
+}
+
 func TestOutcomes(t *testing.T) {
 	store := newRepo(t)
 	cases := []struct {

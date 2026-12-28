@@ -161,11 +161,21 @@ func (c *client) request(
 	workspace, verb string,
 	request agenttask.Request,
 ) (*agenttask.State, error) {
+	if verb == "continue" && request.QuestionID != "" {
+		verb = agenttask.GuardedContinue
+	}
 	encoded, err := agenttask.EncodeRequest(request)
 	if err != nil {
 		return nil, err
 	}
 	reply, err := c.call(ctx, workspace, encoded, verb)
+	if verb == agenttask.GuardedContinue && errors.Is(err, agenttask.ErrNoReply) {
+		return nil, fmt.Errorf(
+			"%w; run 'devsy workspace up %s' to update it",
+			errOldHelper,
+			workspace,
+		)
+	}
 	if err != nil {
 		return nil, err
 	}

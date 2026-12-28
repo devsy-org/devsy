@@ -33,8 +33,16 @@ export function mergeTasks(
   })
 }
 
+interface PollUpdates {
+  touched: Set<string>
+  listed?: Set<string>
+}
+
 export class AgentTaskMonitor {
   private list: AgentTaskList = { tasks: [] }
+  private context = ""
+  private contextRevision = 0
+  private pollUpdates: PollUpdates | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private inflight: Promise<void> | undefined
   private stopped = false
@@ -43,19 +51,29 @@ export class AgentTaskMonitor {
   constructor(private deps: AgentTaskMonitorDeps) {
     try {
       const saved = JSON.parse(readFileSync(deps.file, "utf8")) as AgentTaskList
-      if (Array.isArray(saved.tasks)) this.list = saved
+      if (typeof saved.context === "string" && Array.isArray(saved.tasks))
+        this.list = saved
     } catch {
       return
     }
   }
 
   snapshot(): AgentTaskList {
-    return this.list
+    return this.list.context === this.context ? this.list : { tasks: [] }
   }
 
   start(): void {
     this.stopped = false
-    void this.refresh()
+    if (this.context) void this.refresh()
+  }
+
+  setContext(context: string): void {
+    if (this.context === context) return
+    this.context = context
+    this.contextRevision++
+    if (this.list.context === context) this.deps.broadcast(this.list)
+    else this.publish({ context, tasks: [] })
+    if (!this.stopped) void this.refresh()
   }
 
   follow(streaming: boolean): void {
@@ -65,7 +83,9 @@ export class AgentTaskMonitor {
     if (!streaming && !this.stopped) void this.refresh()
   }
 
-  apply(workspace: string, reported: Reported[]): void {
+  apply(context: string, workspace: string, reported: Reported[]): void {
+    if (context !== this.context) return
+    this.pollUpdates?.touched.add(workspace)
     const known = this.list.tasks.filter((task) => task.workspace === workspace)
     const others = this.list.tasks.filter(
       (task) => task.workspace !== workspace,
@@ -73,12 +93,14 @@ export class AgentTaskMonitor {
     this.accept([...others, ...mergeTasks(known, reported)])
   }
 
-  forget(workspace: string): void {
-    this.apply(workspace, [])
+  forget(context: string, workspace: string): void {
+    this.apply(context, workspace, [])
   }
 
-  retain(workspaces: string[]): void {
+  retain(context: string, workspaces: string[]): void {
+    if (context !== this.context) return
     const listed = new Set(workspaces)
+    if (this.pollUpdates) this.pollUpdates.listed = listed
     const tasks = this.list.tasks.filter((task) => listed.has(task.workspace))
     this.publish({ ...this.list, tasks })
   }
@@ -98,12 +120,24 @@ export class AgentTaskMonitor {
 
   private async poll(): Promise<void> {
     clearTimeout(this.timer)
+    const context = this.context
+    if (!context) return
+    const revision = this.contextRevision
+    const updates: PollUpdates = { touched: new Set() }
+    this.pollUpdates = updates
     try {
-      const reported = await this.deps.cli.run<Reported[]>(["agent", "status"])
-      this.accept(mergeTasks(this.list.tasks, reported ?? []))
+      const reported = await this.deps.cli.run<Reported[]>([
+        "agent",
+        "status",
+        "--context",
+        context,
+      ])
+      if (revision === this.contextRevision)
+        this.acceptPoll(reported ?? [], updates)
     } catch {
       this.publish(this.list)
     } finally {
+      this.pollUpdates = undefined
       if (!this.stopped && !this.followed) {
         const busy = this.list.tasks.some((task) => task.status === "running")
         this.timer = setTimeout(
@@ -112,6 +146,20 @@ export class AgentTaskMonitor {
         )
       }
     }
+  }
+
+  private acceptPoll(
+    reported: Reported[],
+    { touched, listed }: PollUpdates,
+  ): void {
+    const current = this.list.tasks.filter((task) =>
+      touched.has(task.workspace),
+    )
+    const eligible = reported.filter(
+      ({ workspace }) =>
+        !touched.has(workspace) && (!listed || listed.has(workspace)),
+    )
+    this.accept([...current, ...mergeTasks(this.list.tasks, eligible)])
   }
 
   private accept(tasks: AgentTask[]): void {

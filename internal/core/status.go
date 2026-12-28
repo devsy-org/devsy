@@ -70,13 +70,9 @@ func lastOperation(workspaceID string) *client.OperationSummary {
 	return operationSummary(event)
 }
 
-func Operations(events []workspacejournal.Event) map[string]*client.OperationSummary {
-	latest := map[string]workspacejournal.Event{}
-	for _, event := range events {
-		latest[event.WorkspaceID] = event
-	}
-	summaries := make(map[string]*client.OperationSummary, len(latest))
-	for id, event := range latest {
+func Operations(events map[string]workspacejournal.Event) map[string]*client.OperationSummary {
+	summaries := make(map[string]*client.OperationSummary, len(events))
+	for id, event := range events {
 		summaries[id] = operationSummary(&event)
 	}
 	return summaries

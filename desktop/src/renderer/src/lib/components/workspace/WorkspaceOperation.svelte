@@ -19,6 +19,7 @@ import { type ErrorFailure, friendlyError } from "$shared/friendly-error.js"
 let {
   id,
   status,
+  statusError,
   job: jobOverride,
   density = "compact",
   lastFailure,
@@ -26,6 +27,7 @@ let {
 }: {
   id: string
   status?: string
+  statusError?: string
   job?: WorkspaceJob
   density?: "compact" | "expanded"
   lastFailure?: ErrorFailure
@@ -33,6 +35,9 @@ let {
 } = $props()
 let job = $derived(jobOverride ?? $workspaceJobs[id])
 let view = $derived(presentWorkspaceStatus({ lifecycle: status, job }))
+let statusUnavailable = $derived(
+  statusError && (!job || job.state === "succeeded"),
+)
 let foundLater = $derived(view.error === LAST_START_FAILED)
 let friendly = $derived(
   view.error
@@ -84,9 +89,16 @@ const badgeVariant = $derived(
   aria-busy={view.busy}
   class={density === "compact" ? "flex items-center" : "flex min-h-10 flex-col items-start gap-1"}
 >
-  <span class={badgeVariants({ variant: badgeVariant })}>
+  <span
+    class={badgeVariants({ variant: statusUnavailable ? "secondary" : badgeVariant })}
+    title={statusUnavailable ? statusError : undefined}
+  >
     {#if view.busy}<Loader2 class="size-3 animate-spin" aria-hidden="true" />{/if}
-    {view.headline}
+    {#if statusUnavailable}
+      {status ? `Last known: ${view.headline}` : "Status unavailable"}
+    {:else}
+      {view.headline}
+    {/if}
   </span>
   {#if density === "expanded" && (view.error || view.recovery || view.phase)}
     <span

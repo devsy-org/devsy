@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/devsy-org/devsy/pkg/config"
 )
 
 const (
@@ -178,56 +180,63 @@ func (v Supervisor) finalMessage(state *State, offset int64) string {
 	return message
 }
 
-func (v Supervisor) plan(state *State, out io.Writer) turn {
+func (v Supervisor) plan(state *State, out io.Writer) (turn, error) {
 	first := turn{
 		command: state.Command, task: state.Task, prompt: state.Task, input: state.Answer,
 	}
 	if state.ResumeCommand == "" {
-		return first
+		return first, nil
 	}
 	first.input = ""
-	kept := v.keptSessions(state)
+	marker := v.Store.sessionMarker(state)
 	if state.Turn == 1 {
+		v.mark(marker)
 		first.task = withAskInstruction(state.Task)
-		return first
+		return first, nil
 	}
-	prompt := state.Answer
-	if prompt == "" {
-		prompt = continuePrompt
-	}
-	if id := v.session(state); id != "" && kept {
-		return turn{
-			command: state.ResumeCommand, task: state.Task, prompt: prompt, session: id,
+	if v.keptSessions(marker) {
+		if id := v.session(state); id != "" {
+			return resumeTurn(state, id), nil
 		}
 	}
-	v.forgetSession(state)
+	if err := v.forgetSession(state); err != nil {
+		return turn{}, fmt.Errorf("forget the earlier agent session: %w", err)
+	}
+	v.mark(marker)
 	_, _ = io.WriteString(out, freshNote)
 	task := state.Task
 	if state.Answer != "" {
 		task = followUp(state.Task, state.Asked, state.Answer)
 	}
 	first.task = withAskInstruction(task)
-	return first
+	return first, nil
 }
 
-func (v Supervisor) keptSessions(state *State) bool {
-	path := v.Store.sessionMarker(state)
-	_, missing := os.Stat(path)
-	if missing != nil && !errors.Is(missing, fs.ErrNotExist) {
-		v.note("look for the agent session: %v", missing)
+func resumeTurn(state *State, id string) turn {
+	prompt := state.Answer
+	if prompt == "" {
+		prompt = continuePrompt
 	}
-	v.mark(path)
-	return missing == nil
+	return turn{
+		command: state.ResumeCommand, task: state.Task, prompt: prompt, session: id,
+	}
 }
 
-func (v Supervisor) forgetSession(state *State) {
-	if info, err := os.Stat(v.Store.OutputPath(state.Name)); err == nil {
-		state.SessionOffset = info.Size()
+func (v Supervisor) keptSessions(path string) bool {
+	_, err := os.Stat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		v.note("look for the agent session: %v", err)
 	}
-	state.SessionID = ""
-	if err := v.Store.save(state); err != nil {
-		v.note("forget the earlier agent session: %v", err)
+	return err == nil
+}
+
+func (v Supervisor) forgetSession(state *State) error {
+	info, err := os.Stat(v.Store.OutputPath(state.Name))
+	if err != nil {
+		return err
 	}
+	state.SessionID, state.SessionOffset = "", info.Size()
+	return v.Store.save(state)
 }
 
 func (v Supervisor) mark(path string) {
@@ -241,14 +250,18 @@ func (v Supervisor) mark(path string) {
 }
 
 func (s Store) sessionMarker(state *State) string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = os.TempDir()
+	home := os.Getenv(config.EnvHome)
+	if home == "" {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			userHome = os.TempDir()
+		}
+		home = filepath.Join(userHome, ".devsy")
 	}
 	hash := fnv.New64a()
 	_, _ = hash.Write([]byte(s.taskDir(state.Name)))
 	name := fmt.Sprintf("%x-%d", hash.Sum64(), state.Created.UnixNano())
-	return filepath.Join(home, ".devsy", "agent-sessions", name)
+	return filepath.Join(home, "agent-sessions", name)
 }
 
 func followUp(task, asked, answer string) string {
