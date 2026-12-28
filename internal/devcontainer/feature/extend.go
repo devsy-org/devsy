@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -271,9 +272,8 @@ func findContainerUsers(
 	composeServiceUser, imageUser string,
 ) (string, string) {
 	containerUser, remoteUser := usersFromMetadata(baseImageMetadata)
-	containerUser = applyUserFallback(containerUser, composeServiceUser, imageUser)
-	remoteUser = applyUserFallback(remoteUser, composeServiceUser, imageUser)
-	return containerUser, remoteUser
+	containerUser = cmp.Or(containerUser, composeServiceUser, imageUser)
+	return containerUser, cmp.Or(remoteUser, containerUser)
 }
 
 func usersFromMetadata(meta *config.ImageMetadataConfig) (string, string) {
@@ -301,16 +301,6 @@ func ResolveFeatureOrderWithContext(
 		ctx = context.Background()
 	}
 	return fetchFeatures(ctx, devContainerConfig, featureFetchOptions{})
-}
-
-func applyUserFallback(user, composeServiceUser, imageUser string) string {
-	if user != "" {
-		return user
-	}
-	if composeServiceUser != "" {
-		return composeServiceUser
-	}
-	return imageUser
 }
 
 func (params *ExtendedBuildParams) fetchOptions() featureFetchOptions {
