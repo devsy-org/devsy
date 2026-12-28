@@ -31,6 +31,7 @@ const (
 	previousImageConfigPath   = config.PreviousDockerlessDir + "/image.json"
 	kanikoExecutor            = "/kaniko/executor"
 	kanikoImageLayout         = "/kaniko/image-layout"
+	kanikoWorkingDir          = "/workspace"
 	ldconfigPath              = "/sbin/ldconfig"
 	trueValue                 = "true"
 )
@@ -102,6 +103,13 @@ func checkBuilder(executor string) error {
 	return nil
 }
 
+func restoreWorkingDir(path string) {
+	//nolint:gosec // every user of the container has to be able to enter it
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		log.Warnf("restore the builder's working directory %s: %v", path, err)
+	}
+}
+
 func executeBuild(opts DockerlessBuildOptions) error {
 	buildContext := GetDockerlessBuildContext()
 	if err := prepareBuildDirectory(buildContext); err != nil {
@@ -120,7 +128,9 @@ func executeBuild(opts DockerlessBuildOptions) error {
 		if err != nil {
 			return err
 		}
-		if err := runDockerlessBuild(opts.Context, args, opts.Debug); err != nil {
+		err = runDockerlessBuild(opts.Context, args, opts.Debug)
+		restoreWorkingDir(kanikoWorkingDir)
+		if err != nil {
 			return err
 		}
 		refreshLinkerCache(opts.Context, ldconfigPath)

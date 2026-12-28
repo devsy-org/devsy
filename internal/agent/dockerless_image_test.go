@@ -96,3 +96,15 @@ func TestCheckBuilder(t *testing.T) {
 	require.NoError(t, os.WriteFile(executor, nil, 0o600))
 	require.NoError(t, checkBuilder(executor))
 }
+
+func TestRestoreWorkingDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "workspace")
+
+	restoreWorkingDir(dir)
+	require.DirExists(t, dir)
+
+	kept := filepath.Join(dir, "from-image")
+	require.NoError(t, os.WriteFile(kept, []byte("kept"), 0o600))
+	restoreWorkingDir(dir)
+	require.FileExists(t, kept)
+}
