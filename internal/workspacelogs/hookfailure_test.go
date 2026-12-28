@@ -40,3 +40,24 @@ func TestLatestHookFailuresReportsTheNewestRunOnly(t *testing.T) {
 	assert.Equal(t, "postCreateCommand", failures["uid-broken"].Hook)
 	assert.Empty(t, s.LatestHookFailures("other", []string{"uid-broken"}))
 }
+
+func TestLatestHookFailuresKeepsSetupFailureAfterBuild(t *testing.T) {
+	s, _ := newTestStore(t)
+	runID := newRun(t, s, uidA)
+	setup := newSeq(runID, newProducer(t, s, runID))
+	invocation := NewID()
+	mustAppend(t, s,
+		setup.invocation(invocation, hookCreate, InvocationFailed),
+		setup.terminal(true),
+	)
+	require.NoError(t, s.SetCommandState(runID, CommandFailed))
+
+	build, err := s.CreateRun(RunSpec{Context: testContext, WorkspaceUID: uidA, Command: "build"})
+	require.NoError(t, err)
+	finishRun(t, s, build.RunID)
+	require.NoError(t, s.SetCommandState(build.RunID, CommandSucceeded))
+
+	assert.Equal(t, map[string]HookFailure{
+		uidA: {RunID: runID, InvocationID: invocation, Hook: hookCreate},
+	}, s.LatestHookFailures(testContext, []string{uidA}))
+}
