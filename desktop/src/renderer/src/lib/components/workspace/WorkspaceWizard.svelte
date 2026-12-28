@@ -584,7 +584,8 @@ function reset() {
   currentStep = "form"
   editorOpen = false
   namesOpen = false
-  history = loadLaunchHistory()
+  const launchHistory = loadLaunchHistory()
+  history = launchHistory
   selectedProvider = preferredProvider()
   sourceType = "git"
   repoUrl = ""
@@ -598,8 +599,8 @@ function reset() {
   prebuildRepository = ""
   workspaceFolder = ""
   advancedOpen = false
-  selectedIde = history.ide
-  selectedAgents = [...history.agents]
+  selectedIde = launchHistory.ide
+  selectedAgents = [...launchHistory.agents]
   machineProfile = ""
   expiresAfter = ""
   onExpiry = "stop"
