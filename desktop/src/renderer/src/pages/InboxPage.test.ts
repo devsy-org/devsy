@@ -176,3 +176,23 @@ describe("InboxPage failed operations", () => {
     ).toBeTruthy()
   })
 })
+
+describe("InboxPage running operations", () => {
+  it("lists a workspace that is being created with its current step", () => {
+    workspaces.set([{ id: "api" }])
+    workspaceJobs.set({
+      api: {
+        commandId: "c1",
+        activity: "creating",
+        state: "running",
+        phase: "[3/9] RUN apt-get install -y build-essential",
+      },
+    })
+    show([{ name: "docker", state: { initialized: true } }])
+    expect(
+      screen.getByText(
+        "Creating: [3/9] RUN apt-get install -y build-essential",
+      ),
+    ).toBeTruthy()
+  })
+})

@@ -117,6 +117,7 @@ export function humanPhase(raw?: string): string | undefined {
   if (!raw) return undefined
   const mapped = PHASE_LABELS[raw]
   if (mapped) return mapped
+  if (!/^[a-z0-9_-]+$/.test(raw)) return raw
   const spaced = raw.replaceAll("_", " ").replaceAll("-", " ").trim()
   if (!spaced) return undefined
   return spaced[0].toUpperCase() + spaced.slice(1)
