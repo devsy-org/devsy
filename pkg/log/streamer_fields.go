@@ -75,16 +75,15 @@ func (m fieldMasker) mask(fields map[string]any) (map[string]any, bool) {
 
 func (m fieldMasker) capturedLine(line string) string {
 	fields, ok := decodeObject([]byte(line))
-	if !ok {
+	if !ok || len(fields) == 0 {
 		return m.known.Redact(line)
 	}
-	original, originalErr := json.Marshal(fields)
 	masked, ok := m.mask(fields)
 	if !ok {
 		return m.known.Redact(line)
 	}
 	safe, err := json.Marshal(masked)
-	if originalErr != nil || err != nil || bytes.Equal(original, safe) {
+	if err != nil {
 		return m.known.Redact(line)
 	}
 	return string(safe)

@@ -121,12 +121,13 @@ func TestStreamerCaptureMasksEscapedSecrets(t *testing.T) {
 		Redactor:     secretmask.NewRedactor([]string{`PASSWORD=relay"secret123`}),
 	})
 	input := `{"level":"error","msg":"m","detail":"relay\"secret123"}` + "\n" +
-		`{"level":"error", "msg":"kept as written"}` + "\nplain line\n"
+		`{"level":"error","msg":"m","twice":"relay\"secret123","twice":"public"}` +
+		"\nplain line\n"
 	_, err := streamer.Write([]byte(input))
 	require.NoError(t, err)
 	require.NoError(t, streamer.Close())
 
 	assert.NotContains(t, streamer.ErrorOutput(), "secret123")
-	assert.Contains(t, streamer.ErrorOutput(), `{"level":"error", "msg":"kept as written"}`)
+	assert.Contains(t, streamer.ErrorOutput(), `"twice":"public"`)
 	assert.Contains(t, streamer.ErrorOutput(), "plain line")
 }
