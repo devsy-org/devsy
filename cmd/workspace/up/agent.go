@@ -10,6 +10,7 @@ import (
 	"github.com/devsy-org/devsy/internal/agent"
 	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
 	"github.com/devsy-org/devsy/internal/devcontainer/sshtunnel"
+	"github.com/devsy-org/devsy/internal/ide/opener"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -28,6 +29,12 @@ func (cmd *UpCmd) devsyUp(
 		return nil, fmt.Errorf("lock workspace: %w", err)
 	}
 	defer client.Unlock()
+	if err := checkWorkspaceBeforeUp(client.WorkspaceConfig()); err != nil {
+		return nil, err
+	}
+	if cmd.Recreate {
+		opener.KillBrowserTunnel(client.Context(), client.Workspace())
+	}
 	if cmd.ExpiresAfter == 0 {
 		defer workspace2.RemovePassedExpiry(context.WithoutCancel(ctx), client)
 	}
@@ -49,6 +56,17 @@ func (cmd *UpCmd) devsyUp(
 	}
 
 	return result, nil
+}
+
+func checkWorkspaceBeforeUp(workspace *provider2.Workspace) error {
+	current, err := provider2.LoadWorkspaceConfig(workspace.Context, workspace.ID)
+	if err != nil {
+		return fmt.Errorf("load workspace %s before starting it: %w", workspace.ID, err)
+	}
+	if current.UID != workspace.UID {
+		return fmt.Errorf("workspace %s was replaced before it could start", workspace.ID)
+	}
+	return nil
 }
 
 // saveResultError names the agent failure when one preceded the save error.

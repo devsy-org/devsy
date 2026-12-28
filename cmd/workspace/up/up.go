@@ -725,12 +725,6 @@ func (cmd *UpCmd) prepareWorkspace(client client2.BaseWorkspaceClient) {
 		cmd.Recreate = true
 	}
 
-	if cmd.Recreate {
-		// Kill any existing detached browser tunnel before recreating the
-		// container so the new tunnel can't race with a now-broken one.
-		opener.KillBrowserTunnel(client.Context(), client.Workspace())
-	}
-
 	targetIDE := client.WorkspaceConfig().IDE.Name
 	if cmd.IDE != "" {
 		targetIDE = cmd.IDE
