@@ -22,7 +22,10 @@ import (
 
 // The fields analytics may send. Adding a field means changing these lists
 // on purpose: the lists are the allow-list the telemetry docs describe.
-const durationField = "duration_ms"
+const (
+	durationField = "duration_ms"
+	countField    = "count"
+)
 
 var (
 	baseEventFields = []string{
@@ -37,7 +40,7 @@ var (
 	containerEventFields = []string{"in_container", "workspace_id"}
 	gaugeEventFields     = []string{
 		analytics.KeyType, analytics.KeyMachineID, analytics.KeyTimestamp,
-		"count", "version", "desktop",
+		countField, "version", "desktop",
 	}
 	userFields = []string{
 		analytics.KeyMachineID, analytics.KeyTimestamp, "os_name", "os_arch", "timezone",
@@ -175,8 +178,8 @@ func TestCLIEventReportsTimingAndFailedStepFromFixedLists(t *testing.T) {
 		slices.Sorted(maps.Keys(steps)),
 	)
 	assert.Equal(t, []map[string]any{
-		{"kind": "machine", "operation": "start", "count": 2, durationField: int64(3000)},
-		{"kind": "proxy", "operation": "other", "count": 1, durationField: int64(1000)},
+		{"kind": "machine", "operation": "start", countField: 2, durationField: int64(3000)},
+		{"kind": "proxy", "operation": "other", countField: 1, durationField: int64(1000)},
 	}, event["provider_operations"])
 	assert.NotContains(t, fmt.Sprint(event), "secret")
 }
