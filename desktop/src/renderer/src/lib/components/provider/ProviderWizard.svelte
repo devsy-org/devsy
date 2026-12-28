@@ -2,7 +2,7 @@
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import { onMount, onDestroy } from "svelte"
 import { get } from "svelte/store"
-import { Check, Circle, AlertCircle, Loader2 } from "@lucide/svelte"
+import { Check, AlertCircle, ChevronDown, Loader2 } from "@lucide/svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import { Label } from "$lib/components/ui/label/index.js"
@@ -131,10 +131,12 @@ let {
   open = $bindable(false),
   initialSource,
   oncomplete,
+  oncreateworkspace,
 }: {
   open: boolean
   initialSource?: string
   oncomplete?: (name: string) => void
+  oncreateworkspace?: (name: string) => void
 } = $props()
 
 let currentStep = $state<Step>("select")
@@ -147,6 +149,12 @@ let selectedProviderOption = $state(false)
 let singleMachine = $state(false)
 let adding = $state(false)
 let needsCustomName = $derived(!!source.trim() && !selectedProviderOption)
+let customOpen = $state(false)
+let optionalOpen = $state(false)
+let customShown = $derived(customOpen || needsCustomName)
+let duplicateName = $derived(
+  selectedProviderOption && addedNames.has(source) ? customName.trim() : "",
+)
 let availableProviders = $state<string[]>([])
 let loadingAvailableProviders = $state(false)
 let availableProvidersError = $state("")
@@ -244,6 +252,10 @@ let visibleOptions = $derived(
   Object.entries(options).filter(([, opt]) => !opt.hidden),
 )
 
+let optionalOptions = $derived(
+  visibleOptions.filter(([, opt]) => !opt.required),
+)
+
 function reset() {
   const previousSession = activeSession
   if (currentStep !== "complete") {
@@ -256,6 +268,8 @@ function reset() {
   customName = ""
   selectedProviderOption = false
   singleMachine = false
+  customOpen = false
+  optionalOpen = false
   adding = false
   providerName = ""
   options = {}
@@ -335,6 +349,34 @@ async function loadAvailableProviders() {
 
 function nameExists(name: string): boolean {
   return get(providers).some((p) => p.name === name)
+}
+
+function nextFreeName(name: string): string {
+  let index = 2
+  while (nameExists(`${name}-${index}`)) index++
+  return `${name}-${index}`
+}
+
+function choosePreset(name: string) {
+  source = name
+  selectedProviderOption = true
+  customName = nameExists(name) ? nextFreeName(name) : ""
+  if (customName) customOpen = true
+  error = ""
+}
+
+function addPreset(name: string) {
+  if (adding || nameExists(name)) return
+  choosePreset(name)
+  void handleSelect()
+}
+
+function submitOnEnter(event: KeyboardEvent) {
+  if (event.key !== "Enter" || event.isComposing) return
+  event.preventDefault()
+  if (currentStep === "select" && !adding) void handleSelect()
+  else if (currentStep === "configure" && !saving && !hasUnfilledRequired)
+    void handleConfigure()
 }
 
 async function handleSelect() {
@@ -513,10 +555,77 @@ async function handleSkipInit() {
 }
 
 function handleDone() {
+  const name = providerName
   open = false
-  oncomplete?.(providerName)
+  oncomplete?.(name)
+}
+
+function handleCreateWorkspace() {
+  const name = providerName
+  open = false
+  oncreateworkspace?.(name)
 }
 </script>
+
+{#snippet optionField(key: string, opt: ProviderOption)}
+                <div class="space-y-1.5">
+                  <Label for="provider-option-{key}" class="flex items-center gap-1">
+                    {opt.displayName ?? opt.name ?? key}
+                    {#if opt.required}
+                      <span class="text-destructive">*</span>
+                    {/if}
+                  </Label>
+                  {#if opt.description}
+                    <p class="text-xs text-muted-foreground">{opt.description}</p>
+                  {/if}
+                  {#if opt.enum && opt.enum.length > 0}
+                    {@const enumOptions = normalizeProviderOptionEnums(opt.enum)}
+                    {@const selectedOption = enumOptions.find((item) => item.value === optionValues[key])}
+                    <Select.Root
+                      type="single"
+                      value={selectedOption?.selectValue ?? ""}
+                      onValueChange={(selectValue) => {
+                        const selected = enumOptions.find((item) => item.selectValue === selectValue)
+                        if (selected) {
+                          optionValues[key] = selected.value
+                          editedOptionKeys[key] = true
+                        }
+                        error = ""
+                      }}
+                    >
+                      <Select.Trigger
+                        id="provider-option-{key}"
+                        class="w-full"
+                        aria-label={opt.displayName ?? opt.name ?? key}
+                      >
+                        {selectedOption ? selectedOption.label : optionValues[key] || "Select..."}
+                      </Select.Trigger>
+                      <Select.Content>
+                        {#each enumOptions as option, index (index)}
+                          <Select.Item value={option.selectValue} label={option.label}>
+                            {option.label}
+                          </Select.Item>
+                        {/each}
+                      </Select.Content>
+                    </Select.Root>
+                  {:else}
+                    <Input
+                      id="provider-option-{key}"
+                      type={opt.password ? "password" : "text"}
+                      placeholder={opt.default != null ? String(opt.default) : ""}
+                      value={optionValues[key] ?? ""}
+                      oninput={(e) => {
+                        optionValues[key] = e.currentTarget.value
+                        editedOptionKeys[key] = true
+                        error = ""
+                      }}
+                      class={opt.required && !optionValues[key]?.trim() ? "border-amber-500" : ""}
+                      onkeydown={submitOnEnter}
+                      disabled={saving}
+                    />
+                  {/if}
+                </div>
+{/snippet}
 
 <Dialog.Root bind:open>
   <Dialog.Content class="sm:max-w-2xl max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden">
@@ -582,7 +691,8 @@ function handleDone() {
                     class="flex min-h-14 items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
                       {selectedProviderOption && source === p.name ? 'border-primary bg-accent/40 ring-1 ring-primary' : ''}"
                     disabled={adding}
-                    onclick={() => { source = p.name; selectedProviderOption = true; customName = ""; error = "" }}
+                    onclick={() => choosePreset(p.name)}
+                    ondblclick={() => addPreset(p.name)}
                   >
                     <ProviderIcon name={p.name} class="size-6 shrink-0" />
                     <span class="min-w-0">
@@ -620,7 +730,8 @@ function handleDone() {
                       class="flex min-h-14 items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring
                         {selectedProviderOption && source === name ? 'border-primary bg-accent/40 ring-1 ring-primary' : ''}"
                       disabled={adding}
-                      onclick={() => { source = name; selectedProviderOption = true; customName = ""; error = "" }}
+                      onclick={() => choosePreset(name)}
+                      ondblclick={() => addPreset(name)}
                     >
                       <ProviderIcon name={name} class="size-6 shrink-0" />
                       <span class="min-w-0">
@@ -634,15 +745,19 @@ function handleDone() {
             </section>
           {/if}
 
-          <div class="relative">
-            <div class="absolute inset-0 flex items-center">
-              <span class="w-full border-t"></span>
-            </div>
-            <div class="relative flex justify-center text-xs uppercase">
-              <span class="bg-popover px-2 text-muted-foreground">or custom source</span>
-            </div>
+          <div class="border-t pt-2">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-3 py-2 text-left text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              aria-expanded={customShown}
+              onclick={() => (customOpen = !customOpen)}
+            >
+              Custom source, name and machine reuse
+              <ChevronDown class="size-4 shrink-0 {customShown ? 'rotate-180' : ''}" aria-hidden="true" />
+            </button>
           </div>
 
+          {#if customShown}
           <div class="space-y-3">
             <div class="space-y-1.5">
               <Label for="provider-source">Provider source</Label>
@@ -651,6 +766,7 @@ function handleDone() {
                 placeholder="github.com/org/provider"
                 value={source}
                 oninput={(e) => { source = e.currentTarget.value; selectedProviderOption = false; error = "" }}
+                onkeydown={submitOnEnter}
                 disabled={adding}
               />
             </div>
@@ -663,6 +779,7 @@ function handleDone() {
                 placeholder="Defaults to source name"
                 value={customName}
                 oninput={(e) => { customName = e.currentTarget.value; error = "" }}
+                onkeydown={submitOnEnter}
                 disabled={adding}
               />
               <p id="provider-name-help" class="text-xs text-muted-foreground">{needsCustomName ? "Choose a name for this installation so its settings and initialization use the same provider." : "Leave blank to use the provider name above."}</p>
@@ -682,6 +799,7 @@ function handleDone() {
               />
             </div>
           </div>
+          {/if}
 
         </div>
 
@@ -702,66 +820,35 @@ function handleDone() {
                 Retry loading options
               </Button>
             {/if}
-            <div class="space-y-3">
-              {#each visibleOptions as [key, opt] (key)}
-                <div class="space-y-1.5">
-                  <Label for="provider-option-{key}" class="flex items-center gap-1">
-                    {opt.displayName ?? opt.name ?? key}
-                    {#if opt.required}
-                      <span class="text-destructive">*</span>
-                    {/if}
-                  </Label>
-                  {#if opt.description}
-                    <p class="text-xs text-muted-foreground">{opt.description}</p>
-                  {/if}
-                  {#if opt.enum && opt.enum.length > 0}
-                    {@const enumOptions = normalizeProviderOptionEnums(opt.enum)}
-                    {@const selectedOption = enumOptions.find((item) => item.value === optionValues[key])}
-                    <Select.Root
-                      type="single"
-                      value={selectedOption?.selectValue ?? ""}
-                      onValueChange={(selectValue) => {
-                        const selected = enumOptions.find((item) => item.selectValue === selectValue)
-                        if (selected) {
-                          optionValues[key] = selected.value
-                          editedOptionKeys[key] = true
-                        }
-                        error = ""
-                      }}
-                    >
-                      <Select.Trigger
-                        id="provider-option-{key}"
-                        class="w-full"
-                        aria-label={opt.displayName ?? opt.name ?? key}
-                      >
-                        {selectedOption ? selectedOption.label : optionValues[key] || "Select..."}
-                      </Select.Trigger>
-                      <Select.Content>
-                        {#each enumOptions as option, index (index)}
-                          <Select.Item value={option.selectValue} label={option.label}>
-                            {option.label}
-                          </Select.Item>
-                        {/each}
-                      </Select.Content>
-                    </Select.Root>
-                  {:else}
-                    <Input
-                      id="provider-option-{key}"
-                      type={opt.password ? "password" : "text"}
-                      placeholder={opt.default != null ? String(opt.default) : ""}
-                      value={optionValues[key] ?? ""}
-                      oninput={(e) => {
-                        optionValues[key] = e.currentTarget.value
-                        editedOptionKeys[key] = true
-                        error = ""
-                      }}
-                      class={opt.required && !optionValues[key]?.trim() ? "border-amber-500" : ""}
-                      disabled={saving}
-                    />
-                  {/if}
+            {#if requiredOptions.length > 0}
+              <div class="space-y-3">
+                {#each requiredOptions as [key, opt] (key)}
+                  {@render optionField(key, opt)}
+                {/each}
+              </div>
+            {:else if optionsLoaded}
+              <p class="rounded-lg border p-3 text-sm">Nothing is required. Continue to use the defaults.</p>
+            {/if}
+            {#if optionalOptions.length > 0}
+              <div class="border-t pt-2">
+                <button
+                  type="button"
+                  class="flex w-full items-center justify-between gap-3 py-2 text-left text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  aria-expanded={optionalOpen}
+                  onclick={() => (optionalOpen = !optionalOpen)}
+                >
+                  Optional settings ({optionalOptions.length})
+                  <ChevronDown class="size-4 shrink-0 {optionalOpen ? 'rotate-180' : ''}" aria-hidden="true" />
+                </button>
+              </div>
+              {#if optionalOpen}
+                <div class="space-y-3">
+                  {#each optionalOptions as [key, opt] (key)}
+                    {@render optionField(key, opt)}
+                  {/each}
                 </div>
-              {/each}
-            </div>
+              {/if}
+            {/if}
 
           {/if}
         </div>
@@ -872,6 +959,11 @@ function handleDone() {
         </Alert.Root>
       {/if}
       {#if currentStep === "select"}
+        {#if duplicateName}
+          <p class="text-center text-sm text-muted-foreground" role="status">
+            {source} is already added. This adds another one named {duplicateName}.
+          </p>
+        {/if}
         <Button class={footerPrimaryButtonClass} disabled={adding || !source.trim()} onclick={handleSelect}>
           {#if adding}<Loader2 class="mr-2 h-4 w-4 animate-spin" />Adding...{:else}Continue{/if}
         </Button>
@@ -892,7 +984,14 @@ function handleDone() {
           </div>
         {/if}
       {:else if currentStep === "complete"}
-        <Button class={footerPrimaryButtonClass} onclick={handleDone}>Done</Button>
+        {#if initSucceeded && oncreateworkspace}
+          <div class="flex justify-center gap-2">
+            <Button variant="outline" class="h-11 px-8 text-base" onclick={handleDone}>Done</Button>
+            <Button class="h-11 px-8 text-base" onclick={handleCreateWorkspace}>Create a workspace</Button>
+          </div>
+        {:else}
+          <Button class={footerPrimaryButtonClass} onclick={handleDone}>Done</Button>
+        {/if}
       {/if}
     </footer>
   </Dialog.Content>
