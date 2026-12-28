@@ -119,6 +119,7 @@ test.describe("Providers Page", () => {
       await expect(
         wizard.getByRole("list", { name: "Provider setup steps" }),
       ).toBeVisible()
+      await wizard.getByRole("button", { name: /^Custom source, name/ }).click()
       await wizard
         .getByLabel("Provider source", { exact: true })
         .fill("https://example.test/provider.yaml")
@@ -153,6 +154,7 @@ test.describe("Providers Page", () => {
       await expect(
         wizard.getByRole("heading", { name: "Configure catalog-probe" }),
       ).toBeVisible()
+      await wizard.getByRole("button", { name: /^Optional settings/ }).click()
       await expect(wizard.getByLabel("Docker Host")).toHaveValue(
         "unix:///var/run/docker.sock",
       )

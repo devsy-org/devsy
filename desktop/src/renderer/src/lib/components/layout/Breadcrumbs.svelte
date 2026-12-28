@@ -53,12 +53,11 @@ let crumbs = $derived.by(() => {
 {#if crumbs.length > 0}
   <nav aria-label="Breadcrumb" class="flex items-center gap-1 text-sm text-muted-foreground">
     <ol class="flex items-center gap-1">
-      <li class="flex items-center gap-1">
-        <a href="#/" class="hover:text-foreground transition-colors">Home</a>
-      </li>
-      {#each crumbs as crumb}
+      {#each crumbs as crumb, index}
         <li class="flex items-center gap-1">
-          <ChevronRight class="h-3 w-3" aria-hidden="true" />
+          {#if index > 0}
+            <ChevronRight class="h-3 w-3" aria-hidden="true" />
+          {/if}
           {#if crumb.href}
             <a href={crumb.href} class="hover:text-foreground transition-colors">{crumb.label}</a>
           {:else}

@@ -3,7 +3,6 @@ import { goto, querystring } from "$lib/router.js"
 import { onMount, onDestroy } from "svelte"
 import {
   Archive,
-  ArrowLeft,
   Check,
   Container,
   FolderOpen,
@@ -286,6 +285,16 @@ $effect(() => {
     }
   }
 })
+let showStart = $derived(
+  (!isRunning && isStopped) || (operationRunning && operationLabel === "Start"),
+)
+let showStop = $derived(
+  isRunning ||
+    isBusy ||
+    workspaceJobInterruptible($workspaceJobs[id]) ||
+    (operationRunning && operationLabel === "Stop"),
+)
+
 let buildFailed = $state(false)
 let inRecovery = $state(false)
 // True only for a buildFailed loaded from persistence, so the reconciliation
@@ -862,11 +871,6 @@ async function savePresentation() {
 </script>
 
 <div class="mx-auto flex w-full min-h-0 max-w-6xl flex-1 flex-col gap-5">
-  <Button variant="ghost" size="sm" class="w-fit" onclick={() => goto("/workspaces")}>
-    <ArrowLeft class="size-4" aria-hidden="true" />
-    Workspaces
-  </Button>
-
   {#if readOnlyHistory && linkedRun}
     <section aria-label="Retained run history" class="space-y-3">
       <p class="text-sm text-muted-foreground">
@@ -913,9 +917,15 @@ async function savePresentation() {
               </span>
             {/if}
           </div>
-          {#if workspace.displayName || workspaceDisplayLabel !== id}
-            <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">ID <span class="select-text font-mono text-foreground" data-slot="workspace-id-caption">{id}</span></p>
-          {/if}
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {#if workspace.displayName || workspaceDisplayLabel !== id}
+              <span>ID <span class="select-text font-mono text-foreground" data-slot="workspace-id-caption">{id}</span></span>
+            {/if}
+            <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
+            {#if workspace.machine?.id}<span>Machine <span class="font-medium text-foreground [overflow-wrap:anywhere]">{workspace.machine.id}</span></span>{/if}
+            {#if workspace.context && workspace.context !== "default"}<span>Context <span class="font-medium text-foreground">{workspace.context}</span></span>{/if}
+            {#if workspace.expiresAt}<span data-slot="workspace-expiry">{workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} after <span class="font-medium text-foreground">{formatTimestamp(workspace.expiresAt)}</span></span>{/if}
+          </div>
         </div>
       <div data-slot="workspace-actions" class="flex shrink-0 flex-wrap items-center gap-2">
         {#if isRunning && currentIde !== "none"}
@@ -924,29 +934,29 @@ async function savePresentation() {
             Open in editor
           </Button>
         {/if}
-        <Button
-          variant={isRunning ? "outline" : "default"}
-          size="sm"
-          onclick={handleStart}
-          disabled={operationRunning || connecting || isRunning || isBusy || !isStopped}
-        >
-          {#if operationRunning && operationLabel === "Start"}<Spinner />{:else}<Play class="h-4 w-4" />{/if}
-          Start
-        </Button>
-        <Button variant="outline" size="sm" onclick={handleConnect} disabled={!isRunning || connecting}>
-          {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
-          Terminal
-        </Button>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={handleStop}
-          disabled={!workspaceJobInterruptible($workspaceJobs[id]) && (operationRunning || (!isRunning && !isBusy))}
-        >
-          {#if operationRunning && operationLabel === "Stop"}<Spinner />{:else}<Square class="h-4 w-4" />{/if}
-          Stop
-        </Button>
+        {#if showStart}
+          <Button size="sm" onclick={handleStart} disabled={operationRunning || connecting || isRunning || isBusy || !isStopped}>
+            {#if operationRunning && operationLabel === "Start"}<Spinner />{:else}<Play class="h-4 w-4" />{/if}
+            Start
+          </Button>
+        {/if}
+        {#if isRunning}
+          <Button variant={currentIde === "none" ? "default" : "outline"} size="sm" onclick={handleConnect} disabled={connecting}>
+            {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
+            Terminal
+          </Button>
+        {/if}
+        {#if showStop}
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={handleStop}
+            disabled={!workspaceJobInterruptible($workspaceJobs[id]) && (operationRunning || (!isRunning && !isBusy))}
+          >
+            {#if operationRunning && operationLabel === "Stop"}<Spinner />{:else}<Square class="h-4 w-4" />{/if}
+            Stop
+          </Button>
+        {/if}
 
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
@@ -1081,13 +1091,6 @@ async function savePresentation() {
 
         <FailedHookNotice context={logContext} workspaceId={id} workspaceUid={workspace.uid} busy={operationRunning} />
       </div>
-
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-            <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
-            {#if workspace.machine?.id}<span>Machine <span class="font-medium text-foreground [overflow-wrap:anywhere]">{workspace.machine.id}</span></span>{/if}
-            {#if workspace.context}<span>Context <span class="font-medium text-foreground">{workspace.context}</span></span>{/if}
-            {#if workspace.expiresAt}<span data-slot="workspace-expiry">{workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} after <span class="font-medium text-foreground">{formatTimestamp(workspace.expiresAt)}</span></span>{/if}
-          </div>
     </section>
 
     <Tabs.Root bind:value={activeTab} class="min-h-0 flex-1 overflow-hidden">
@@ -1315,43 +1318,45 @@ async function savePresentation() {
             {/if}
           </div>
           <Accordion.Root type="multiple" value={["live-output"]} class="w-full overflow-hidden">
-            <Accordion.Item value="live-output">
-              <Accordion.Trigger>
-                Live Output
-                {#if outputLines.length > 0}
-                  <span class="ml-2 text-xs text-muted-foreground">({outputLines.length} lines)</span>
-                {/if}
-                {#if operationRunning}
-                  <span class="ml-2 text-xs text-muted-foreground animate-pulse">streaming...</span>
-                {/if}
-              </Accordion.Trigger>
-              <Accordion.Content>
-                {#if outputLines.length > 0}
-                  <div class="flex justify-end mb-2">
-                    <Tooltip.Root>
-                      <Tooltip.Trigger>
-                        {#snippet child({ props })}
-                          <Button variant="ghost" size="icon-sm" {...props} onclick={() => copyToClipboard(outputLines.map(stripAnsi).join("\n"))}>
-                            <ClipboardCopy class="h-4 w-4" />
-                            <span class="sr-only">Copy output</span>
-                          </Button>
-                        {/snippet}
-                      </Tooltip.Trigger>
-                      <Tooltip.Content>Copy output</Tooltip.Content>
-                    </Tooltip.Root>
-                  </div>
-                {/if}
-                {#if outputLines.length === 0}
-                  <div class="flex items-center justify-center rounded-md border p-4">
-                    <p class="text-sm text-muted-foreground">
-                      {operationRunning ? "Waiting for output..." : "No output yet. Run an operation to see live output."}
-                    </p>
-                  </div>
-                {:else}
-                  <LogTable lines={outputLines} follow />
-                {/if}
-              </Accordion.Content>
-            </Accordion.Item>
+            {#if outputLines.length > 0 || operationRunning}
+              <Accordion.Item value="live-output">
+                <Accordion.Trigger>
+                  Live Output
+                  {#if outputLines.length > 0}
+                    <span class="ml-2 text-xs text-muted-foreground">({outputLines.length} lines)</span>
+                  {/if}
+                  {#if operationRunning}
+                    <span class="ml-2 text-xs text-muted-foreground animate-pulse">streaming...</span>
+                  {/if}
+                </Accordion.Trigger>
+                <Accordion.Content>
+                  {#if outputLines.length > 0}
+                    <div class="flex justify-end mb-2">
+                      <Tooltip.Root>
+                        <Tooltip.Trigger>
+                          {#snippet child({ props })}
+                            <Button variant="ghost" size="icon-sm" {...props} onclick={() => copyToClipboard(outputLines.map(stripAnsi).join("\n"))}>
+                              <ClipboardCopy class="h-4 w-4" />
+                              <span class="sr-only">Copy output</span>
+                            </Button>
+                          {/snippet}
+                        </Tooltip.Trigger>
+                        <Tooltip.Content>Copy output</Tooltip.Content>
+                      </Tooltip.Root>
+                    </div>
+                  {/if}
+                  {#if outputLines.length === 0}
+                    <div class="flex items-center justify-center rounded-md border p-4">
+                      <p class="text-sm text-muted-foreground">
+                        Waiting for output...
+                      </p>
+                    </div>
+                  {:else}
+                    <LogTable lines={outputLines} follow />
+                  {/if}
+                </Accordion.Content>
+              </Accordion.Item>
+            {/if}
 
             <Accordion.Item value="log-files">
               <Accordion.Trigger>

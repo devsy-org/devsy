@@ -5,6 +5,7 @@ import {
   BrowserWindow,
   ipcMain,
   Notification,
+  screen,
   session,
   shell,
 } from "electron"
@@ -61,6 +62,11 @@ import {
   stopAutoUpdater,
 } from "./updater.js"
 import { Watcher } from "./watcher.js"
+import {
+  resolveWindowPlacement,
+  trackWindowState,
+  WindowStateStore,
+} from "./window-state.js"
 import { WorkspaceJobs } from "./workspace-jobs.js"
 
 const PROTOCOL = "devsy"
@@ -71,6 +77,7 @@ let rendererReady = false
 let appTray: AppTray | null = null
 let stopAgentTasks: (() => void) | undefined
 let watcher: Watcher | null = null
+let windowStateStore: WindowStateStore | undefined
 const state = new DaemonState()
 const appNavigation = new AppNavigationController({
   getWindow: () => mainWindow,
@@ -122,11 +129,23 @@ function createWindow(): void {
   // A deep link can open the window while startup is still probing the tray.
   if (mainWindow && !mainWindow.isDestroyed()) return
   rendererReady = false
+  windowStateStore ??= new WindowStateStore(
+    join(app.getPath("userData"), "window-state.json"),
+    (error) => mainLog.warn("Could not save the window position:", error),
+  )
+  const primary = screen.getPrimaryDisplay()
+  const { maximized, ...bounds } = resolveWindowPlacement(
+    windowStateStore.get(),
+    [
+      primary.workArea,
+      ...screen
+        .getAllDisplays()
+        .filter((display) => display.id !== primary.id)
+        .map((display) => display.workArea),
+    ],
+  )
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 1000,
-    minHeight: 700,
+    ...bounds,
     show: false,
     title: "Devsy",
     icon: linuxWindowIcon({
@@ -143,6 +162,8 @@ function createWindow(): void {
   })
 
   guardNavigation(mainWindow.webContents, (url) => shell.openExternal(url))
+
+  trackWindowState(mainWindow, windowStateStore)
 
   mainWindow.on("close", (event) => {
     if (mainWindow && !isAppQuitting()) {
@@ -166,6 +187,7 @@ function createWindow(): void {
   }
 
   mainWindow.once("ready-to-show", () => {
+    if (maximized) mainWindow?.maximize()
     mainWindow?.show()
   })
 }

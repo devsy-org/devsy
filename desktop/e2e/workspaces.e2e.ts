@@ -252,6 +252,7 @@ test.describe("Workspace detail flow", () => {
     await page.getByRole("button", { name: /^stop$/i }).click()
     await expect(main).toContainText("Stopping", { timeout: 3000 })
     await expect(main).toContainText("Stopped", { timeout: 10000 })
+    await expect(page.getByRole("button", { name: /^stop$/i })).toHaveCount(0)
 
     await page.getByRole("button", { name: /^start$/i }).click()
     await expect(main).toContainText(/starting|streaming/i, { timeout: 3000 })
@@ -333,11 +334,14 @@ test.describe
         dialog.getByRole("textbox", { name: "Repository URL *", exact: true }),
       ).toBeVisible()
       await expect(
+        dialog.getByRole("textbox", { name: "Repository URL *", exact: true }),
+      ).toBeFocused()
+      await expect(
         dialog.getByRole("button", { name: /^create$/i }),
       ).toBeDisabled()
       await expect(dialog).toContainText("Quick Start Templates")
 
-      const gitPanel = dialog.getByTestId("source-panel")
+      const gitPanel = dialog.getByTestId("quick-start")
       for (const lang of ["Python", "Node.js", "Go", "Rust", "Java"]) {
         await expect(
           gitPanel.locator("button", { hasText: lang }),
@@ -357,7 +361,7 @@ test.describe
     test("should fill the form from a template", async () => {
       const dialog = page.locator('[role="dialog"]').first()
       await dialog
-        .getByTestId("source-panel")
+        .getByTestId("quick-start")
         .locator("button", { hasText: "Python" })
         .click()
 

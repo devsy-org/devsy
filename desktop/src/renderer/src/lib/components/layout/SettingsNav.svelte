@@ -208,7 +208,7 @@ function active(href: string): boolean {
 }
 </script>
 
-<nav aria-label="Settings" class="w-48 shrink-0 space-y-4 overflow-y-auto p-0.5">
+<nav aria-label="Settings" class="w-36 shrink-0 md:w-48 space-y-4 overflow-y-auto p-0.5">
   <Input type="search" aria-label="Search settings" placeholder="Search settings" bind:value={search} class="h-8 text-sm" />
   {#each groups as group (group.label)}
     <div class="space-y-0.5">
