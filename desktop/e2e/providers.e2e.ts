@@ -110,7 +110,7 @@ test.describe("Providers Page", () => {
         browserWindow.setBounds({ width: 1000, height: 700 }),
       )
       await page
-        .getByRole("button", { name: "Add Provider", exact: true })
+        .getByRole("button", { name: "Add provider", exact: true })
         .click()
       const wizard = page.getByRole("dialog", {
         name: "Add Provider",
@@ -219,7 +219,7 @@ test.describe("Provider lifecycle badges", () => {
     if (await dialog.isVisible()) await page.keyboard.press("Escape")
     try {
       await page
-        .getByRole("button", { name: "Add Provider", exact: true })
+        .getByRole("button", { name: "Add provider", exact: true })
         .click()
       const wizard = page.getByRole("dialog", {
         name: "Add Provider",

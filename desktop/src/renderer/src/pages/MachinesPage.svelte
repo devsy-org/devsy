@@ -1,9 +1,11 @@
 <script lang="ts">
+import PageLayout from "$lib/components/layout/PageLayout.svelte"
 import {
   ArrowDownAZ,
   Calendar,
   ChevronsUpDown,
   Server,
+  Search,
   SearchX,
 } from "@lucide/svelte"
 import { Button } from "$lib/components/ui/button/index.js"
@@ -37,18 +39,17 @@ let filtered = $derived.by(() => {
 })
 </script>
 
-<div class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h1 class="text-2xl font-bold">Machines</h1>
-  </div>
-
+<PageLayout title="Machines" description="Servers that run your workspaces.">
   <div class="flex gap-2">
-    <Input
-      placeholder="Search by name, provider, status..."
-      value={search}
-      oninput={(e) => (search = e.currentTarget.value)}
-      class="flex-1"
-    />
+    <div class="relative flex-1">
+      <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        placeholder="Search by name, provider, status…"
+        value={search}
+        oninput={(e) => (search = e.currentTarget.value)}
+        class="pl-9"
+      />
+    </div>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
@@ -101,4 +102,4 @@ let filtered = $derived.by(() => {
       {/each}
     </div>
   {/if}
-</div>
+</PageLayout>

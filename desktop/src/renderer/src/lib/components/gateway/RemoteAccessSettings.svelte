@@ -146,9 +146,8 @@ async function runAction(kind: "start" | "stop") {
 }
 </script>
 
-<section id="remote-access" aria-labelledby="remote-access-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
-  <h2 id="remote-access-heading" class="text-lg font-semibold">Remote access</h2>
-  <p class="mt-1 text-xs text-muted-foreground">
+<section id="remote-access" aria-label="Remote access" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
+  <p class="text-xs text-muted-foreground">
     One SSH listener on this computer shares workspaces you choose with named, revocable keys.
     Closing Devsy does not stop it. Stop it here or with <code class="font-mono">devsy gateway stop</code>.
   </p>
