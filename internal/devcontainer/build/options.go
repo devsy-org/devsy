@@ -153,6 +153,15 @@ func NewOptions(params NewOptionsParams) (*BuildOptions, error) {
 }
 
 func appendImages(buildOptions *BuildOptions, params NewOptionsParams, prebuildHash string) {
+	if params.Options.PushDuringBuild {
+		buildOptions.Images = append(
+			buildOptions.Images, params.Options.Repository+":"+prebuildHash,
+		)
+		for _, tag := range params.Options.Tag {
+			buildOptions.Images = append(buildOptions.Images, params.Options.Repository+":"+tag)
+		}
+		return
+	}
 	if params.ImageName != "" {
 		buildOptions.Images = append(buildOptions.Images, params.ImageName)
 	}
