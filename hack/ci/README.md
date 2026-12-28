@@ -136,6 +136,7 @@ pull request, or with no event, and any failure fail the gate.
 
 Confirmed macOS runner-acquisition failures receive up to five retries per head; superseded runs, runs a person cancelled and test failures do not qualify.
 The recovery workflow reruns failed jobs so CI Success evaluates the recovered attempt.
+It watches the Pull Request and Release workflows.
 
 A unit runner with `optional_without_runner: true` in `suites.yaml` does not
 block a pull request or main push when GitHub gives its job no runner: `ci
@@ -171,7 +172,9 @@ those jobs again.
 Windows podman suites set `job_timeout_minutes` to 12 (14 for `up-docker-wsl`).
 Healthy jobs take 3.5 to 8.6 minutes, so a longer limit only delays the
 cancel and rerun of a hung runner. A hung WSL2 setup step must still run more
-than `wedgeStepOverrun` when the limit cancels it. The test counts the retry
+than `wedgeStepOverrun` when the limit cancels it. A cancelled pull request run
+is retried for such a hang only when the job annotation says the time limit
+ended it. The test counts the retry
 step that docker-wsl runtime suites start after the first attempt times out.
 If a healthy Windows job ever runs past 10 minutes, raise its limit instead of
 rerunning.

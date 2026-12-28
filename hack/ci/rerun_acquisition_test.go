@@ -198,6 +198,19 @@ func (s *rerunSuite) TestCancelledPullRequestWithAcquisitionFailure() {
 	s.True(postedFailedJobs(fake))
 }
 
+func (s *rerunSuite) TestStalledReleaseIsRetried() {
+	release := strings.NewReplacer(`"push"`, `"workflow_dispatch"`).Replace(failedRun)
+	skipped := `{"name":"Finalize Release","conclusion":"skipped","labels":["ubuntu-latest"]}`
+	fake := &rerunFakeRunner{outputs: map[string]string{
+		testRunPath: release, testJobsPath: noRunnerJob + "\n" + skipped,
+	}}
+
+	out, err := s.runRerun(fake, "--ignore", aggregator, "--attempt", "1")
+
+	s.Require().NoError(err)
+	s.True(postedFailedJobs(fake), out)
+}
+
 func postedFailedJobs(fake *rerunFakeRunner) bool {
 	return fake.calls[len(fake.calls)-1] == "api -X POST "+testRunPath+"/rerun-failed-jobs"
 }
