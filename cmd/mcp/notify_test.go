@@ -52,11 +52,11 @@ func TestStreamLogsHandlesOversizedLine(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(
+	cmd := exec.CommandContext( //nolint:gosec
 		ctx,
 		os.Args[0],
 		"-test.run=^TestStreamLogsHandlesOversizedLine$",
-	) //nolint:gosec
+	)
 	cmd.Env = append(os.Environ(), "DEVSY_TEST_OVERSIZED_LOG=1")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("oversized log blocked or failed: %v: %s", err, output)
