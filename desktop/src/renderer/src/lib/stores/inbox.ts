@@ -7,9 +7,9 @@ import { type Comparison, comparisonNeedsReview } from "$shared/compare.js"
 import { friendlyError } from "$shared/friendly-error.js"
 import {
   humanPhase,
+  presentWorkspaceStatus,
   type WorkspaceJob,
   workspaceFailedHeadline,
-  workspaceJobBusy,
   workspaceJobLabel,
 } from "$shared/workspace-operation.js"
 import { agentTasks, latestAgentTasks } from "./agent-tasks.js"
@@ -162,7 +162,7 @@ function failedJobItem(ws: Workspace, job: WorkspaceJob): InboxItem {
 }
 
 function runningJobItems(ws: Workspace, job?: WorkspaceJob): InboxItem[] {
-  if (!job || !workspaceJobBusy(job)) return []
+  if (!job || !presentWorkspaceStatus({ job }).busy) return []
   const label = workspaceJobLabel(job) ?? "Working"
   const phase = humanPhase(job.phase)
   return [

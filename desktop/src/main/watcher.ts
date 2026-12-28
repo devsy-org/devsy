@@ -27,6 +27,7 @@ import {
 const WORKSPACE_POLL_INTERVAL_MS = 3000
 const WORKSPACE_STATUS_INTERVAL_MS = 10_000
 const STATUS_BACKOFF_MAX_MS = 300_000
+const STATUS_PUBLISH_DELAY_MS = 250
 const PROVIDER_FALLBACK_INTERVAL_MS = 30_000
 interface WatcherDeps {
   onContextConfigChange?: () => void
@@ -407,7 +408,7 @@ export class Watcher {
     scheduled = false,
   ): Promise<void> {
     this.workspaceStatusPolling = true
-    let changed = false
+    let publish: ReturnType<typeof setTimeout> | undefined
     try {
       const listed = this.deps.state.workspaceList()
       const requested = workspaceIds
@@ -428,7 +429,11 @@ export class Watcher {
       const worker = async (): Promise<void> => {
         while (next < workspaces.length) {
           const workspace = workspaces[next++]
-          changed = (await this.refreshStatus(workspace, strict)) || changed
+          if (await this.refreshStatus(workspace, strict))
+            publish ??= setTimeout(() => {
+              publish = undefined
+              this.broadcastWorkspaces()
+            }, STATUS_PUBLISH_DELAY_MS)
         }
       }
       await Promise.all(
@@ -437,8 +442,11 @@ export class Watcher {
           worker,
         ),
       )
-      if (changed) this.broadcastWorkspaces()
     } finally {
+      if (publish) {
+        clearTimeout(publish)
+        this.broadcastWorkspaces()
+      }
       this.workspaceStatusPolling = false
     }
   }

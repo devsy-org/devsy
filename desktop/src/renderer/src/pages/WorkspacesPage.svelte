@@ -57,6 +57,7 @@ import {
 } from "$lib/utils/workspaceLabel.js"
 
 let createSheetOpen = $state(false)
+const PAGE_SIZE = 50
 let search = $state($workspaceView.search)
 
 $effect(() => {
@@ -72,10 +73,13 @@ let runningOnly = $state($workspaceView.runningOnly)
 $effect(() => {
   workspaceView.set({ search, sortBy, runningOnly })
 })
-let runningCount = $derived($workspaces.filter(isRunning).length)
+let runningCount = $derived($workspaces.filter(isActive).length)
 
-function isRunning(ws: Workspace): boolean {
-  return ws.status?.toLowerCase() === "running"
+function isActive(ws: Workspace): boolean {
+  return (
+    ws.status?.toLowerCase() === "running" ||
+    workspaceJobBusy($workspaceJobs[ws.id])
+  )
 }
 
 let actingOn = $state<string | null>(null)
@@ -90,7 +94,7 @@ let deleting = $state(false)
 let filtered = $derived.by(() => {
   const q = search.toLowerCase()
   let list = $workspaces.filter((ws) => {
-    if (runningOnly && !isRunning(ws)) return false
+    if (runningOnly && !isActive(ws)) return false
     if (!q) return true
     return (
       workspaceMatchesQuery(ws, q) ||
@@ -116,6 +120,14 @@ let filtered = $derived.by(() => {
   }
 
   return list
+})
+
+let shownCount = $state(PAGE_SIZE)
+let shown = $derived(filtered.slice(0, shownCount))
+let hiddenCount = $derived(filtered.length - shown.length)
+$effect(() => {
+  void [search, sortBy, runningOnly]
+  shownCount = PAGE_SIZE
 })
 
 async function act(ws: Workspace, run: (ws: Workspace) => Promise<void>) {
@@ -231,7 +243,7 @@ async function handleDelete() {
           </Table.Row>
         </Table.Header>
         <Table.Body>
-          {#each filtered as ws (ws.id)}
+          {#each shown as ws (ws.id)}
             {@const busy = actingOn === ws.id || workspaceJobBusy($workspaceJobs[ws.id])}
             {@const can = availableActions(ws, $workspaceJobs[ws.id])}
             {@const label = workspaceLabel(ws)}
@@ -328,6 +340,13 @@ async function handleDelete() {
         </Table.Body>
       </Table.Root>
     </div>
+    {#if hiddenCount > 0}
+      <div class="flex justify-center">
+        <Button variant="outline" onclick={() => (shownCount += PAGE_SIZE)}>
+          Show more workspaces ({hiddenCount})
+        </Button>
+      </div>
+    {/if}
   {/if}
 
   <WslWorkspaces {search} />

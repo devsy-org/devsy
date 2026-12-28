@@ -326,6 +326,34 @@ describe("Watcher.refreshWorkspaceStatuses", () => {
     expect(broadcast).toHaveBeenCalledTimes(1)
   })
 
+  it("publishes statuses while slower ones are still being read", async () => {
+    const workspaces = [
+      { id: "quick", status: "busy" },
+      { id: "slow", status: "busy" },
+    ]
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let calls = 0
+    const { watcher } = makeWatcher(
+      async () => ({}),
+      workspaces,
+      async () => {
+        if (++calls === 2) await held
+        return JSON.stringify({ state: "stopped" })
+      },
+    )
+    const broadcast = vi.spyOn(watcher, "broadcastWorkspaces")
+
+    const polling = watcher.refreshWorkspaceStatuses()
+    await vi.waitFor(() => expect(broadcast).toHaveBeenCalledTimes(1))
+    release()
+    await polling
+
+    expect(broadcast).toHaveBeenCalledTimes(2)
+  })
+
   it("continues polling after a failed query", async () => {
     const workspaces = [{ id: "ws-1", status: "running" }]
     let calls = 0
