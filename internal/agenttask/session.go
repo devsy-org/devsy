@@ -3,9 +3,11 @@ package agenttask
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -184,9 +186,7 @@ func (v Supervisor) plan(state *State, out io.Writer) turn {
 		return first
 	}
 	first.input = ""
-	marker := v.Store.sessionMarker(state)
-	_, missing := os.Stat(marker)
-	v.mark(marker)
+	kept := v.keptSessions(state)
 	if state.Turn == 1 {
 		first.task = withAskInstruction(state.Task)
 		return first
@@ -195,15 +195,12 @@ func (v Supervisor) plan(state *State, out io.Writer) turn {
 	if prompt == "" {
 		prompt = continuePrompt
 	}
-	if id := v.session(state); id != "" && missing == nil {
+	if id := v.session(state); id != "" && kept {
 		return turn{
 			command: state.ResumeCommand, task: state.Task, prompt: prompt, session: id,
 		}
 	}
-	if info, err := os.Stat(v.Store.OutputPath(state.Name)); err == nil {
-		state.SessionOffset = info.Size()
-	}
-	state.SessionID = ""
+	v.forgetSession(state)
 	_, _ = io.WriteString(out, freshNote)
 	task := state.Task
 	if state.Answer != "" {
@@ -211,6 +208,26 @@ func (v Supervisor) plan(state *State, out io.Writer) turn {
 	}
 	first.task = withAskInstruction(task)
 	return first
+}
+
+func (v Supervisor) keptSessions(state *State) bool {
+	path := v.Store.sessionMarker(state)
+	_, missing := os.Stat(path)
+	if missing != nil && !errors.Is(missing, fs.ErrNotExist) {
+		v.note("look for the agent session: %v", missing)
+	}
+	v.mark(path)
+	return missing == nil
+}
+
+func (v Supervisor) forgetSession(state *State) {
+	if info, err := os.Stat(v.Store.OutputPath(state.Name)); err == nil {
+		state.SessionOffset = info.Size()
+	}
+	state.SessionID = ""
+	if err := v.Store.save(state); err != nil {
+		v.note("forget the earlier agent session: %v", err)
+	}
 }
 
 func (v Supervisor) mark(path string) {

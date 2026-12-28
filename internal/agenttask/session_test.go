@@ -3,6 +3,8 @@
 package agenttask
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,6 +83,40 @@ func TestReplyAfterTheSessionIsLostCarriesTheTask(t *testing.T) {
 
 	reply(t, store, "once more")
 	assert.Equal(t, "s-2|once more", content(t, store, "resumed.txt"))
+}
+
+func TestFreshSessionIsSavedBeforeTheAgentStarts(t *testing.T) {
+	store := followUpStore(t)
+	startStandIn(t, store)
+	t.Setenv("HOME", t.TempDir())
+	state, err := store.Load(talk)
+	require.NoError(t, err)
+	state.Turn, state.Answer = 2, "and the tests"
+
+	next := Supervisor{Store: store}.plan(state, io.Discard)
+
+	assert.Empty(t, next.session)
+	saved, err := store.Load(talk)
+	require.NoError(t, err)
+	assert.Empty(t, saved.SessionID)
+	assert.Positive(t, saved.SessionOffset)
+}
+
+func TestSessionLookupErrorIsLogged(t *testing.T) {
+	store := followUpStore(t)
+	startStandIn(t, store)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".devsy"), nil, 0o600))
+	state, err := store.Load(talk)
+	require.NoError(t, err)
+	state.Turn = 2
+	log := &bytes.Buffer{}
+
+	next := Supervisor{Store: store, Log: log}.plan(state, io.Discard)
+
+	assert.Empty(t, next.session)
+	assert.Contains(t, log.String(), "look for the agent session")
 }
 
 func TestSignInFailureStartsTheTaskAgain(t *testing.T) {
