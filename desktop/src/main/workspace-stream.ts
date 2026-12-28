@@ -7,15 +7,22 @@ const RETRY_MAX_MS = 300_000
 
 export type ReportedTask = AgentTask & { unreachable?: string }
 
-interface StreamedWorkspace {
+export interface StreamedWorkspace {
   id: string
+  context: string
   state?: string
+  statusError?: string
 }
 
 export type StreamEvent =
   | { kind: "workspace"; workspace: StreamedWorkspace }
-  | { kind: "workspaceRemoved"; id: string }
-  | { kind: "agentTasks"; workspace: string; tasks: ReportedTask[] }
+  | { kind: "workspaceRemoved"; id: string; context: string }
+  | {
+      kind: "agentTasks"
+      workspace: string
+      context: string
+      tasks: ReportedTask[]
+    }
   | { kind: "synced" }
 
 export interface StreamHandlers {
@@ -35,6 +42,7 @@ export function parseStreamEvent(line: string): StreamEvent | undefined {
     kind: string
     schemaVersion: number
     id: unknown
+    context: unknown
     tasks: unknown
     workspace: unknown
   }>
@@ -43,16 +51,24 @@ export function parseStreamEvent(line: string): StreamEvent | undefined {
     case "synced":
       return { kind: "synced" }
     case "workspaceRemoved":
-      return typeof event.id === "string" ? (value as StreamEvent) : undefined
+      return typeof event.id === "string" && typeof event.context === "string"
+        ? (value as StreamEvent)
+        : undefined
     case "agentTasks":
-      return typeof event.workspace === "string" && Array.isArray(event.tasks)
+      return typeof event.workspace === "string" &&
+        typeof event.context === "string" &&
+        Array.isArray(event.tasks)
         ? (value as StreamEvent)
         : undefined
-    case "workspace":
-      return typeof (event.workspace as StreamedWorkspace | undefined)?.id ===
-        "string"
+    case "workspace": {
+      const workspace = event.workspace as
+        | Partial<StreamedWorkspace>
+        | undefined
+      return typeof workspace?.id === "string" &&
+        typeof workspace.context === "string"
         ? (value as StreamEvent)
         : undefined
+    }
     default:
       return undefined
   }

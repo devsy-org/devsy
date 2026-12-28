@@ -4,6 +4,8 @@ package agenttask
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,6 +25,11 @@ func codexSays(t *testing.T, text string) string {
 	require.NoError(t, err)
 	return string(line)
 }
+
+const (
+	choiceKeep = "Keep it"
+	choiceLeft = "Left"
+)
 
 func TestBuiltInAgentAsksAndGetsTheReply(t *testing.T) {
 	store := followUpStore(t)
@@ -47,11 +54,11 @@ END`
 	assert.True(t, strings.HasPrefix(asked, "talk-1-"), asked)
 	assert.Equal(t, "Keep the old format?", state.LastOutput)
 
-	_, err = store.Continue(t.Context(), Request{Name: talk, Answer: "x", QuestionID: "talk-9"})
+	_, err = store.Continue(t.Context(), Request{Name: talk, Answer: "x", QuestionID: "obsolete"})
 	require.ErrorContains(t, err, "no longer asking")
 
 	_, err = store.Continue(t.Context(), Request{
-		Name: talk, Answer: "Keep it", QuestionID: asked,
+		Name: talk, Answer: choiceKeep, QuestionID: asked,
 	})
 	require.NoError(t, err)
 	state = finished(t, store, talk)
@@ -132,6 +139,83 @@ func TestAnswerWaitsForTheOtherTaskInTheFolder(t *testing.T) {
 
 	_, err = store.Stop(t.Context(), "other")
 	require.NoError(t, err)
+}
+
+func TestLegacyWaitingTaskAcceptsItsPublishedQuestionID(t *testing.T) {
+	store := newRepo(t)
+	_, err := store.Start(t.Context(), Request{
+		Name: talk, WaitingExit: 7,
+		Command: `if [ -z "$DEVSY_ANSWER" ]; then echo 'Which way?'; exit 7; fi
+printf '%s' "$DEVSY_ANSWER" > answer.txt`,
+	})
+	require.NoError(t, err)
+	state := finished(t, store, talk)
+	require.Equal(t, StatusWaiting, state.Status)
+	state.QuestionID = ""
+	require.NoError(t, store.save(state))
+
+	state, err = store.Observe(talk)
+	require.NoError(t, err)
+	require.NotEmpty(t, state.QuestionID)
+	_, err = store.Continue(t.Context(), Request{
+		Name: talk, QuestionID: state.QuestionID, Answer: choiceLeft,
+	})
+	require.NoError(t, err)
+	require.Equal(t, StatusDone, finished(t, store, talk).Status)
+	assert.Equal(t, choiceLeft, content(t, store, "answer.txt"))
+}
+
+func TestStreamedSecretsAreMaskedInSavedMessages(t *testing.T) {
+	const secret = `part"two`
+	for _, test := range []struct {
+		name, first, second, want string
+	}{
+		{"message", `The token is part`, `"two`, "The token is ****"},
+		{
+			"question", `<devsy-question>{"question":"Use part`, `\"two?","options":["part\"two","Skip"]}</devsy-question>`,
+			"Use ****?",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := newRepo(t)
+			command := "cat <<'END'\n" + geminiMessage(t, test.first) + "\n" +
+				geminiMessage(t, test.second) + "\nEND"
+			_, err := store.Start(t.Context(), Request{
+				Name: talk, Command: command, SessionFormat: SessionGemini,
+				Env: []string{"TOKEN=" + secret},
+			})
+			require.NoError(t, err)
+			state := finished(t, store, talk)
+			assert.Equal(t, test.want, state.Message)
+			assert.Equal(t, test.want, state.LastOutput)
+			if test.name == "question" {
+				assert.Equal(t, StatusWaiting, state.Status)
+				assert.Equal(t, test.want, state.Question)
+				assert.Equal(t, []string{"****", "Skip"}, state.Options)
+			}
+			raw, err := os.ReadFile(filepath.Join(store.Root, talk, stateFile))
+			require.NoError(t, err)
+			assert.NotContains(t, string(raw), `part\"two`)
+		})
+	}
+}
+
+func geminiMessage(t *testing.T, text string) string {
+	t.Helper()
+	line, err := json.Marshal(map[string]string{
+		"type": "message", "role": "assistant", "content": text,
+	})
+	require.NoError(t, err)
+	return string(line)
+}
+
+func TestQuestionOptionsKeepTheirAnswerValues(t *testing.T) {
+	options := []string{"file  name", strings.Repeat("x", 301), "-use-this"}
+	body, err := json.Marshal(question{Text: "Which one?", Options: options})
+	require.NoError(t, err)
+	found, asked := parseQuestion(questionOpen + string(body) + questionClose)
+	require.True(t, asked)
+	assert.Equal(t, options, found.Options)
 }
 
 func TestQuestionOnlyCountsAtTheEndOfTheFinalMessage(t *testing.T) {

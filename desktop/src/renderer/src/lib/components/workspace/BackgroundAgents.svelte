@@ -22,6 +22,7 @@ import { extractErrorMessage } from "$lib/utils/error.js"
 import type { LaunchableAgent } from "$lib/utils/agents.js"
 import { timeAgo } from "$lib/utils/time.js"
 import {
+  agentOptionLabel,
   type AgentTask,
   needsReview,
   OWN_WAITING_EXIT,
@@ -33,9 +34,11 @@ let {
   workspaceId,
   running,
   agents,
+  context,
   compareSource = "",
 }: {
   compareSource?: string
+  context?: string
   workspaceId: string
   running: boolean
   agents: LaunchableAgent[]
@@ -52,9 +55,11 @@ const OWN = "own"
 const SHOWN = 3
 
 let tasks = $derived(
-  $agentTasks.tasks
-    .filter((task) => task.workspace === workspaceId)
-    .sort((a, b) => Date.parse(b.started) - Date.parse(a.started)),
+  $agentTasks.context === context
+    ? $agentTasks.tasks
+        .filter((task) => task.workspace === workspaceId)
+        .sort((a, b) => Date.parse(b.started) - Date.parse(a.started))
+    : [],
 )
 let busyTask = $derived(tasks.some((task) => task.status === "running"))
 let choices = $derived(
@@ -69,6 +74,7 @@ let choice = $state("")
 let ownCommand = $state("")
 let formError = $state("")
 let busy = $state("")
+let continuationBlocked = $derived(busy !== "" || !running || busyTask)
 let showAll = $state(false)
 let answers = $state<Record<string, string>>({})
 let diffTask = $state("")
@@ -139,6 +145,16 @@ async function start(event: SubmitEvent) {
   } finally {
     busy = ""
   }
+}
+
+function send(event: SubmitEvent, task: AgentTask) {
+  event.preventDefault()
+  const answer = (answers[task.name] ?? "").trim()
+  if (!answer || continuationBlocked) return
+  act(`answer-${task.name}`, async () => {
+    await agentTaskAnswer(workspaceId, task.name, answer, task.questionId)
+    answers = { ...answers, [task.name]: "" }
+  })
 }
 
 async function showDiff(task: AgentTask) {
@@ -234,13 +250,13 @@ async function showDiff(task: AgentTask) {
             {#if task.options?.length}
               <div class="flex flex-wrap gap-2" role="group" aria-label="Choices for {task.name}">
                 {#each task.options as option, choice (choice)}
-                  <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal text-left" disabled={busy !== "" || !running} onclick={() => act(`answer-${task.name}`, () => agentTaskAnswer(workspaceId, task.name, option, task.questionId))}>{option}</Button>
+                  <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal break-all text-left" disabled={continuationBlocked} onclick={() => act(`answer-${task.name}`, () => agentTaskAnswer(workspaceId, task.name, option, task.questionId))}>{agentOptionLabel(option)}</Button>
                 {/each}
               </div>
             {/if}
-            <form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); const answer = (answers[task.name] ?? "").trim(); if (answer) act(`answer-${task.name}`, async () => { await agentTaskAnswer(workspaceId, task.name, answer, task.questionId); answers = { ...answers, [task.name]: "" } }) }}>
+            <form class="flex gap-2" onsubmit={(event) => send(event, task)}>
               <Input aria-label="Answer for {task.name}" value={answers[task.name] ?? ""} oninput={(event) => (answers = { ...answers, [task.name]: event.currentTarget.value })} placeholder="Your answer" class="h-8 text-sm" />
-              <Button type="submit" size="sm" disabled={busy !== "" || !running}>
+              <Button type="submit" size="sm" disabled={continuationBlocked}>
                 {#if busy === `answer-${task.name}`}<Spinner />{/if}
                 Send
               </Button>
@@ -251,9 +267,9 @@ async function showDiff(task: AgentTask) {
             <p class="truncate font-mono text-xs text-muted-foreground" title={task.lastOutput}>{task.lastOutput}</p>
           {/if}
           {#if task.status === "done" && index === 0 && !task.discarded}
-            <form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); const answer = (answers[task.name] ?? "").trim(); if (answer) act(`answer-${task.name}`, async () => { await agentTaskAnswer(workspaceId, task.name, answer); answers = { ...answers, [task.name]: "" } }) }}>
+            <form class="flex gap-2" onsubmit={(event) => send(event, task)}>
               <Input aria-label="Follow-up for {task.name}" value={answers[task.name] ?? ""} oninput={(event) => (answers = { ...answers, [task.name]: event.currentTarget.value })} placeholder="Reply or ask for a change" class="h-8 text-sm" />
-              <Button type="submit" size="sm" variant="outline" disabled={busy !== "" || !running}>
+              <Button type="submit" size="sm" variant="outline" disabled={continuationBlocked}>
                 {#if busy === `answer-${task.name}`}<Spinner />{/if}
                 Send
               </Button>
@@ -282,7 +298,7 @@ async function showDiff(task: AgentTask) {
                 <Button size="sm" disabled={busy !== "" || !running} onclick={() => act(`keep-${task.name}`, () => agentTaskKeep(workspaceId, task.name))}>Keep changes</Button>
               {/if}
               {#if index === 0 && ["interrupted", "stopped", "failed", "no_login"].includes(task.status) && !task.discarded}
-                <Button size="sm" variant="outline" disabled={busy !== "" || !running} onclick={() => act(`resume-${task.name}`, () => agentTaskResume(workspaceId, task.name))}>
+                <Button size="sm" variant="outline" disabled={continuationBlocked} onclick={() => act(`resume-${task.name}`, () => agentTaskResume(workspaceId, task.name))}>
                   {#if busy === `resume-${task.name}`}<Spinner />{/if}
                   Run again
                 </Button>

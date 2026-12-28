@@ -243,7 +243,7 @@ async function handleDelete() {
               </Table.Cell>
               <Table.Cell>
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <WorkspaceOperation id={ws.id} status={ws.status} density="compact" />
+                  <WorkspaceOperation id={ws.id} status={ws.status} statusError={ws.statusError} density="compact" />
                   <WorkspaceSignals workspace={ws} />
                 </div>
               </Table.Cell>

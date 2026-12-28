@@ -238,17 +238,19 @@ export function registerWorkspaceIpc(
         "15s",
       ]
       if (args.recovery) cliArgs.push("--recovery")
+      const workspace = state
+        .workspaceList()
+        .find(({ id }) => id === args.workspaceId)
+      if (workspace?.context) cliArgs.push("--context", workspace.context)
       const generation = workspaceJobs.generation(args.workspaceId)
       const raw = await cli.runRaw(cliArgs)
       if (
         !args.recovery &&
+        workspace &&
         generation === workspaceJobs.generation(args.workspaceId)
       ) {
         const status = normalizeWorkspaceStatus(raw)
-        if (status && state.updateWorkspaceStatus(args.workspaceId, status)) {
-          // The watcher owns renderer broadcasts; this update still keeps
-          // main-process consumers current for explicit status requests.
-        }
+        if (status) state.updateWorkspaceStatus(workspace, status)
       }
       return raw
     },

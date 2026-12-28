@@ -35,6 +35,7 @@ export interface AgentTask {
 }
 
 export interface AgentTaskList {
+  context?: string
   tasks: AgentTask[]
 }
 
@@ -60,6 +61,15 @@ export function presentAgentTask(task: Pick<AgentTask, "status">): {
   tone: CompareTone
 } {
   return STATES[task.status] ?? { label: task.status, tone: "idle" }
+}
+
+export function agentOptionLabel(option: string): string {
+  const label = option.trim().replace(/\s+/gu, " ")
+  if (label.length <= 300) return label
+  const characters = [...label]
+  return characters.length <= 300
+    ? label
+    : `${characters.slice(0, 300).join("")}...`
 }
 
 export function needsReview(task: AgentTask): boolean {

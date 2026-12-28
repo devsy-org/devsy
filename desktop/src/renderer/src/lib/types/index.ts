@@ -48,6 +48,7 @@ export interface Workspace {
   devContainerFeatures?: string
   context?: string
   status?: string
+  statusError?: string
   displayName?: string
   effectiveDisplayName?: string
   sshHostAlias?: string

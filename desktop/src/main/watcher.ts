@@ -8,12 +8,19 @@ import type { DaemonClient } from "./daemon-client.js"
 import { mainLog } from "./logging.js"
 import type { ProviderJobs } from "./provider-jobs.js"
 import { sendRendererEvent } from "./renderer-events.js"
-import type { DaemonState, Machine, Workspace } from "./state.js"
+import {
+  type DaemonState,
+  type Machine,
+  type Workspace,
+  type WorkspaceRef,
+  workspaceKey,
+} from "./state.js"
 import type { WorkspaceJobs } from "./workspace-jobs.js"
 import { normalizeWorkspaceStatus } from "./workspace-status.js"
 import {
   type ReportedTask,
   type StreamEvent,
+  type StreamedWorkspace,
   WorkspaceStream,
 } from "./workspace-stream.js"
 
@@ -33,10 +40,16 @@ interface WatcherDeps {
 }
 
 export interface AgentTaskSink {
-  apply: (workspace: string, reported: ReportedTask[]) => void
-  forget: (workspace: string) => void
-  retain: (workspaces: string[]) => void
+  setContext: (context: string) => void
+  apply: (context: string, workspace: string, reported: ReportedTask[]) => void
+  forget: (context: string, workspace: string) => void
+  retain: (context: string, workspaces: string[]) => void
   follow: (streaming: boolean) => void
+}
+
+interface StreamStatus {
+  workspace: StreamedWorkspace
+  fallback?: { state: string; statusError?: string }
 }
 
 interface ContextEntry {
@@ -137,7 +150,7 @@ export class Watcher {
 
   private stream: WorkspaceStream | null = null
   private streamLive = false
-  private streamed = new Map<string, string | undefined>()
+  private streamed = new Map<string, StreamStatus>()
 
   constructor(private deps: WatcherDeps) {}
 
@@ -188,39 +201,54 @@ export class Watcher {
   private onStreamEvent(event: StreamEvent): void {
     switch (event.kind) {
       case "workspace":
-        this.onStreamedWorkspace(event.workspace.id, event.workspace.state)
+        this.onStreamedWorkspace(event.workspace)
         break
       case "workspaceRemoved":
-        this.streamed.delete(event.id)
-        this.deps.agentTasks?.forget(event.id)
+        this.streamed.delete(workspaceKey(event))
+        this.deps.agentTasks?.forget(event.context, event.id)
         this.schedulePoll(false)
         break
       case "agentTasks":
-        this.deps.agentTasks?.apply(event.workspace, event.tasks)
+        this.deps.agentTasks?.apply(event.context, event.workspace, event.tasks)
         break
-      case "synced":
+      case "synced": {
         this.streamLive = true
-        this.deps.agentTasks?.retain([...this.streamed.keys()])
+        const context = this.deps.state.currentContext()
+        const ids = [...this.streamed.values()].flatMap(({ workspace }) =>
+          workspace.context === context ? [workspace.id] : [],
+        )
+        this.deps.agentTasks?.retain(context, ids)
         this.deps.agentTasks?.follow(true)
         break
+      }
     }
   }
 
-  private onStreamedWorkspace(id: string, state: string | undefined): void {
-    this.streamed.set(id, state)
-    const listed = this.deps.state.workspaceList().some((ws) => ws.id === id)
+  private onStreamedWorkspace(workspace: StreamedWorkspace): void {
+    const key = workspaceKey(workspace)
+    const status = { workspace }
+    this.streamed.set(key, status)
+    const listed = this.deps.state
+      .workspaceList()
+      .some((ws) => workspaceKey(ws) === key)
     if (!listed) this.schedulePoll(false)
-    else if (state && this.deps.state.updateWorkspaceStatus(id, state)) {
-      this.statusFailures.delete(id)
-      this.broadcastWorkspaces()
-    }
+    else if (this.applyStreamedStatus(status)) this.broadcastWorkspaces()
+    if (workspace.state && !workspace.statusError)
+      this.statusFailures.delete(key)
+  }
+
+  private applyStreamedStatus({ workspace, fallback }: StreamStatus): boolean {
+    return this.deps.state.updateWorkspaceStatus(
+      workspace,
+      fallback?.state ?? workspace.state,
+      fallback ? fallback.statusError : workspace.statusError,
+    )
   }
 
   private applyStreamedStatuses(): boolean {
     let changed = false
-    for (const [id, state] of this.streamed) {
-      if (state && this.deps.state.updateWorkspaceStatus(id, state))
-        changed = true
+    for (const status of this.streamed.values()) {
+      changed = this.applyStreamedStatus(status) || changed
     }
     return changed
   }
@@ -381,43 +409,33 @@ export class Watcher {
     this.workspaceStatusPolling = true
     let changed = false
     try {
-      const requested =
-        workspaceIds ?? this.deps.state.workspaceList().map((ws) => ws.id)
-      const ids = scheduled
-        ? requested.filter(
-            (id) =>
-              !(this.streamLive && this.streamed.has(id)) &&
-              this.statusBackoffElapsed(id),
-          )
+      const listed = this.deps.state.workspaceList()
+      const requested = workspaceIds
+        ? workspaceIds.map((id) => listed.find((ws) => ws.id === id) ?? { id })
+        : listed
+      const workspaces = scheduled
+        ? requested.filter((workspace) => {
+            const key = workspaceKey(workspace)
+            const streamed = this.streamed.get(key)?.workspace
+            return (
+              !(this.streamLive && streamed?.state && !streamed.statusError) &&
+              this.statusBackoffElapsed(key)
+            )
+          })
         : requested
       const concurrency = 6
       let next = 0
       const worker = async (): Promise<void> => {
-        while (next < ids.length) {
-          const id = ids[next++]
-          const generation = this.deps.workspaceJobs.generation(id)
-          try {
-            const raw = await this.readWorkspaceStatus(id)
-            if (generation !== this.deps.workspaceJobs.generation(id)) {
-              if (strict)
-                throw new Error("Workspace operation changed during refresh")
-              continue
-            }
-            const status = normalizeWorkspaceStatus(raw)
-            if (!status && strict)
-              throw new Error("Workspace status unavailable")
-            if (status) this.statusFailures.delete(id)
-            if (status && this.deps.state.updateWorkspaceStatus(id, status)) {
-              changed = true
-            }
-          } catch (error) {
-            if (strict) throw error
-            this.recordStatusFailure(id)
-          }
+        while (next < workspaces.length) {
+          const workspace = workspaces[next++]
+          changed = (await this.refreshStatus(workspace, strict)) || changed
         }
       }
       await Promise.all(
-        Array.from({ length: Math.min(concurrency, ids.length) }, worker),
+        Array.from(
+          { length: Math.min(concurrency, workspaces.length) },
+          worker,
+        ),
       )
       if (changed) this.broadcastWorkspaces()
     } finally {
@@ -425,10 +443,48 @@ export class Watcher {
     }
   }
 
-  private readWorkspaceStatus(id: string): Promise<string> {
+  private async refreshStatus(
+    workspace: WorkspaceRef,
+    strict: boolean,
+  ): Promise<boolean> {
+    const { id } = workspace
+    const key = workspaceKey(workspace)
+    const streamed = this.streamed.get(key)
+    const generation = this.deps.workspaceJobs.generation(id)
+    try {
+      const raw = await this.readWorkspaceStatus(workspace)
+      if (generation !== this.deps.workspaceJobs.generation(id)) {
+        if (strict)
+          throw new Error("Workspace operation changed during refresh")
+        return false
+      }
+      if (streamed !== this.streamed.get(key)) return false
+      const status = normalizeWorkspaceStatus(raw)
+      if (!status) throw new Error("Workspace status unavailable")
+      this.statusFailures.delete(key)
+      if (streamed) streamed.fallback = { state: status }
+      return this.deps.state.updateWorkspaceStatus(workspace, status)
+    } catch (error) {
+      if (strict) throw error
+      if (streamed !== this.streamed.get(key)) return false
+      this.recordStatusFailure(key)
+      if (!streamed?.fallback || !streamed.workspace.statusError) return false
+      streamed.fallback.statusError = loadErrorMessage(error)
+      return this.applyStreamedStatus(streamed)
+    }
+  }
+
+  private readWorkspaceStatus({ id, context }: WorkspaceRef): Promise<string> {
     const daemon = this.deps.daemon
     return this.queryWithFallback(
-      daemon ? () => daemon.workspaceStatus(id) : undefined,
+      daemon
+        ? async () => {
+            const raw = await daemon.workspaceStatus(id)
+            if (context && JSON.parse(raw)?.context !== context)
+              throw new Error("Workspace context changed during refresh")
+            return raw
+          }
+        : undefined,
       () =>
         this.deps.cli.runRaw([
           "workspace",
@@ -438,6 +494,7 @@ export class Watcher {
           "json",
           "--timeout",
           "15s",
+          ...(context ? ["--context", context] : []),
         ]),
     )
   }
@@ -490,7 +547,7 @@ export class Watcher {
   }
 
   private pruneStatusFailures(workspaces: Workspace[]): void {
-    const listed = new Set(workspaces.map((ws) => ws.id))
+    const listed = new Set(workspaces.map(workspaceKey))
     for (const id of this.statusFailures.keys()) {
       if (!listed.has(id)) this.statusFailures.delete(id)
     }
@@ -598,8 +655,9 @@ export class Watcher {
       const contexts = entries.map((e) => ({ name: e.name }))
       const previous = this.deps.state.currentContext()
       const changed = this.deps.state.updateContexts(contexts, active)
-      if (previous && previous !== this.deps.state.currentContext())
-        this.stream?.restart()
+      const context = this.deps.state.currentContext()
+      this.deps.agentTasks?.setContext(context)
+      if (previous && previous !== context) this.stream?.restart()
       const recovered = this.contextLoadError !== undefined
       this.contextLoadError = undefined
       if (changed || recovered) this.broadcastContexts()

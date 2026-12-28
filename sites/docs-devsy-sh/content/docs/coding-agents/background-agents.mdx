@@ -80,8 +80,10 @@ To drop a question without answering it, use `devsy agent stop`, or
 work at a time, so wait for the running task before you answer another.
 
 `answer` also gives a finished agent a follow-up instruction. `resume` runs an
-interrupted, stopped or failed task again in the same folder; edits made before
-the interruption are still there.
+interrupted, stopped or failed task again in the same folder. Edits made before
+the interruption are still there. If an answer turn fails, sign in or pass the
+missing environment variables and run `resume`. It retries the saved answer.
+If the agent stopped before finishing, it may already have seen that answer.
 
 A task started by an earlier version of Devsy has no session to continue, so a
 reply runs its agent from the start again.
@@ -133,7 +135,7 @@ recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`
 
 In Devsy 1.36.0 and later, open a running workspace and select **Activity**. Under **Background agents**, select **New task**, choose an agent that is already signed in inside the workspace, enter the task and select **Start task**.
 
-**Inbox** lists active tasks under **Working**, questions under **Waiting on you**, and changes you can review under **Ready to review**. You can use **Watch output** for a running task. To reply to a question, select one of its choices, or enter your answer and select **Send**.
+**Inbox** lists active tasks under **Working**, all outstanding questions under **Waiting on you**, and changes you can review under **Ready to review**. You can use **Watch output** for a running task. To reply to a question, select one of its choices, or enter your answer and select **Send**. If another task is running in the workspace, wait for it to finish or stop it before replying.
 
 Use **Review changes** before you choose **Keep** or **Discard** in **Inbox**. On the workspace's **Activity** tab the keep button is **Keep changes**. Discarding also undoes edits you made in the workspace folder after the task started.
 

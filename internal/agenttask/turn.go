@@ -20,6 +20,7 @@ type agentResult struct {
 	last     string
 	tail     string
 	message  string
+	question question
 }
 
 func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
@@ -31,7 +32,10 @@ func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
 	defer func() { _ = out.Close() }()
 	writer := newLineWriter(out, maskedValues())
 
-	next := v.plan(state, writer)
+	next, err := v.plan(state, writer)
+	if err != nil {
+		return agentResult{err: err}
+	}
 	offset := int64(0)
 	if info, err := out.Stat(); err == nil {
 		offset = info.Size()
@@ -46,7 +50,7 @@ func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
 	result := agentResult{}
 	waitErr := result.await(ctx, state, cmd.Process.Pid, done)
 	writer.Flush()
-	result.message = v.finalMessage(state, offset)
+	result.readMessage(writer, v.finalMessage(state, offset))
 	result.last, result.tail = writer.last, string(writer.tail)
 	if exit, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 		result.code = exit.ExitCode()
@@ -54,6 +58,20 @@ func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
 		result.err = waitErr
 	}
 	return result
+}
+
+func (result *agentResult) readMessage(writer *lineWriter, message string) {
+	result.message = lastMessageLine(writer.mask(message))
+	found, asked := parseQuestion(message)
+	if !asked {
+		return
+	}
+	text := strings.Join(strings.Fields(writer.mask(found.Text)), " ")
+	found.Text = clip(writer.mask(text))
+	for i, option := range found.Options {
+		found.Options[i] = writer.mask(option)
+	}
+	result.question = found
 }
 
 func agentCommand(ctx context.Context, state *State, next turn, out io.Writer) *exec.Cmd {
@@ -117,6 +135,9 @@ func (v Supervisor) settle(state *State, result agentResult) {
 	code := result.code
 	state.ExitCode = &code
 	state.Status, state.Error = classify(state, result)
+	if state.Status == StatusDone || state.Status == StatusWaiting {
+		state.Answer, state.Asked = "", ""
+	}
 	if state.ResumeCommand != "" && state.Status != StatusNoLogin {
 		state.SessionID = v.session(state)
 	}
@@ -141,13 +162,10 @@ func (v Supervisor) settle(state *State, result agentResult) {
 }
 
 func (v Supervisor) ask(state *State, result agentResult) {
-	state.Message = ""
-	if result.message != "" {
-		state.Message = lastMessageLine(result.message)
-	}
-	found, asked := parseQuestion(result.message)
+	state.Message = result.message
+	found := result.question
 	switch {
-	case asked && state.Status == StatusDone:
+	case found.Text != "" && state.Status == StatusDone:
 		state.Status, state.Message = StatusWaiting, found.Text
 		state.Question, state.Options = found.Text, found.Options
 	case state.Status == StatusWaiting:

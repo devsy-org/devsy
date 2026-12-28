@@ -10,12 +10,17 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/devsy-org/devsy/internal/subprocess"
+	"github.com/devsy-org/devsy/pkg/config"
 )
 
 const (
 	eventsRestart = 10 * time.Second
-	eventsSettle  = time.Second
+	eventsHealthy = time.Second
+	maxEventBytes = 64 << 10
 )
 
 type Runtime struct {
@@ -27,133 +32,192 @@ func (r Runtime) Key() string {
 	return r.Command + "\x00" + strings.Join(r.Env, "\x00")
 }
 
-type Listener struct {
-	Changed chan string
+type ContainerEvent struct {
+	Runtime  string
+	RunnerID string
+	ID       string
+	Name     string
+}
 
-	mu   sync.Mutex
-	seen map[string]bool
-	up   map[string]bool
+type subscription struct {
+	cancel context.CancelFunc
+	up     atomic.Bool
+}
+
+type Listener struct {
+	Changed chan ContainerEvent
+
+	active  map[string]*subscription
+	workers sync.WaitGroup
 }
 
 func NewListener() *Listener {
 	return &Listener{
-		Changed: make(chan string),
-		seen:    map[string]bool{},
-		up:      map[string]bool{},
+		Changed: make(chan ContainerEvent),
+		active:  map[string]*subscription{},
 	}
 }
 
-func (l *Listener) Listen(ctx context.Context, runtime Runtime) {
-	key := runtime.Key()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.seen[key] {
-		return
+func (l *Listener) Sync(ctx context.Context, runtimes map[string]Runtime) {
+	for key, sub := range l.active {
+		if _, ok := runtimes[key]; !ok {
+			sub.cancel()
+			delete(l.active, key)
+		}
 	}
-	l.seen[key] = true
-	go func() {
+	for key, runtime := range runtimes {
+		if l.active[key] == nil {
+			l.listen(ctx, key, runtime)
+		}
+	}
+}
+
+func (l *Listener) Close() {
+	l.Sync(context.Background(), nil)
+	l.workers.Wait()
+}
+
+func (l *Listener) Listening(key string) bool {
+	sub := l.active[key]
+	return sub != nil && sub.up.Load()
+}
+
+func (l *Listener) listen(ctx context.Context, key string, runtime Runtime) {
+	ctx, cancel := context.WithCancel(ctx)
+	sub := &subscription{cancel: cancel}
+	l.active[key] = sub
+	l.workers.Go(func() {
 		for ctx.Err() == nil {
-			l.follow(ctx, runtime)
-			l.setUp(key, false)
+			l.follow(ctx, runtime, sub)
 			select {
 			case <-ctx.Done():
 			case <-time.After(eventsRestart):
 			}
 		}
-	}()
+	})
 }
 
-func (l *Listener) Listening(key string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.up[key]
+type eventActor struct {
+	ID         string
+	Attributes map[string]string
 }
 
-func (l *Listener) setUp(key string, up bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.up[key] = up
-}
-
-func stateChanged(line string) bool {
+func parseContainerEvent(line []byte, key string) (ContainerEvent, bool) {
 	var event struct {
-		Action string
-		Status string
+		Action, Status, ID, Name string
+		Attributes               map[string]string
+		Details                  eventActor
+		Actor                    eventActor
 	}
-	if json.Unmarshal([]byte(line), &event) != nil {
-		return false
+	if json.Unmarshal(line, &event) != nil || !stateChanged(cmp.Or(event.Action, event.Status)) {
+		return ContainerEvent{}, false
 	}
-	return slices.Contains(
-		[]string{
-			"start", "die", "died", "stop", "destroy", "remove", "pause", "unpause", "restart",
-		},
-		cmp.Or(event.Action, event.Status),
-	)
+	return ContainerEvent{
+		Runtime: key,
+		RunnerID: cmp.Or(
+			event.Actor.Attributes[config.DevcontainerIDLabel],
+			event.Attributes[config.DevcontainerIDLabel],
+			event.Details.Attributes[config.DevcontainerIDLabel],
+		),
+		ID:   cmp.Or(event.Actor.ID, event.ID),
+		Name: cmp.Or(event.Actor.Attributes["name"], event.Name),
+	}, true
 }
 
-func (l *Listener) follow(ctx context.Context, runtime Runtime) {
-	cmd := exec.CommandContext( //nolint:gosec // the command is the configured docker binary
+func stateChanged(action string) bool {
+	return slices.Contains([]string{
+		"start", "die", "died", "stop", "destroy", "remove", "pause", "unpause", "restart",
+	}, action)
+}
+
+func (l *Listener) follow(parent context.Context, runtime Runtime, sub *subscription) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	cmd := exec.CommandContext( //nolint:gosec // Run the configured container runtime.
 		ctx, runtime.Command, "events", "--filter", "type=container", "--format", "{{json .}}",
 	)
 	cmd.Env = append(os.Environ(), runtime.Env...)
-	cmd.WaitDelay = eventsSettle
+	cmd.WaitDelay = time.Second
+	subprocess.OwnProcessGroup(cmd)
 	out, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
+	if err != nil {
 		return
 	}
-	defer func() { _ = cmd.Wait() }()
+	if err := cmd.Start(); err != nil {
+		_ = out.Close()
+		return
+	}
 
-	exited := make(chan struct{})
-	actions := make(chan string)
-	go func() {
-		defer close(exited)
-		scanner := bufio.NewScanner(out)
-		for scanner.Scan() {
+	events := make(chan ContainerEvent)
+	go readEvents(ctx, bufio.NewReaderSize(out, maxEventBytes), runtime.Key(), events)
+	l.forward(ctx, sub, events)
+	sub.up.Store(false)
+	cancel()
+	_ = out.Close()
+	for range events {
+	}
+	_ = cmd.Wait()
+}
+
+func readEvents(
+	ctx context.Context,
+	reader *bufio.Reader,
+	key string,
+	events chan<- ContainerEvent,
+) {
+	defer close(events)
+	for {
+		line, prefix, err := reader.ReadLine()
+		if err != nil {
+			return
+		}
+		if prefix {
+			if !discardEvent(reader) {
+				return
+			}
+			continue
+		}
+		if event, ok := parseContainerEvent(line, key); ok {
 			select {
-			case actions <- scanner.Text():
+			case events <- event:
 			case <-ctx.Done():
 				return
 			}
 		}
-	}()
-	l.forward(ctx, runtime.Key(), actions, exited)
+	}
 }
 
-func (l *Listener) forward(
-	ctx context.Context,
-	key string,
-	actions <-chan string,
-	exited <-chan struct{},
-) {
-	var settle <-chan time.Time
-	healthy := time.After(eventsSettle)
+func discardEvent(reader *bufio.Reader) bool {
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-exited:
-			return
-		case <-healthy:
-			l.setUp(key, true)
-		case action := <-actions:
-			settle = settleAfter(action, settle)
-		case <-settle:
-			settle = nil
-			l.notify(ctx, key)
+		_, prefix, err := reader.ReadLine()
+		if !prefix || err != nil {
+			return err == nil
 		}
 	}
 }
 
-func settleAfter(action string, pending <-chan time.Time) <-chan time.Time {
-	if pending != nil || !stateChanged(action) {
-		return pending
+func (l *Listener) forward(ctx context.Context, sub *subscription, events <-chan ContainerEvent) {
+	healthy := time.NewTimer(eventsHealthy)
+	defer healthy.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-healthy.C:
+			sub.up.Store(true)
+		case event, ok := <-events:
+			if !ok || !l.notify(ctx, event) {
+				return
+			}
+		}
 	}
-	return time.After(eventsSettle / 4)
 }
 
-func (l *Listener) notify(ctx context.Context, key string) {
+func (l *Listener) notify(ctx context.Context, event ContainerEvent) bool {
 	select {
-	case l.Changed <- key:
+	case l.Changed <- event:
+		return true
 	case <-ctx.Done():
+		return false
 	}
 }

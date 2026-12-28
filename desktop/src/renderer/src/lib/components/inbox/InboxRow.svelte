@@ -20,10 +20,12 @@ import {
   agentTaskStop,
   workspaceExtend,
 } from "$lib/ipc/commands.js"
+import { agentTasks } from "$lib/stores/agent-tasks.js"
 import type { InboxItem, InboxKind } from "$lib/stores/inbox.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { reloadWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
+import { agentOptionLabel } from "$shared/agent-tasks.js"
 
 let { item }: { item: InboxItem } = $props()
 
@@ -51,6 +53,14 @@ let tone = $derived(
 let task = $derived(item.task)
 let stopped = $derived(item.workspace?.status?.toLowerCase() !== "running")
 let blocked = $derived(busy !== "" || stopped)
+let answerBlocked = $derived(
+  blocked ||
+    (item.kind === "question" &&
+      $agentTasks.tasks.some(
+        (other) =>
+          other.workspace === task?.workspace && other.status === "running",
+      )),
+)
 
 async function act(label: string, work: () => Promise<unknown>) {
   busy = label
@@ -117,7 +127,7 @@ function keepLonger() {
 
 function reply(text: string) {
   const current = task
-  if (!text || !current) return
+  if (!text || !current || answerBlocked) return
   act("answer", async () => {
     await agentTaskAnswer(
       current.workspace,
@@ -158,7 +168,7 @@ function review() {
       {#if task && item.kind === "question"}
         <form class="flex items-center gap-2" onsubmit={send}>
           <Input aria-label="Answer for {item.title}" bind:value={answer} placeholder="Your answer" class="h-8 w-56 text-sm" />
-          <Button type="submit" size="sm" disabled={blocked}>
+          <Button type="submit" size="sm" disabled={answerBlocked}>
             {#if busy === "answer"}<Spinner />{/if}
             Send
           </Button>
@@ -191,7 +201,7 @@ function review() {
   {#if task && item.kind === "question" && task.options?.length}
     <div class="flex flex-wrap gap-2 pl-8" role="group" aria-label="Choices for {item.title}">
       {#each task.options as option, index (index)}
-        <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal text-left" disabled={blocked} onclick={() => reply(option)}>{option}</Button>
+        <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal break-all text-left" disabled={answerBlocked} onclick={() => reply(option)}>{agentOptionLabel(option)}</Button>
       {/each}
     </div>
   {/if}
