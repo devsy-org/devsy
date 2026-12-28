@@ -35,6 +35,10 @@ Use `--allow-host` with a hostname, a wildcard such as `*.example.com` for subdo
 
 Run the command again to replace the limit. Specify every host and key you still want to allow.
 
+<Callout type="warn" title="Workspaces limited before 1.37.1">
+Earlier versions left SSH agent forwarding on in the SSH host entry. After you update, run the same `devsy workspace limit` command again for each limited workspace, with every host and key it needs.
+</Callout>
+
 ## See what was refused
 
 Run the command without flags to see the allowed hosts, the keys in use, and which hosts the workspace tried to reach without permission.
@@ -59,6 +63,7 @@ In Devsy 1.35.0, recreating a limited workspace builds and sets up the new conta
 
 - To start a stopped workspace under the same limit, run `devsy workspace up my-app`. `devsy workspace ssh` does not start it while the limit is on.
 - Devsy does not forward Git, Docker, GitHub CLI, SSH or GPG credentials to a limited workspace.
+- In Devsy 1.37.1 and later, a limit also turns off SSH agent forwarding in the workspace's SSH host entry, so `ssh my-app.devsy` and editors that use it do not forward your keys. Removing the limit restores your context's setting.
 - For a single-container workspace, `devsy workspace up` refuses [settings that reach your computer](../workspaces/workspace-trust#when-devsy-asks).
 - Ports the dev container publishes with `appPort` stop working. Forwarded ports still work.
 - Remove the limit before moving the workspace or taking a snapshot.
