@@ -1,11 +1,16 @@
 package telemetry
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/telemetry/analytics"
 	devsyclient "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -17,13 +22,18 @@ import (
 
 // The fields analytics may send. Adding a field means changing these lists
 // on purpose: the lists are the allow-list the telemetry docs describe.
+const durationField = "duration_ms"
+
 var (
 	baseEventFields = []string{
 		analytics.KeyType, analytics.KeyMachineID, analytics.KeyTimestamp,
 		"command", "version", "desktop", "is_ci", "is_interactive",
 	}
-	clientEventFields    = []string{"provider", "source_type", "ide"}
-	errorEventFields     = []string{"error_code"}
+	clientEventFields = []string{"provider", "source_type", "ide"}
+	errorEventFields  = []string{"error_code"}
+	timingEventFields = []string{
+		durationField, "step_durations_ms", "failed_step", "provider_operations",
+	}
 	containerEventFields = []string{"in_container", "workspace_id"}
 	gaugeEventFields     = []string{
 		analytics.KeyType, analytics.KeyMachineID, analytics.KeyTimestamp,
@@ -124,4 +134,67 @@ func TestEventIDsAndErrorsAreNotSentRaw(t *testing.T) {
 	assert.NotContains(t, event["error_code"], "secret-project")
 	assert.NotEqual(t, secret, event["error_code"])
 	assert.Equal(t, "distinct-id-for-test", event[analytics.KeyMachineID])
+}
+
+func TestCLIEventReportsTimingAndFailedStepFromFixedLists(t *testing.T) {
+	collector, rec := newRecorder(t)
+	collector.metrics = newMetrics()
+	activeMetrics.Store(collector.metrics)
+	status.Observe(collector.metrics)
+	t.Cleanup(func() {
+		activeMetrics.Store(nil)
+		status.Observe(nil)
+	})
+	reporter, err := status.NewCLIReporter(status.CLIOptions{
+		Format: plainCommand, Out: io.Discard, NoStatus: true,
+	})
+	require.NoError(t, err)
+
+	secret := errors.New("failed to open /home/someone/secret-project")
+	runErr := status.Run(t.Context(), reporter, status.Operation{
+		Phase: status.PhaseStartingContainer, Step: "secret-step",
+	}, func(ctx context.Context) error {
+		return status.Run(ctx, reporter, status.Operation{Phase: status.PhaseBuildingImage},
+			func(context.Context) error { return secret })
+	})
+	reporter.Report(status.Event{Phase: "/home/someone", State: status.StateFailed})
+	RecordProviderOperation(ProviderKindMachine, "start", 2*time.Second)
+	RecordProviderOperation(ProviderKindMachine, "start", time.Second)
+	RecordProviderOperation(ProviderKindProxy, "/home/someone", time.Second)
+	collector.RecordCLI(runErr)
+
+	require.Len(t, rec.events, 1)
+	event := rec.events[0]["event"]
+	assert.Equal(t, allowed(baseEventFields, errorEventFields, timingEventFields), fields(event))
+	assert.Equal(t, "building_image", event["failed_step"])
+	steps, ok := event["step_durations_ms"].(map[string]int64)
+	require.True(t, ok)
+	assert.Equal(
+		t,
+		[]string{"building_image", "starting_container"},
+		slices.Sorted(maps.Keys(steps)),
+	)
+	assert.Equal(t, []map[string]any{
+		{"kind": "machine", "operation": "start", "count": 2, durationField: int64(3000)},
+		{"kind": "proxy", "operation": "other", "count": 1, durationField: int64(1000)},
+	}, event["provider_operations"])
+	assert.NotContains(t, fmt.Sprint(event), "secret")
+}
+
+func TestRecoveredStepIsNotReportedAsFailed(t *testing.T) {
+	m := newMetrics()
+	m.Report(status.Event{
+		OperationID: "a", Phase: status.PhaseStartingContainer, State: status.StateStarted,
+	})
+	m.Report(status.Event{
+		OperationID: "b", ParentOperationID: "a",
+		Phase: status.PhaseBuildingImage, State: status.StateFailed,
+	})
+	m.Report(status.Event{
+		OperationID: "a", Phase: status.PhaseStartingContainer, State: status.StateSucceeded,
+	})
+
+	properties := map[string]any{}
+	m.addTo(properties, errors.New("boom"))
+	assert.NotContains(t, properties, "failed_step")
 }
