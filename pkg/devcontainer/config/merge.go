@@ -434,21 +434,19 @@ func forwardPortKey(port string) string {
 }
 
 func mergeMounts(entries []*ImageMetadata) []*Mount {
-	targetMap := map[string]bool{}
-	ret := []*Mount{}
-
-	reversedEntries := ReverseSlice(entries)
-	for _, entry := range reversedEntries {
-		for _, mount := range entry.Mounts {
-			if targetMap[mount.Target] {
+	seen := map[string]bool{}
+	var mounts []*Mount
+	for _, entry := range entries {
+		for _, mount := range slices.Backward(entry.Mounts) {
+			if seen[mount.Target] {
 				continue
 			}
-
-			ret = append(ret, mount)
-			targetMap[mount.Target] = true
+			mounts = append(mounts, mount)
+			seen[mount.Target] = true
 		}
 	}
-	return ReverseSlice(ret)
+	slices.Reverse(mounts)
+	return mounts
 }
 
 func mergeLifestyleHooks(
