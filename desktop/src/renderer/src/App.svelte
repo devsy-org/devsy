@@ -2,6 +2,7 @@
 import "./app.css"
 import Router, { push } from "svelte-spa-router"
 import { onMount, onDestroy } from "svelte"
+import { MediaQuery } from "svelte/reactivity"
 import AppImageIntegrationPrompt from "$lib/components/layout/AppImageIntegrationPrompt.svelte"
 import SecretUnlockDialog from "$lib/components/layout/SecretUnlockDialog.svelte"
 import ExpiryDialog from "$lib/components/layout/ExpiryDialog.svelte"
@@ -93,6 +94,18 @@ const routes = {
 
 let destroySettings: (() => void) | undefined
 let unsubDesktopSettings: (() => void) | undefined
+
+const compactWindow = new MediaQuery("max-width: 1023px")
+let sidebarPreference = true
+let sidebarOpen = $state(true)
+
+$effect(() => {
+  sidebarOpen = compactWindow.current ? false : sidebarPreference
+})
+
+function rememberSidebar(open: boolean) {
+  if (!compactWindow.current) sidebarPreference = open
+}
 
 let updateDialogOpen = $state(false)
 let unsubscribeToasts: (() => void) | null = null
@@ -226,12 +239,12 @@ onDestroy(() => {
 
 <svelte:window onkeydown={handleKeydown} onpointerdown={() => window.focus()} />
 
-<SidebarUI.Provider>
+<SidebarUI.Provider class="h-svh overflow-hidden" bind:open={sidebarOpen} onOpenChange={rememberSidebar}>
   <Sidebar terminalCount={$terminalCount} />
 
-  <SidebarUI.Inset class="min-h-0 overflow-hidden">
-    <header class="flex h-12 items-center justify-between border-b px-4">
-      <div class="flex items-center gap-2">
+  <SidebarUI.Inset class="min-h-0 min-w-0 overflow-hidden">
+    <header class="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
+      <div class="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap">
         <SidebarUI.Trigger class="-ml-1" />
         <Breadcrumbs />
       </div>
@@ -242,12 +255,12 @@ onDestroy(() => {
       </div>
     </header>
 
-    <main class="flex min-h-0 flex-1 flex-col overflow-hidden p-6">
-      <div class="flex min-h-0 flex-1 gap-8">
+    <main class="flex min-h-0 flex-1 flex-col overflow-hidden p-4 md:p-6">
+      <div class="flex min-h-0 flex-1 gap-4 md:gap-8">
         {#if isSettingsPath($location)}
           <SettingsNav />
         {/if}
-        <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
           <Router {routes} />
         </div>
       </div>
