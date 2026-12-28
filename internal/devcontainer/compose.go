@@ -213,8 +213,6 @@ func (r *runner) runDockerCompose(
 	return r.finalizeComposeContainer(ctx, runParams, project, containerDetails)
 }
 
-// loadComposeProject loads the docker compose project and resolves its
-// project name (see resolveComposeProjectName).
 func (r *runner) loadComposeProject(
 	ctx context.Context,
 	composeHelper *compose.ComposeHelper,
@@ -222,21 +220,15 @@ func (r *runner) loadComposeProject(
 	projFiles composeProjectFiles,
 ) (*composetypes.Project, error) {
 	log.Debugf("Loading docker compose project %+v", projFiles.composeFiles)
-	project, err := compose.LoadDockerComposeProjectWithEnv(
-		ctx,
-		projFiles.composeFiles,
-		projFiles.envFiles,
-		r.wslgSnapshot.Environment(),
-	)
+	project, err := compose.LoadProject(ctx, compose.ProjectLoadOptions{
+		Files:        projFiles.composeFiles,
+		EnvFiles:     projFiles.envFiles,
+		WSLgEnv:      r.wslgSnapshot.Environment(),
+		FallbackName: composeHelper.SanitizeProjectName(r.id),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("load docker compose project: %w", err)
 	}
-
-	name, err := r.resolveComposeProjectName(composeHelper, project, projFiles)
-	if err != nil {
-		return nil, fmt.Errorf("resolve compose project name: %w", err)
-	}
-	project.Name = name
 	log.Debugf("Loaded project %s", project.Name)
 
 	if err := validateRunServices(parsedConfig.Config.RunServices, project); err != nil {
@@ -244,48 +236,6 @@ func (r *runner) loadComposeProject(
 	}
 
 	return project, nil
-}
-
-// resolveComposeProjectName trusts compose-go's own resolved project.Name
-// when the user named the project explicitly (shell env, .env file, or a
-// compose file's top-level "name"); otherwise it substitutes the sanitized
-// random runner id for compose-go's directory-basename default. It never
-// consults devcontainer.json's "name", which is a UI display name per the
-// Dev Containers spec, not a compose project name.
-func (r *runner) resolveComposeProjectName(
-	composeHelper *compose.ComposeHelper,
-	project *composetypes.Project,
-	projFiles composeProjectFiles,
-) (string, error) {
-	named, err := hasExplicitComposeProjectName(projFiles)
-	if err != nil {
-		return "", err
-	}
-	if named {
-		return project.Name, nil
-	}
-	return composeHelper.SanitizeProjectName(r.id), nil
-}
-
-// hasExplicitComposeProjectName reports whether the user named the compose
-// project via the shell, a .env file, or a compose file's top-level "name",
-// mirroring compose-go's own precedence: a present (even empty) shell
-// COMPOSE_PROJECT_NAME wins or loses on its own and blocks .env files.
-func hasExplicitComposeProjectName(projFiles composeProjectFiles) (bool, error) {
-	if shellValue, ok := os.LookupEnv(compose.ComposeProjectNameEnv); ok {
-		if shellValue != "" {
-			return true, nil
-		}
-		return compose.ComposeFilesDeclareName(projFiles.composeFiles)
-	}
-	envName, err := compose.ProjectNameFromEnvFiles(projFiles.envFiles)
-	if err != nil {
-		return false, err
-	}
-	if envName != "" {
-		return true, nil
-	}
-	return compose.ComposeFilesDeclareName(projFiles.composeFiles)
 }
 
 // composeContainerParams groups the inputs for ensuring a running compose dev

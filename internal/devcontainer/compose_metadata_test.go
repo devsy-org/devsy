@@ -180,10 +180,9 @@ func TestComposeUpOverridePreservesEffectiveLifecycleMetadata(t *testing.T) {
 		},
 	}, composeExtendResult{imageMetadata: imageMetadata}, &config.ImageDetails{ID: composeTestImageID})
 	require.NoError(t, err)
-	project, err := compose.LoadDockerComposeProjectWithEnv(
-		context.Background(),
-		[]string{baseFile, file.path},
-		nil, nil)
+	project, err := compose.LoadProject(t.Context(), compose.ProjectLoadOptions{
+		Files: []string{baseFile, file.path},
+	})
 	require.NoError(t, err)
 	labels := project.Services[composeSecretTestServiceName].Labels
 	require.Equal(t, composeTestImageID, project.Services[composeSecretTestServiceName].Image)

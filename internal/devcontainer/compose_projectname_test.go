@@ -40,21 +40,22 @@ func writeComposeFile(t *testing.T, dir, name, body string) string {
 	return path
 }
 
-// resolveProject loads a compose-go project the same way runDockerCompose
-// does, then resolves its project name.
-func resolveProject(t *testing.T, r *runner, configDir, composeFile string) (string, error) {
+func resolveProject(t *testing.T, r *runner, configDir string, files ...string) (string, error) {
 	t.Helper()
-	helper := &compose.ComposeHelper{Version: testComposeVersion}
-	projFiles := composeProjectFiles{composeFiles: []string{composeFile}}
-	if envFile := filepath.Join(configDir, ".env"); fileExists(envFile) {
-		projFiles.envFiles = []string{envFile}
-	}
-	project, err := compose.LoadDockerComposeProjectWithEnv(
-		t.Context(), projFiles.composeFiles, projFiles.envFiles, nil)
+	parsed := &config.SubstitutedConfig{Config: &config.DevContainerConfig{
+		Origin:            filepath.Join(configDir, "devcontainer.json"),
+		DockerComposeFile: files,
+	}}
+	projFiles, err := r.dockerComposeProjectFiles(parsed)
 	if err != nil {
 		return "", err
 	}
-	return r.resolveComposeProjectName(helper, project, projFiles)
+	helper := &compose.ComposeHelper{Version: testComposeVersion}
+	project, err := r.loadComposeProject(t.Context(), helper, parsed, projFiles)
+	if err != nil {
+		return "", err
+	}
+	return project.Name, nil
 }
 
 func TestComposeRunServicesAcceptsExplicitProfileService(t *testing.T) {
@@ -83,11 +84,6 @@ func TestComposeRunServicesAcceptsExplicitProfileService(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, project.Services, app)
 	require.Equal(t, []string{app, "db"}, r.onlyRunServices(nil, parsed))
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 // unsetComposeProjectNameEnv ensures COMPOSE_PROJECT_NAME is absent from the
@@ -191,23 +187,56 @@ func TestResolveComposeProjectName_MultiFileLastNameWins(t *testing.T) {
 	base := writeComposeFile(t, configDir, "base.yml", "name: base-app\nservices: {}\n")
 	over := writeComposeFile(t, configDir, "override.yml", "name: override-app\nservices: {}\n")
 
-	helper := &compose.ComposeHelper{Version: testComposeVersion}
-	projFiles := composeProjectFiles{composeFiles: []string{base, over}}
-	project, err := compose.LoadDockerComposeProjectWithEnv(
-		t.Context(),
-		projFiles.composeFiles,
-		nil,
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("load project: %v", err)
-	}
-	got, err := r.resolveComposeProjectName(helper, project, projFiles)
+	got, err := resolveProject(t, r, configDir, base, over)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if got != "override-app" {
 		t.Errorf("got %q, want %q", got, "override-app")
+	}
+}
+
+func TestComposeProjectInterpolatesTheNamePassedToDocker(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		envBody string
+		project string
+	}{
+		{name: "workspace fallback", project: testRunnerID},
+		{
+			name:    "dotenv interpolates a shell variable",
+			envBody: "COMPOSE_PROJECT_NAME=${DEVSY_TEST_STACK_NAME}\n",
+			project: testEnvName,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unsetComposeProjectNameEnv(t)
+			t.Setenv("DEVSY_TEST_STACK_NAME", testEnvName)
+			r, configDir := newResolveRunner(t)
+			base := writeComposeFile(t, r.localWorkspaceFolder, "compose.yaml", `services:
+  app:
+    image: alpine
+`)
+			override := writeComposeFile(t, configDir, "compose.dev.yaml", `services:
+  app:
+    image: local/${COMPOSE_PROJECT_NAME}:dev
+`)
+			if tc.envBody != "" {
+				writeComposeFile(t, configDir, ".env", tc.envBody)
+			}
+			parsed := &config.SubstitutedConfig{Config: &config.DevContainerConfig{
+				DockerComposeFile: []string{base, override},
+				Origin:            filepath.Join(configDir, "devcontainer.json"),
+				Service:           app,
+			}}
+			files, err := r.dockerComposeProjectFiles(parsed)
+			require.NoError(t, err)
+			helper := &compose.ComposeHelper{Version: testComposeVersion}
+			project, err := r.loadComposeProject(t.Context(), helper, parsed, files)
+			require.NoError(t, err)
+			require.Equal(t, tc.project, project.Name)
+			require.Equal(t, "local/"+tc.project+":dev", project.Services[app].Image)
+		})
 	}
 }
 
