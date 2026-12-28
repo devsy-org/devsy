@@ -18,6 +18,22 @@ func substitutedConfig(cfg *config.DevContainerConfig) *config.SubstitutedConfig
 	return &config.SubstitutedConfig{Config: cfg, Raw: cfg}
 }
 
+func TestNewOptions_Labels(t *testing.T) {
+	params := NewOptionsParams{
+		ParsedConfig: substitutedConfig(&config.DevContainerConfig{}),
+		Options: provider.BuildOptions{CLIOptions: provider.CLIOptions{
+			Labels: []string{"team=platform", "description=a=b"},
+		}},
+	}
+	opts, err := NewOptions(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Labels["team"] != "platform" || opts.Labels["description"] != "a=b" {
+		t.Fatalf("build labels were not applied: %v", opts.Labels)
+	}
+}
+
 func TestNewOptions_CacheFrom_ConfigOnly(t *testing.T) {
 	params := NewOptionsParams{
 		ParsedConfig: substitutedConfig(&config.DevContainerConfig{

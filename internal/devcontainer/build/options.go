@@ -128,6 +128,11 @@ func NewOptions(params NewOptionsParams) (*BuildOptions, error) {
 		buildOptions.Dockerfile = params.DockerfilePath
 	}
 
+	for _, label := range params.Options.Labels {
+		key, value, _ := strings.Cut(label, "=")
+		buildOptions.Labels[key] = value
+	}
+
 	// add label
 	if params.ExtendedBuildInfo != nil && params.ExtendedBuildInfo.MetadataLabel != "" {
 		buildOptions.Labels[metadata.ImageMetadataLabel] = params.ExtendedBuildInfo.MetadataLabel
