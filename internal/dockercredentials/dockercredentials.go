@@ -390,7 +390,8 @@ func GetAuthConfig(host string) (*Credentials, error) {
 		return nil, err
 	}
 
-	if host == "registry-1.docker.io" {
+	switch host {
+	case "registry-1.docker.io", "index.docker.io/v1":
 		host = "https://index.docker.io/v1/"
 	}
 	ac, err := dockerConfig.GetAuthConfig(host)

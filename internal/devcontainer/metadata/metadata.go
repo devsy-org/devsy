@@ -163,11 +163,22 @@ func GetImageMetadata(
 		return &config.ImageMetadataConfig{}, nil
 	}
 
-	if imageDetails.Config.Labels == nil || imageDetails.Config.Labels[ImageMetadataLabel] == "" {
+	label := imageDetails.Config.Labels[ImageMetadataLabel]
+	if label == "" {
 		return &config.ImageMetadataConfig{}, nil
 	}
 
-	return decodeImageMetadata(imageDetails.Config.Labels[ImageMetadataLabel], substituteContext)
+	imageMetadata, err := decodeImageMetadata(label, substituteContext)
+	if err != nil {
+		return nil, err
+	}
+	for i, entry := range imageMetadata.Raw {
+		if entry != nil && entry.Overlay {
+			entry.Overlay = false
+			imageMetadata.Config[i].Overlay = false
+		}
+	}
+	return imageMetadata, nil
 }
 
 func decodeImageMetadata(

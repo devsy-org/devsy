@@ -8,6 +8,7 @@ type ImageMetadataConfig struct {
 type ImageMetadata struct {
 	ID                     string `json:"id,omitempty"`
 	Entrypoint             string `json:"entrypoint,omitempty"`
+	Overlay                bool   `json:"devsyOverlay,omitempty"`
 	DevContainerConfigBase `       json:",inline"`
 	DevContainerActions    `       json:",inline"`
 	NonComposeBase         `       json:",inline"`

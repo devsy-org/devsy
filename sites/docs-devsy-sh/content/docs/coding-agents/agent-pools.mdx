@@ -84,6 +84,32 @@ The command prints the job's output while the job runs, and exits with its exit 
 - `--prompt-file task.txt` sends a file to the agent on standard input.
 - `--patch changes.patch` writes the agent's file changes to a file. Apply it with `git apply changes.patch`. New files that `.gitignore` excludes are left out, and a patch is limited to 16 MiB. Review a patch before you apply it, as you would any change from someone you do not trust.
 
+## List, inspect, and cancel sessions
+
+In a second terminal, as the same user, list sessions and copy the ID of the
+one you want to inspect or cancel:
+
+```sh
+devsy pool list my-agents
+devsy pool status my-agents <session-id>
+devsy pool cancel my-agents <session-id>
+```
+
+The pool must be running. These commands use its local socket and do not need a
+pool file. The list includes ended sessions that the pool still records. It
+shows active sessions first and newest first within each group. The pool
+returns at most 1,000 records.
+
+Use `--result-format json` for scripts or `--result-format text` for readable
+output. With the default `auto`, the CLI uses text in a terminal and JSON when
+piped. The JSON list has `sessions` and `truncated` fields; `truncated` is true
+if the pool left out records. Status returns one session record.
+
+Cancel waits for the run's outcome and reports the session ID, end reason, and
+job exit code. If the session has already ended, it reports the recorded
+outcome. `pool cancel` itself exits successfully when the pool returns an
+outcome, even if the job was interrupted and exited with code 130.
+
 ## Give an agent an API key
 
 A key stays outside the workspace. The pool adds it to requests on the way to the service, so the job can use the key but cannot read it.

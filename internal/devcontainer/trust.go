@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
 	"github.com/devsy-org/devsy/internal/restricted"
 	"github.com/devsy-org/devsy/internal/trust"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -40,7 +39,7 @@ func checkBuildTrust(ctx context.Context, params *buildImageParams) error {
 		entries = slices.Insert(
 			slices.Clip(entries),
 			0,
-			metadata.DevContainerConfigToImageMetadata(overlay),
+			overlayRuntimeMetadata(overlay),
 		)
 	}
 	merged, err := config.MergeConfiguration(params.parsedConfig.Config, entries)

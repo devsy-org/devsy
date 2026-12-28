@@ -57,7 +57,7 @@ func (r *runner) build(
 		if buildInfo.ImageMetadata == nil {
 			buildInfo.ImageMetadata = &config.ImageMetadataConfig{}
 		}
-		config.AddConfigToImageMetadata(overlay, buildInfo.ImageMetadata)
+		prependOverlayMetadata(overlay, buildInfo.ImageMetadata)
 	}
 
 	return buildInfo, nil

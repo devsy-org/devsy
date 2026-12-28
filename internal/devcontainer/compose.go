@@ -1210,7 +1210,7 @@ func overlayRawMetadata(
 		return raw
 	}
 	raw = append([]*config.ImageMetadata(nil), raw...)
-	raw[0] = metadata.DevContainerConfigToImageMetadata(overlay)
+	raw[0] = overlayRuntimeMetadata(overlay)
 	return raw
 }
 
@@ -1231,7 +1231,7 @@ func mergeImageMetadataConfig(
 		imageMetadata = &config.ImageMetadataConfig{}
 	}
 	if overlay != nil {
-		config.AddConfigToImageMetadata(overlay, imageMetadata)
+		prependOverlayMetadata(overlay, imageMetadata)
 	}
 
 	mergedConfig, err := config.MergeConfiguration(parsedConfig.Config, imageMetadata.Config)

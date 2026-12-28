@@ -24,6 +24,7 @@ const (
 	maxRunLine    = 64 << 10
 	runConnect    = 5 * time.Second
 	interruptCode = 130
+	poolExitFrame = "exit"
 )
 
 type runOptions struct {
@@ -218,7 +219,7 @@ func (o runOutput) readFrames(r io.Reader) error {
 		if err := json.Unmarshal(lines.Bytes(), &frame); err != nil {
 			return errors.New("invalid pool run frame")
 		}
-		if frame.Type == "exit" {
+		if frame.Type == poolExitFrame {
 			if frame.Message != "" {
 				_, _ = fmt.Fprintln(o.stderr, "pool run: "+frame.Message)
 			}
