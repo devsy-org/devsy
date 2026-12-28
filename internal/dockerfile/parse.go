@@ -348,7 +348,7 @@ func (d *Dockerfile) resolveFromArgs(
 		if arg.Key != variable {
 			continue
 		}
-		if val := buildArgs[arg.Key]; val != "" {
+		if val, found := buildArgs[arg.Key]; found {
 			return strings.Trim(val, "\"'"), true
 		}
 		if arg.Value != nil && *arg.Value != "" {

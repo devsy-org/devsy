@@ -382,6 +382,16 @@ USER ${VERSION}`
 	s.Equal("", user)
 }
 
+func (s *ParseTestSuite) TestArgEmptyBuildArgOverridesDefault() {
+	dockerfile := `ARG IMAGE_TAG=latest
+FROM alpine:${IMAGE_TAG}`
+	d, err := Parse(dockerfile)
+	s.NoError(err)
+
+	baseImage := d.FindBaseImage(map[string]string{"IMAGE_TAG": ""}, "")
+	s.Equal("alpine:", baseImage)
+}
+
 func (s *ParseTestSuite) TestArgEmptyValue() {
 	dockerfile := `ARG EMPTY_ARG=
 FROM ubuntu:${EMPTY_ARG}latest`
