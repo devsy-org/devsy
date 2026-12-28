@@ -14,5 +14,6 @@ func NewPoolCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd.AddCommand(NewAuditCmd())
 	cmd.AddCommand(NewUpCmd(globalFlags))
 	cmd.AddCommand(newRunCmd())
+	addSessionCommands(cmd, &globalFlags.ResultFormat)
 	return cmd
 }
