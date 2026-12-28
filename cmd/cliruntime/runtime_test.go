@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const panicOutcome = "panic"
+
 type countingCollector struct{ recorded int }
 
 func (c *countingCollector) RecordCLI(error)                      { c.recorded++ }
@@ -23,18 +25,18 @@ func (c *countingCollector) Flush()                               {}
 
 func TestTelemetryOptOutCoversEveryOutcome(t *testing.T) {
 	outcomes := map[string]Program{
-		"success": {},
-		"panic":   {},
+		"success":    {},
+		panicOutcome: {},
 		"host reexec failure": {
 			HostReexec: func() (bool, error) { return false, errors.New("reexec failed") },
 		},
 	}
 	for name, program := range outcomes {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, 1, runWithTelemetry(t, program, name == "panic", false))
+			assert.Equal(t, 1, runWithTelemetry(t, program, name == panicOutcome, false))
 		})
 		t.Run(name+" opted out", func(t *testing.T) {
-			assert.Zero(t, runWithTelemetry(t, program, name == "panic", true))
+			assert.Zero(t, runWithTelemetry(t, program, name == panicOutcome, true))
 		})
 	}
 }
