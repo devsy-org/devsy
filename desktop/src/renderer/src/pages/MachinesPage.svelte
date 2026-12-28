@@ -1,4 +1,5 @@
 <script lang="ts">
+import LoadError from "$lib/components/LoadError.svelte"
 import PageLayout from "$lib/components/layout/PageLayout.svelte"
 import {
   ArrowDownAZ,
@@ -13,7 +14,11 @@ import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import CardSkeleton from "$lib/components/ui/skeleton/CardSkeleton.svelte"
 import MachineCard from "$lib/components/machine/MachineCard.svelte"
-import { machines, machinesLoading } from "$lib/stores/machines.js"
+import {
+  machines,
+  machinesLoading,
+  machinesLoadError,
+} from "$lib/stores/machines.js"
 
 let search = $state("")
 let sortBy = $state<"name" | "created">("name")
@@ -82,6 +87,8 @@ let filtered = $derived.by(() => {
         <CardSkeleton />
       {/each}
     </div>
+  {:else if $machinesLoadError && $machines.length === 0}
+    <LoadError title="Could not load machines" message={$machinesLoadError} />
   {:else if filtered.length === 0}
     <div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
       {#if search}

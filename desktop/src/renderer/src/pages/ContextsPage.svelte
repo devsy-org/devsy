@@ -1,4 +1,5 @@
 <script lang="ts">
+import LoadError from "$lib/components/LoadError.svelte"
 import PageLayout from "$lib/components/layout/PageLayout.svelte"
 import { Layers, Plus, Settings2, Search } from "@lucide/svelte"
 import { Button } from "$lib/components/ui/button/index.js"
@@ -13,6 +14,7 @@ import {
   activeContext,
   contextsLoading,
   refreshContexts,
+  contextsLoadError,
 } from "$lib/stores/contexts.js"
 import { contextUse, contextCreate } from "$lib/ipc/commands.js"
 import { toasts } from "$lib/stores/toasts.js"
@@ -127,6 +129,8 @@ async function handleCreate() {
         <CardSkeleton />
       {/each}
     </div>
+  {:else if $contextsLoadError && $contexts.length === 0}
+    <LoadError title="Could not load contexts" message={$contextsLoadError} />
   {:else if $contexts.length === 0}
     <div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
       <Layers class="h-10 w-10 text-muted-foreground" />
