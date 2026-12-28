@@ -149,6 +149,21 @@ describe("workspace detail presentation editing", () => {
     expect(document.body.textContent).toContain("ssh api.devsy")
   })
 
+  it.each([
+    ["Stopped", ["Start"], ["Stop", "Terminal"]],
+    ["Running", ["Stop", "Terminal"], ["Start"]],
+    ["Busy", ["Stop"], ["Start", "Terminal"]],
+  ])("offers only the actions that apply when %s", (status, shown, hidden) => {
+    workspaces.set([{ id: "api", status }])
+    render(WorkspaceDetailPage, { params: { id: "api" } })
+    for (const name of shown) {
+      expect(screen.getByRole("button", { name })).toBeTruthy()
+    }
+    for (const name of hidden) {
+      expect(screen.queryByRole("button", { name })).toBeNull()
+    }
+  })
+
   it("says when a workspace expires and what happens then", () => {
     workspaces.set([
       {
