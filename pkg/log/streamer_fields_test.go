@@ -131,3 +131,18 @@ func TestStreamerCaptureMasksEscapedSecrets(t *testing.T) {
 	assert.Contains(t, streamer.ErrorOutput(), `"twice":"public"`)
 	assert.Contains(t, streamer.ErrorOutput(), "plain line")
 }
+
+func TestStreamerCaptureDropsRecordsItCannotMask(t *testing.T) {
+	InitTestObserved(t, zapcore.DebugLevel)
+	streamer := NewJSONLogStreamer(StreamerOptions{
+		CaptureLines: 1,
+		Redactor:     secretmask.NewRedactor([]string{`A=":"`, `B=relay"secret123`}),
+	})
+	_, err := streamer.Write([]byte(
+		`{"level":"error","msg":"m","twice":"relay\"secret123","twice":"public"}` + "\n",
+	))
+	require.NoError(t, err)
+	require.NoError(t, streamer.Close())
+
+	assert.Equal(t, "***", streamer.ErrorOutput())
+}

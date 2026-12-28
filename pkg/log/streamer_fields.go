@@ -14,6 +14,8 @@ import (
 	"github.com/devsy-org/devsy/logging/redact"
 )
 
+const unmaskableLine = "***"
+
 var envelopeKeys = []string{"ts", "time", "level", "msg", "message", "caller", "stacktrace"}
 
 func extraFields(line []byte, envelope jsonLine) map[string]any {
@@ -80,11 +82,11 @@ func (m fieldMasker) capturedLine(line string) string {
 	}
 	masked, ok := m.mask(fields)
 	if !ok {
-		return m.known.Redact(line)
+		return unmaskableLine
 	}
 	safe, err := json.Marshal(masked)
 	if err != nil {
-		return m.known.Redact(line)
+		return unmaskableLine
 	}
 	return string(safe)
 }
