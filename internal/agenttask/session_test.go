@@ -96,7 +96,7 @@ printf '%s' "$DEVSY_TASK" > task.txt`
 	require.Equal(t, StatusNoLogin, finished(t, store, talk).Status)
 
 	reply(t, store, "")
-	assert.Equal(t, "first task", content(t, store, "task.txt"))
+	assert.Equal(t, withAskInstruction("first task"), content(t, store, "task.txt"))
 	assert.NoFileExists(t, filepath.Join(store.Dir, "resumed.txt"))
 }
 
@@ -109,11 +109,17 @@ func TestSessionIDs(t *testing.T) {
 		SessionOpenCode: `{"type":"text","sessionID":"abc"}`,
 	}
 	for format, line := range lines {
-		store := Store{Root: t.TempDir()}
-		require.NoError(t, os.MkdirAll(filepath.Join(store.Root, "one"), 0o700))
 		log := "not json\n" + line + "\n{\"type\":\"tool\",\"session_id\":\"other\"}\n"
-		require.NoError(t, os.WriteFile(store.OutputPath("one"), []byte(log), 0o600))
+		store := writtenLog(t, log)
 		found := Supervisor{Store: store}.session(&State{Name: "one", SessionFormat: format})
 		assert.Equal(t, "abc", found, format)
 	}
+}
+
+func writtenLog(t *testing.T, log string) Store {
+	t.Helper()
+	store := Store{Root: t.TempDir()}
+	require.NoError(t, os.MkdirAll(filepath.Join(store.Root, "one"), 0o700))
+	require.NoError(t, os.WriteFile(store.OutputPath("one"), []byte(log), 0o600))
+	return store
 }

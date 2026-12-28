@@ -117,15 +117,23 @@ function keepLonger() {
   })
 }
 
-function send(event: SubmitEvent) {
-  event.preventDefault()
-  const text = answer.trim()
+function reply(text: string) {
   const current = task
   if (!text || !current) return
   act("answer", async () => {
-    await agentTaskAnswer(current.workspace, current.name, text)
+    await agentTaskAnswer(
+      current.workspace,
+      current.name,
+      text,
+      current.questionId,
+    )
     answer = ""
   })
+}
+
+function send(event: SubmitEvent) {
+  event.preventDefault()
+  reply(answer.trim())
 }
 
 function review() {
@@ -181,6 +189,13 @@ function review() {
       {/if}
     </div>
   </div>
+  {#if task && item.kind === "question" && task.options?.length}
+    <div class="flex flex-wrap gap-2 pl-8" role="group" aria-label="Choices for {item.title}">
+      {#each task.options as option, index (index)}
+        <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal text-left" disabled={blocked} onclick={() => reply(option)}>{option}</Button>
+      {/each}
+    </div>
+  {/if}
   {#if task && stopped && (item.kind === "question" || item.kind === "changes")}
     <p class="text-xs text-muted-foreground">Start the workspace to answer or review.</p>
   {/if}

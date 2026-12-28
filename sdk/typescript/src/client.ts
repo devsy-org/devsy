@@ -80,6 +80,8 @@ export interface AgentTask {
   status: string
   task?: string
   question?: string
+  questionId?: string
+  options?: string[]
   lastOutput?: string
   error?: string
   files?: number
@@ -106,6 +108,7 @@ export interface AgentStartOptions extends CallOptions {
 }
 
 export interface AgentAnswerOptions extends CallOptions {
+  questionId?: string
   name?: string
   passEnv?: string[]
 }
@@ -322,6 +325,7 @@ export class Client {
         "agent",
         "answer",
         ...passed,
+        ...flag("--question-id", options.questionId),
         ...flag("--name", options.name),
         "--",
         workspace,

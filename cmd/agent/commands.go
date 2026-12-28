@@ -78,6 +78,7 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 	var name string
 	var passEnv []string
 	var follow bool
+	var questionID string
 	c := &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -94,7 +95,7 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 			if _, err := c.heldKeys(args[0], passEnv); err != nil {
 				return err
 			}
-			request := agenttask.Request{Name: name, Env: env}
+			request := agenttask.Request{Name: name, Env: env, QuestionID: questionID}
 			if count > 1 {
 				request.Answer = args[1]
 			}
@@ -114,6 +115,10 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 			"Host environment variable the agent receives; its value is not saved"),
 		cliflags.Bool(&follow, names.Follow, false, "Stay and show the agent's output"),
 	)
+	if count > 1 {
+		cliflags.Add(c, cliflags.String(&questionID, names.QuestionID, "",
+			"Only answer if the task still asks this question"))
+	}
 	return c
 }
 

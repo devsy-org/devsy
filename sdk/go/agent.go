@@ -10,22 +10,24 @@ import (
 )
 
 type AgentTask struct {
-	Workspace   string `json:"workspace"`
-	Name        string `json:"name"`
-	Agent       string `json:"agent"`
-	Status      string `json:"status"`
-	Task        string `json:"task"`
-	Question    string `json:"question"`
-	LastOutput  string `json:"lastOutput"`
-	Error       string `json:"error"`
-	Files       int    `json:"files"`
-	Added       int    `json:"added"`
-	Removed     int    `json:"removed"`
-	Kept        bool   `json:"kept"`
-	KeptBranch  string `json:"keptBranch"`
-	KeptCommit  string `json:"keptCommit"`
-	DeliveredTo string `json:"deliveredTo"`
-	Unreachable string `json:"unreachable"`
+	Workspace   string   `json:"workspace"`
+	Name        string   `json:"name"`
+	Agent       string   `json:"agent"`
+	Status      string   `json:"status"`
+	Task        string   `json:"task"`
+	Question    string   `json:"question"`
+	QuestionID  string   `json:"questionId"`
+	Options     []string `json:"options"`
+	LastOutput  string   `json:"lastOutput"`
+	Error       string   `json:"error"`
+	Files       int      `json:"files"`
+	Added       int      `json:"added"`
+	Removed     int      `json:"removed"`
+	Kept        bool     `json:"kept"`
+	KeptBranch  string   `json:"keptBranch"`
+	KeptCommit  string   `json:"keptCommit"`
+	DeliveredTo string   `json:"deliveredTo"`
+	Unreachable string   `json:"unreachable"`
 }
 
 type AgentStartOptions struct {
@@ -42,8 +44,9 @@ type AgentStartOptions struct {
 }
 
 type AgentAnswerOptions struct {
-	Name    string
-	PassEnv []string
+	Name       string
+	QuestionID string
+	PassEnv    []string
 }
 
 type AgentKeepOptions struct {
@@ -118,6 +121,9 @@ func (c *Client) AgentAnswer(
 	args := []string{cmdAgent, "answer"}
 	for _, name := range opts.PassEnv {
 		args = append(args, "--pass-env="+name)
+	}
+	if opts.QuestionID != "" {
+		args = append(args, "--question-id="+opts.QuestionID)
 	}
 	if opts.Name != "" {
 		args = append(args, "--name="+opts.Name)

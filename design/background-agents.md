@@ -51,7 +51,7 @@ It lives in the git directory because that is in the workspace's persistent stor
 | --- | --- |
 | `running` | The supervisor is alive |
 | `done` | The agent exited 0 |
-| `waiting` | Exited with its "needs input" code; the last output line is shown as the question |
+| `waiting` | A built-in agent's final message ends with a `<devsy-question>` block, or a command exited with its "needs input" code and the last output line is the question |
 | `no_login` | Exited with its "not signed in" code or message |
 | `failed` | Any other exit, or the time limit |
 | `stopped` | `devsy agent stop` |

@@ -39,10 +39,21 @@ type event struct {
 	ThreadID  string    `json:"thread_id"`
 	OpenCode  string    `json:"sessionID"`
 	Data      eventData `json:"data"`
+	Result    any       `json:"result"`
+	Role      string    `json:"role"`
+	Content   any       `json:"content"`
+	Item      eventItem `json:"item"`
+	Part      eventItem `json:"part"`
+}
+
+type eventItem struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
 }
 
 type eventData struct {
 	SessionID string `json:"sessionId"`
+	Content   any    `json:"content"`
 }
 
 type sessionEvent struct {
@@ -81,29 +92,88 @@ func (e *event) session(format string) string {
 	return want.id(e)
 }
 
-func (v Supervisor) session(state *State) string {
-	f, err := os.Open(v.Store.OutputPath(state.Name)) // #nosec G304 -- a task's own output file
+func (s Store) events(name string, offset int64, each func(*event)) {
+	f, err := os.Open(s.OutputPath(name)) // #nosec G304 -- a task's own output file
 	if err != nil {
-		return ""
+		return
 	}
 	defer func() { _ = f.Close() }()
-	if _, err := f.Seek(state.SessionOffset, io.SeekStart); err != nil {
-		return ""
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return
 	}
-	id := ""
 	reader := bufio.NewReader(f)
 	for {
 		line, err := reader.ReadBytes('\n')
 		e := &event{}
 		if json.Unmarshal(line, e) == nil {
-			if found := e.session(state.SessionFormat); found != "" {
-				id = found
-			}
+			each(e)
 		}
 		if err != nil {
-			return id
+			return
 		}
 	}
+}
+
+func (v Supervisor) session(state *State) string {
+	id := ""
+	v.Store.events(state.Name, state.SessionOffset, func(e *event) {
+		if found := e.session(state.SessionFormat); found != "" {
+			id = found
+		}
+	})
+	return id
+}
+
+var messageReaders = map[string]func(*event, string) string{
+	SessionClaude: func(e *event, message string) string {
+		if e.Type != "result" {
+			return message
+		}
+		result, _ := e.Result.(string)
+		return result
+	},
+	SessionCodex: func(e *event, message string) string {
+		if e.Type != "item.completed" || e.Item.Type != "agent_message" {
+			return message
+		}
+		return e.Item.Text
+	},
+	SessionGemini: func(e *event, message string) string {
+		switch {
+		case e.Type == "message" && e.Role == "assistant":
+			content, _ := e.Content.(string)
+			return message + content
+		case e.Type == "message" || e.Type == "tool_use" || e.Type == "tool_result":
+			return ""
+		}
+		return message
+	},
+	SessionCopilot: func(e *event, message string) string {
+		content, _ := e.Data.Content.(string)
+		if e.Type != "assistant.message" || content == "" {
+			return message
+		}
+		return content
+	},
+	SessionOpenCode: func(e *event, message string) string {
+		switch e.Type {
+		case "step_start":
+			return ""
+		case "text":
+			return message + e.Part.Text
+		}
+		return message
+	},
+}
+
+func (v Supervisor) finalMessage(state *State, offset int64) string {
+	read, ok := messageReaders[state.SessionFormat]
+	if !ok {
+		return ""
+	}
+	message := ""
+	v.Store.events(state.Name, offset, func(e *event) { message = read(e, message) })
+	return message
 }
 
 func (v Supervisor) plan(state *State, out io.Writer) turn {
@@ -118,6 +188,7 @@ func (v Supervisor) plan(state *State, out io.Writer) turn {
 	_, missing := os.Stat(marker)
 	v.mark(marker)
 	if state.Turn == 1 {
+		first.task = withAskInstruction(state.Task)
 		return first
 	}
 	prompt := state.Answer
@@ -134,9 +205,11 @@ func (v Supervisor) plan(state *State, out io.Writer) turn {
 	}
 	state.SessionID = ""
 	_, _ = io.WriteString(out, freshNote)
+	task := state.Task
 	if state.Answer != "" {
-		first.task = followUp(state.Task, state.Answer)
+		task = followUp(state.Task, state.Asked, state.Answer)
 	}
+	first.task = withAskInstruction(task)
 	return first
 }
 
@@ -161,8 +234,11 @@ func (s Store) sessionMarker(state *State) string {
 	return filepath.Join(home, ".devsy", "agent-sessions", name)
 }
 
-func followUp(task, answer string) string {
+func followUp(task, asked, answer string) string {
+	if asked != "" {
+		asked = "\n\nYou asked:\n" + asked
+	}
 	return "You worked on this task before, and that conversation is gone. " +
-		"Your earlier edits are still in this folder.\n\nThe task:\n" + task +
+		"Your earlier edits are still in this folder.\n\nThe task:\n" + task + asked +
 		"\n\nThe person now replies:\n" + answer
 }
