@@ -129,10 +129,6 @@ func (h hostConfig) sharing() []string {
 	if h.NetworkMode == "host" || strings.HasPrefix(h.NetworkMode, "container:") {
 		reasons = append(reasons, "it shares another network ("+h.NetworkMode+")")
 	}
-	if h.MaskedPaths != nil && len(h.MaskedPaths) == 0 {
-		reasons = append(reasons,
-			"it can change this computer's kernel settings (systempaths=unconfined)")
-	}
 	if h.PidMode == "host" {
 		reasons = append(reasons, "it shares this computer's processes")
 	}
@@ -152,6 +148,10 @@ func (h hostConfig) permissions() []string {
 		if slices.Contains(escapeCapabilities, name) {
 			reasons = append(reasons, "it has the "+name+" permission")
 		}
+	}
+	if h.MaskedPaths != nil && len(h.MaskedPaths) == 0 {
+		reasons = append(reasons,
+			"it can change this computer's kernel settings (systempaths=unconfined)")
 	}
 	return reasons
 }

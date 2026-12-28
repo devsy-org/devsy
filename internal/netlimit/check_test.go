@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEscapesRefusesHostAccessSettings(t *testing.T) {
@@ -12,7 +13,7 @@ func TestEscapesRefusesHostAccessSettings(t *testing.T) {
 		"systempaths=unconfined": {MaskedPaths: []string{}},
 	} {
 		found := container{HostConfig: settings}
-		assert.ErrorContains(t, found.escapes(), name)
+		require.ErrorContains(t, found.escapes(), name)
 	}
 	ordinary := container{HostConfig: hostConfig{MaskedPaths: []string{"/proc/kcore"}}}
 	assert.NoError(t, ordinary.escapes())
