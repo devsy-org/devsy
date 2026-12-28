@@ -39,6 +39,7 @@ type hostConfig struct {
 	DeviceCgroupRules []string
 	PortBindings      map[string][]json.RawMessage
 	PublishAllPorts   bool
+	MaskedPaths       []string
 }
 
 type containerState struct {
@@ -62,7 +63,9 @@ type networkSettings struct {
 	Networks endpoints
 }
 
-var escapeCapabilities = []string{"ALL", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "BPF"}
+var escapeCapabilities = []string{
+	"ALL", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "BPF", "DAC_READ_SEARCH",
+}
 
 func IsLimitNetwork(name string) bool {
 	return strings.HasPrefix(name, limitNetworkPrefix)
@@ -125,6 +128,10 @@ func (h hostConfig) sharing() []string {
 	}
 	if h.NetworkMode == "host" || strings.HasPrefix(h.NetworkMode, "container:") {
 		reasons = append(reasons, "it shares another network ("+h.NetworkMode+")")
+	}
+	if h.MaskedPaths != nil && len(h.MaskedPaths) == 0 {
+		reasons = append(reasons,
+			"it can change this computer's kernel settings (systempaths=unconfined)")
 	}
 	if h.PidMode == "host" {
 		reasons = append(reasons, "it shares this computer's processes")
