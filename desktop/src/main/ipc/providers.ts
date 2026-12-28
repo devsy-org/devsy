@@ -247,6 +247,7 @@ export function registerProviderIpc(
 
   ipcMain.handle("provider_use", async (_event, args: { name: string }) => {
     await cli.runRaw(["provider", "use", args.name])
+    await providerJobs.refreshList()
   })
 
   // Returns an envelope rather than throwing so a structured cliError survives
@@ -542,6 +543,7 @@ export function registerProviderIpc(
       await cli.runRaw(["provider", "rename", args.name, args.newName])
       providerIcons.invalidateProvider(args.name)
       providerIcons.invalidateProvider(args.newName)
+      await providerJobs.refreshList()
     },
   )
 
