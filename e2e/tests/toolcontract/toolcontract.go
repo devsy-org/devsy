@@ -65,6 +65,11 @@ var _ = ginkgo.Describe(
 			caller.delete(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
+		ginkgo.It("streams workspace changes", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.watch(ctx)
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
 		ginkgo.It("runs an agent task", func(ctx context.Context) {
 			caller.create(ctx, project)
 			caller.startAgent(ctx)

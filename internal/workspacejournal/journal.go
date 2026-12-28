@@ -307,6 +307,28 @@ func (j *Journal) prune() error {
 	return nil
 }
 
+func Stamp(dir string) (string, error) {
+	paths, err := segmentPaths(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var stamp strings.Builder
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&stamp, "%s:%d:%d;", info.Name(), info.Size(), info.ModTime().UnixNano())
+	}
+	return stamp.String(), nil
+}
+
 func Read(dir, workspaceID string, limit int) ([]Event, error) {
 	paths, err := segmentPaths(dir)
 	if errors.Is(err, os.ErrNotExist) {

@@ -67,6 +67,22 @@ func lastOperation(workspaceID string) *client.OperationSummary {
 	if err != nil || event == nil {
 		return nil
 	}
+	return operationSummary(event)
+}
+
+func Operations(events []workspacejournal.Event) map[string]*client.OperationSummary {
+	latest := map[string]workspacejournal.Event{}
+	for _, event := range events {
+		latest[event.WorkspaceID] = event
+	}
+	summaries := make(map[string]*client.OperationSummary, len(latest))
+	for id, event := range latest {
+		summaries[id] = operationSummary(&event)
+	}
+	return summaries
+}
+
+func operationSummary(event *workspacejournal.Event) *client.OperationSummary {
 	summary := &client.OperationSummary{
 		Timestamp:      event.Timestamp,
 		Pipeline:       string(event.Pipeline),

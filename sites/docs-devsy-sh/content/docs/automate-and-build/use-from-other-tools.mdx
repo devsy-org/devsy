@@ -30,6 +30,25 @@ Without `--no-status`, `up`, `stop` and `delete` also print one JSON object per 
 
 `workspace status` returns `state` as `Running`, `Stopped`, `Busy` or `NotFound`.
 
+## Follow changes
+
+Instead of asking for the status again and again, keep one process running and read what changes. This needs Devsy 1.38.0 or later.
+
+```sh
+devsy workspace watch
+```
+
+It prints one JSON object per line until you stop it. Every line has a `kind` and `"schemaVersion": 1`. It first prints every local workspace in the current context, then a `synced` line, then only changes.
+
+| `kind` | Content |
+| --- | --- |
+| `workspace` | `workspace` holds `id`, `context`, `provider`, `state` and `lastOperation`. `state` can be missing, with the reason in `statusError`. |
+| `workspaceRemoved` | `id` of a workspace that no longer exists. |
+| `agentTasks` | `workspace` and `tasks`, the full list of its agent tasks in the form `agent status` prints. A workspace that cannot be asked has one entry with `unreachable`. |
+| `synced` | Every workspace has been reported once. |
+
+Changes that Devsy makes show at once, and so do containers that start or stop on a local Docker or Podman. Other providers are asked every 30 seconds. Agent tasks are read every 10 seconds while one is running, and every minute otherwise. Ignore kinds and fields that you do not know. Pass `--exit-with-stdin` to stop the stream when your program closes its standard input.
+
 ## Handle errors
 
 A failed command ends standard error with one JSON object:

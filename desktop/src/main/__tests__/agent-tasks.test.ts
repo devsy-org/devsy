@@ -90,3 +90,44 @@ describe("agent task list", () => {
     expect(notify).toHaveBeenCalledOnce()
   })
 })
+
+describe("streamed agent tasks", () => {
+  it("applies one workspace at a time and stops asking on a timer", async () => {
+    vi.useFakeTimers()
+    const run = vi.fn(async () => [] as AgentTask[])
+    const notify = vi.fn()
+    const monitor = new AgentTaskMonitor({
+      cli: { run } as never,
+      file: join(mkdtempSync(join(tmpdir(), "tasks-")), "tasks.json"),
+      getLevel: () => "all",
+      isAppFocused: () => false,
+      notify,
+      broadcast: vi.fn(),
+    })
+    monitor.follow(true)
+    monitor.apply("shop", [task()])
+    monitor.apply("docs", [task({ workspace: "docs" })])
+    monitor.apply("shop", [task({ status: "waiting" })])
+    expect(notify).toHaveBeenCalledOnce()
+    expect(monitor.snapshot().tasks).toHaveLength(2)
+
+    monitor.apply("shop", [
+      { workspace: "shop", unreachable: "stopped" } as never,
+    ])
+    expect(
+      monitor.snapshot().tasks.find((entry) => entry.workspace === "shop"),
+    ).toMatchObject({ status: "waiting", stale: true })
+
+    monitor.retain(["docs"])
+    monitor.forget("docs")
+    expect(monitor.snapshot().tasks).toEqual([])
+
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(run).not.toHaveBeenCalled()
+    monitor.follow(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(run).toHaveBeenCalledOnce()
+    monitor.stop()
+    vi.useRealTimers()
+  })
+})

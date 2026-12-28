@@ -442,6 +442,7 @@ app.whenReady().then(async () => {
     getMainWindow: () => mainWindow,
     providerJobs,
     workspaceJobs,
+    agentTasks,
     onContextConfigChange: () => void refreshUsageDataPreference(),
   })
   providerJobs.onChange(() => watcher?.broadcastProviders())
