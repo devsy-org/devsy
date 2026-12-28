@@ -482,6 +482,66 @@ func removeManagedBlock(
 	return writeSSHConfig(targetPath, newFile)
 }
 
+func SetAgentForwarding(
+	workspaceID string,
+	sshConfigPath string,
+	sshConfigIncludePath string,
+	forwardAgent string,
+) error {
+	targetPath, err := resolveConfigTarget(sshConfigPath, sshConfigIncludePath)
+	if err != nil {
+		return err
+	}
+
+	unlock, err := lockConfigFile(targetPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	lines, err := readConfigLines(targetPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("parse ssh config: %w", err)
+	}
+	if !replaceForwardAgent(lines, workspaceID+config.SSHHostSuffix, forwardAgent) {
+		return nil
+	}
+	return writeSSHConfig(targetPath, strings.Join(lines, "\n"))
+}
+
+func resolveConfigTarget(sshConfigPath, sshConfigIncludePath string) (string, error) {
+	path, err := ResolveSSHConfigPath(sshConfigPath)
+	if err != nil {
+		return "", fmt.Errorf("invalid ssh config path: %w", err)
+	}
+	if sshConfigIncludePath != "" {
+		if sshConfigIncludePath, err = ResolveSSHConfigPath(sshConfigIncludePath); err != nil {
+			return "", fmt.Errorf("invalid ssh config include path: %w", err)
+		}
+	}
+	return resolveWriteTarget(path, sshConfigIncludePath)
+}
+
+func replaceForwardAgent(lines []string, host, forwardAgent string) bool {
+	wanted := "  ForwardAgent " + forwardAgent
+	inSection, changed := false, false
+	for i, line := range lines {
+		switch {
+		case isMarkerLine(line, MarkerStartPrefix+host):
+			inSection = true
+		case isMarkerLine(line, MarkerEndPrefix+host):
+			inSection = false
+		case inSection && strings.EqualFold(sshConfigKeyword(line), "ForwardAgent"):
+			changed = changed || strings.TrimRight(line, "\r") != wanted
+			lines[i] = wanted
+		}
+	}
+	return changed
+}
+
 func writeSSHConfig(path, content string) error {
 	err := writeFileAtomic(path, []byte(content))
 	if err != nil {
