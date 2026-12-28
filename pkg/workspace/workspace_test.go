@@ -3,13 +3,16 @@ package workspace
 import (
 	"cmp"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/git"
+	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/ssh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -177,6 +180,73 @@ func TestResolveWorkspaceConfig_LocalFolderMetadata(t *testing.T) {
 	assert.Equal(t, "/tmp/ssh_include", ws.SSHConfigIncludePath)
 	assert.Equal(t, ws.CreationTimestamp, ws.LastUsedTimestamp,
 		"creation and last-used timestamps should match on a fresh workspace")
+}
+
+func TestDeleteWorkspaceFindsRelativeSSHConfigFromAnotherDirectory(t *testing.T) {
+	devsyConfig := setupRelativeSSHWorkspace(t)
+	for _, tc := range []struct{ name, include string }{
+		{name: "main-config"},
+		{name: "included-config", include: "workspace hosts"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := t.TempDir()
+			t.Chdir(project)
+			params := ResolveParams{
+				Args:                 []string{project},
+				DesiredID:            tc.name,
+				SSHConfigPath:        "custom config",
+				SSHConfigIncludePath: tc.include,
+			}
+			_, err := resolveWorkspace(t.Context(), devsyConfig, params)
+			require.NoError(t, err)
+			ws, err := providerpkg.LoadWorkspaceConfig(testDefaultContext, tc.name)
+			require.NoError(t, err)
+			owner, err := ssh.NewOwner(ws.Context, ws.UID)
+			require.NoError(t, err)
+			require.NoError(t, ssh.ConfigureSSHConfig(ssh.SSHConfigParams{
+				SSHConfigPath:        params.SSHConfigPath,
+				SSHConfigIncludePath: params.SSHConfigIncludePath,
+				Context:              ws.Context,
+				Workspace:            ws.ID,
+				Owner:                owner,
+				User:                 "dev",
+			}))
+
+			t.Chdir(t.TempDir())
+			require.NoError(t, clientimplementation.DeleteWorkspaceFolder(
+				clientimplementation.DeleteWorkspaceFolderParams{
+					Context:              ws.Context,
+					WorkspaceID:          ws.ID,
+					SSHConfigPath:        ws.SSHConfigPath,
+					SSHConfigIncludePath: ws.SSHConfigIncludePath,
+				},
+			))
+			target := filepath.Join(project, cmp.Or(tc.include, params.SSHConfigPath))
+			got, err := os.ReadFile(filepath.Clean(target))
+			require.NoError(t, err)
+			assert.NotContains(t, string(got), "Host "+ws.ID+config.SSHHostSuffix)
+		})
+	}
+}
+
+func setupRelativeSSHWorkspace(t *testing.T) *config.Config {
+	t.Helper()
+	setupTestPathManager(t)
+	t.Setenv(config.EnvHome, t.TempDir())
+	provider := &providerpkg.ProviderConfig{
+		Name: testProviderName,
+		Exec: providerpkg.ProviderCommands{Command: []string{updateNoopCommand}},
+	}
+	require.NoError(t, providerpkg.SaveProviderConfig(testDefaultContext, provider))
+	return &config.Config{
+		DefaultContext: testDefaultContext,
+		Contexts: map[string]*config.ContextConfig{testDefaultContext: {
+			DefaultProvider: testProviderName,
+			Providers: map[string]*config.ProviderConfig{
+				testProviderName: {Initialized: true},
+			},
+		}},
+	}
 }
 
 func TestResolveWorkspaceConfig_GeneratesUIDWhenEmpty(t *testing.T) {
