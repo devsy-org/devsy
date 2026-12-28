@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -103,4 +104,28 @@ func TestBuildCmdWithElevatorForwardsEnv(t *testing.T) {
 		[]string{elevationSudo, "env", dockerHost, dockerCmd, "ps"},
 		cmd.Args,
 	)
+}
+
+func TestElevatorNonInteractive(t *testing.T) {
+	for name, want := range map[string][]string{
+		elevationSudo:   {elevationSudo, "-n"},
+		elevationDoas:   {elevationDoas, "-n"},
+		elevationPkexec: nil,
+		"":              nil,
+	} {
+		elevator, err := ElevatorFromName(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := elevator.NonInteractive()
+		if want == nil {
+			if got != nil {
+				t.Fatalf("%q: got %v, want none", name, got.prefix)
+			}
+			continue
+		}
+		if got == nil || !slices.Equal(got.prefix, want) {
+			t.Fatalf("%q: got %+v, want %v", name, got, want)
+		}
+	}
 }
