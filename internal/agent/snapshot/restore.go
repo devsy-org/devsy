@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -69,7 +70,8 @@ func RestoreVolumes(
 		return err
 	}
 
-	levels := len(strings.Split(layer.MountPrefix, "/"))
+	prefix := strings.TrimPrefix(path.Clean(layer.MountPrefix), "/")
+	levels := len(strings.Split(prefix, "/"))
 	if err := extract.Extract(
 		rc, target,
 		extract.StripLevels(levels), extract.PreserveHeaderOwnership(),

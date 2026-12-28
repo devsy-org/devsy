@@ -118,6 +118,15 @@ const (
 	testWorkspaceHello = "workspaces/e2e/hello.txt"
 )
 
+func TestRestoreVolumes_TrailingSlashInMountPrefix(t *testing.T) {
+	assertRestoresSingleFile(t, restoreTestCase{
+		tarEntryName:  "workspaces/e2e/project/hello.txt",
+		mountPrefix:   "workspaces/e2e/",
+		targetRelPath: "restored",
+		wantFileRel:   "restored/project/hello.txt",
+	})
+}
+
 func TestRestoreVolumes_ExtractsIntoMountTargets(t *testing.T) {
 	assertRestoresSingleFile(t, restoreTestCase{
 		tarEntryName:  testWorkspaceHello,
