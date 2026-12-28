@@ -126,6 +126,8 @@ func (cmd *SSHCmd) reverseForwardPorts(ctx context.Context, containerClient *ssh
 // down the others: with multiple -L/-R mappings, an idle timeout on one
 // shouldn't end the whole session while its siblings are still useful.
 func runPortForwards(ctx context.Context, containerClient *ssh.Client, run portForwardRun) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	errChan := make(chan error, len(run.portMappings))
 	for _, portMapping := range run.portMappings {
 		mapping, err := port.ParsePortSpec(portMapping)
