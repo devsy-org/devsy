@@ -15,6 +15,7 @@ let status = $derived(providerStatus(provider, $providerJobs[provider.name]))
 
 <button
   type="button"
+  data-provider={provider.name}
   class="rounded-xl border bg-card min-w-0 p-5 text-left text-card-foreground shadow-sm transition-colors hover:bg-accent/50 w-full relative"
   onclick={() => onopen?.()}
 >
@@ -32,7 +33,7 @@ let status = $derived(providerStatus(provider, $providerJobs[provider.name]))
         iconRevision={provider.iconRevision}
         class="size-8 shrink-0"
       />
-      <h3 class="min-w-0 text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{provider.name}</h3>
+      <h2 class="min-w-0 text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{provider.name}</h2>
       {#if provider.isDefault}
         <span class="{badgeVariants({ variant: 'default' })} gap-1">
           <Star class="size-3" />

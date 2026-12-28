@@ -108,8 +108,8 @@ async function setAttached(row: EnvVar, attached: boolean) {
   </div>
   {#if $envLoading}<TableSkeleton columns={5} />
   {:else if $envError}<div role="alert" class="space-y-2"><p>Unable to load environment variables.</p><Button variant="outline" onclick={() => initEnv()}>Retry</Button></div>
-  {:else if $envVars.length === 0}<div class="space-y-3 py-8 text-center"><p>No environment variables yet.</p></div>
-  {:else if rows.length === 0}<p class="py-4 text-sm text-muted-foreground">No environment variables match "{search}"</p>
+  {:else if $envVars.length === 0}<div class="flex flex-col items-center gap-3 py-8 text-center"><p>No environment variables yet.</p><Button onclick={() => { addOpen = true }}>Add your first variable</Button></div>
+  {:else if rows.length === 0}<div class="flex flex-wrap items-center gap-3 py-4"><p class="text-sm text-muted-foreground">No environment variables match "{search}"</p><Button variant="outline" size="sm" onclick={() => { search = "" }}>Clear search</Button></div>
   {:else}
     <Table.Root>
       <Table.Header><Table.Row><Table.Head>Name</Table.Head><Table.Head>Context</Table.Head><Table.Head>Value</Table.Head><Table.Head title="Inject automatically into workspace setup and new Devsy-managed terminal/SSH sessions. Changes apply on the next applicable workspace start/recreation or new session.">Inject</Table.Head><Table.Head><span class="sr-only">Actions</span></Table.Head></Table.Row></Table.Header>

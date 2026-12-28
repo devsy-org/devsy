@@ -91,6 +91,7 @@ function isActive(href: string): boolean {
   </Sidebar.Header>
 
   <Sidebar.Content>
+    <nav aria-label="Main">
     <Sidebar.Group>
       <Sidebar.GroupContent>
         <Sidebar.Menu>
@@ -99,7 +100,7 @@ function isActive(href: string): boolean {
             <Sidebar.MenuItem>
               <Sidebar.MenuButton isActive={isActive(item.href)} tooltipContent={item.label}>
                 {#snippet child({ props })}
-                  <a href="#/{item.href === '/' ? '' : item.href.slice(1)}" {...props}>
+                  <a href="#/{item.href === '/' ? '' : item.href.slice(1)}" {...props} aria-current={isActive(item.href) ? "page" : undefined}>
                     <Icon />
                     <span>{item.label}</span>
                     {#if item.badge != null && item.badge > 0}
@@ -116,14 +117,16 @@ function isActive(href: string): boolean {
         </Sidebar.Menu>
       </Sidebar.GroupContent>
     </Sidebar.Group>
+    </nav>
   </Sidebar.Content>
 
   <Sidebar.Footer>
+    <nav aria-label="App">
     <Sidebar.Menu>
       <Sidebar.MenuItem>
         <Sidebar.MenuButton isActive={isSettingsPath($location)} tooltipContent="Settings">
           {#snippet child({ props })}
-            <a href="#/settings" {...props}>
+            <a href="#/settings" {...props} aria-current={isSettingsPath($location) ? "page" : undefined}>
               <Settings />
               <span>Settings</span>
               <kbd class="ml-auto text-[10px] text-muted-foreground font-mono group-data-[collapsible=icon]:hidden">{modKey}{SHORTCUT_BY_HREF["/settings"]}</kbd>
@@ -139,6 +142,7 @@ function isActive(href: string): boolean {
         </Sidebar.MenuButton>
       </Sidebar.MenuItem>
     </Sidebar.Menu>
+    </nav>
   </Sidebar.Footer>
 
   <Sidebar.Rail />

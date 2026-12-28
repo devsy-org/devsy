@@ -18,7 +18,7 @@ const TONES: Record<CompareTone, string> = {
   active: "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300",
   good: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   attention:
-    "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+    "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300",
   bad: "border-destructive/40 bg-destructive/10 text-destructive",
   idle: "border-border bg-muted text-muted-foreground",
 }
