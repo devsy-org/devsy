@@ -6,6 +6,8 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/devsy-org/devsy/internal/secretmask"
@@ -48,7 +50,7 @@ func (m fieldMasker) keysAndValues(fields map[string]any) []any {
 	if len(fields) == 0 {
 		return nil
 	}
-	data, err := json.Marshal(fields)
+	data, err := json.Marshal(m.maskDecoded(fields))
 	if err != nil {
 		return nil
 	}
@@ -66,6 +68,27 @@ func (m fieldMasker) keysAndValues(fields map[string]any) []any {
 	return keysAndValues
 }
 
+func (m fieldMasker) maskDecoded(value any) any {
+	switch typed := value.(type) {
+	case string:
+		return m.known.Redact(typed)
+	case []any:
+		masked := make([]any, len(typed))
+		for i, item := range typed {
+			masked[i] = m.maskDecoded(item)
+		}
+		return masked
+	case map[string]any:
+		masked := make(map[string]any, len(typed))
+		for key, item := range typed {
+			masked[m.known.Redact(key)] = m.maskDecoded(item)
+		}
+		return masked
+	default:
+		return value
+	}
+}
+
 func plainValue(value any) any {
 	number, ok := value.(json.Number)
 	if !ok {
@@ -74,8 +97,18 @@ func plainValue(value any) any {
 	if whole, err := number.Int64(); err == nil {
 		return whole
 	}
+	if !strings.ContainsAny(number.String(), ".eE") {
+		return unsignedValue(number)
+	}
 	if fraction, err := number.Float64(); err == nil {
 		return fraction
+	}
+	return number
+}
+
+func unsignedValue(number json.Number) any {
+	if unsigned, err := strconv.ParseUint(number.String(), 10, 64); err == nil {
+		return unsigned
 	}
 	return number
 }

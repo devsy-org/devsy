@@ -1,9 +1,11 @@
 package log
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
@@ -42,7 +44,9 @@ func TestStreamerMasksCredentialFields(t *testing.T) {
 		`"request":{"Authorization":"Bearer abc.def"},"user":"dana"}`)
 
 	assert.NotContains(t, fields["token"], "hunter2")
-	assert.NotContains(t, fields["request"], "abc.def")
+	request, ok := fields["request"].(map[string]any)
+	require.True(t, ok)
+	assert.NotContains(t, request["Authorization"], "abc.def")
 	assert.Equal(t, "dana", fields["user"])
 }
 
@@ -52,4 +56,37 @@ func TestJSONStreamKeepsStructuredFields(t *testing.T) {
 
 	require.Equal(t, 1, logs.Len())
 	assert.Equal(t, "api", logs.All()[0].ContextMap()["workspace"])
+}
+
+func TestStreamerMasksConfiguredSecretsThatJSONEscapes(t *testing.T) {
+	const secret = `relay"secret\123`
+	line := `{"level":"info","msg":"m","detail":"relay\"secret\\123",` +
+		`"nested":[{"value":"relay\"secret\\123"}]}`
+	options := StreamerOptions{Redactor: secretmask.NewRedactor([]string{"PASSWORD=" + secret})}
+
+	for name, feed := range map[string]func(*JSONLogStreamer) error{
+		"write": func(s *JSONLogStreamer) error { _, err := s.Write([]byte(line + "\n")); return err },
+		"line":  func(s *JSONLogStreamer) error { s.LogLine(line); return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := InitTestObserved(t, zapcore.DebugLevel)
+			streamer := NewJSONLogStreamer(options)
+			require.NoError(t, feed(streamer))
+			require.NoError(t, streamer.Close())
+
+			require.Equal(t, 1, logs.Len())
+			fields := logs.All()[0].ContextMap()
+			assert.Equal(t, "***", fields["detail"])
+			assert.NotContains(t, fmt.Sprintf("%v", fields["nested"]), "secret")
+		})
+	}
+}
+
+func TestStreamerKeepsLargeIntegers(t *testing.T) {
+	_, fields := relayedRecord(t, `{"level":"info","msg":"m","unsigned":9223372036854775809,`+
+		`"huge":123456789012345678901234567890,"ratio":0.5}`)
+
+	assert.Equal(t, uint64(9223372036854775809), fields["unsigned"])
+	assert.Equal(t, "123456789012345678901234567890", fmt.Sprint(fields["huge"]))
+	assert.InDelta(t, 0.5, fields["ratio"], 0)
 }
