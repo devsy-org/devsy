@@ -368,19 +368,51 @@ func TestCommandDevContainer_CancelledBeforeInspectWrapsCtxErr(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
-func TestDeleteDevContainer_StopsRunningContainerBeforeRemove(t *testing.T) {
+func TestDeleteDevContainer_StopsActiveContainerBeforeRemove(t *testing.T) {
+	for _, tc := range []struct {
+		runtime docker.RuntimeName
+		status  config.ContainerStatus
+	}{
+		{docker.RuntimeDocker, config.ContainerStatusRunning},
+		{docker.RuntimeDocker, config.ContainerStatusPaused},
+		{docker.RuntimeDocker, config.ContainerStatusRestarting},
+		{docker.RuntimePodman, config.ContainerStatusPaused},
+	} {
+		t.Run(string(tc.runtime)+"/"+string(tc.status), func(t *testing.T) {
+			testDeleteActiveContainer(t, tc.runtime, tc.status)
+		})
+	}
+}
+
+func testDeleteActiveContainer(
+	t *testing.T,
+	runtimeName docker.RuntimeName,
+	status config.ContainerStatus,
+) {
+	t.Helper()
+	rt, err := docker.RuntimeFromName(string(runtimeName))
+	require.NoError(t, err)
+	t.Setenv("DEVSY_TEST_CONTAINER_RUNTIME", string(runtimeName))
+	t.Setenv("DEVSY_TEST_CONTAINER_STATUS", string(status))
 	dir := t.TempDir()
 	calls := filepath.Join(dir, "calls")
 	script := `#!/bin/sh
 echo "$1" >> "` + calls + `"
 case "$1" in
   inspect)
-    echo '[{"ID":"c1","State":{"Status":"running"}}]'
+    printf '[{"ID":"c1","State":{"Status":"%s"}}]\n' "$DEVSY_TEST_CONTAINER_STATUS"
     ;;
-  stop) ;;
+  unpause) ;;
+  stop)
+    if [ "$DEVSY_TEST_CONTAINER_RUNTIME:$DEVSY_TEST_CONTAINER_STATUS" = podman:paused ] &&
+       ! grep -q '^unpause$' "` + calls + `"; then
+      echo 'container is still paused' >&2
+      exit 1
+    fi
+    ;;
   rm)
     if ! grep -q '^stop$' "` + calls + `"; then
-      echo "cannot remove running container" >&2
+      echo "cannot remove active container" >&2
       exit 1
     fi
     ;;
@@ -389,15 +421,19 @@ esac
 	bin := filepath.Join(dir, "docker-fake")
 	require.NoError(t, os.WriteFile(bin, []byte(script), 0o755)) //nolint:gosec
 
-	d := &dockerDriver{Docker: &docker.DockerHelper{DockerCommand: bin, ContainerID: "c1"}}
+	d := &dockerDriver{
+		Docker: &docker.DockerHelper{DockerCommand: bin, ContainerID: "c1", Runtime: rt},
+	}
 
-	err := d.DeleteDevContainer(context.Background(), "ws1")
-	require.NoError(t, err)
+	require.NoError(t, d.DeleteDevContainer(t.Context(), "ws1"))
 
 	logged, readErr := os.ReadFile(calls) //nolint:gosec // G304: test-controlled path
 	require.NoError(t, readErr)
-	assert.Contains(t, string(logged), "stop\n")
-	assert.Contains(t, string(logged), "rm\n")
+	expected := "inspect\nstop\nrm\n"
+	if runtimeName == docker.RuntimePodman && status == config.ContainerStatusPaused {
+		expected = "inspect\nunpause\nstop\nrm\n"
+	}
+	assert.Equal(t, expected, string(logged))
 }
 
 func TestEnsureContainerRunning_PausedUnpausesNotRestarts(t *testing.T) {
