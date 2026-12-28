@@ -3,7 +3,6 @@ package apple
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
 )
 
 type streamingClient struct {
@@ -84,7 +84,7 @@ func invocationRecords(recs []workspacelogs.Record) []workspacelogs.Record {
 }
 
 func TestExecuteBuildRetainsOutputAtWarnLevel(t *testing.T) {
-	logs := log.InitTestObserved(t, slog.LevelWarn)
+	logs := log.InitTestObserved(t, zapcore.WarnLevel)
 	ctx, store, runID := recordedContext(t)
 	d := &appleDriver{Apple: &streamingClient{stdout: "built layer\n", stderr: "warning text"}}
 
@@ -103,7 +103,7 @@ func TestExecuteBuildRetainsOutputAtWarnLevel(t *testing.T) {
 }
 
 func TestExecuteBuildFailureKeepsErrorTail(t *testing.T) {
-	log.InitTestObserved(t, slog.LevelWarn)
+	log.InitTestObserved(t, zapcore.WarnLevel)
 	ctx, store, runID := recordedContext(t)
 	cause := errors.New("exit status 2")
 	d := &appleDriver{Apple: &streamingClient{stderr: "no space left\n", err: cause}}
@@ -121,7 +121,7 @@ func TestExecuteBuildFailureKeepsErrorTail(t *testing.T) {
 }
 
 func TestExecuteBuildCanceledIsRecorded(t *testing.T) {
-	log.InitTestObserved(t, slog.LevelWarn)
+	log.InitTestObserved(t, zapcore.WarnLevel)
 	ctx, store, runID := recordedContext(t)
 	ctx, cancel := context.WithCancel(ctx)
 	cancel()
@@ -136,7 +136,7 @@ func TestExecuteBuildCanceledIsRecorded(t *testing.T) {
 }
 
 func TestExecuteBuildWithoutRecorderLogsOnly(t *testing.T) {
-	logs := log.InitTestObserved(t, slog.LevelInfo)
+	logs := log.InitTestObserved(t, zapcore.InfoLevel)
 	d := &appleDriver{Apple: &streamingClient{stdout: "plain\n"}}
 
 	require.NoError(t, d.executeBuild(t.Context(), &build.BuildOptions{}, ""))

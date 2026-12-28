@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log/slog"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -12,6 +11,8 @@ import (
 
 	"github.com/devsy-org/devsy/internal/goleaktest"
 	"github.com/devsy-org/devsy/pkg/log"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestMain(m *testing.M) {
@@ -322,9 +323,9 @@ func TestRunPairLogsParentCancellationDetails(t *testing.T) {
 	}
 }
 
-func capturePipeBridgeLogs(t *testing.T) *log.ObservedLogs {
+func capturePipeBridgeLogs(t *testing.T) *observer.ObservedLogs {
 	t.Helper()
-	return log.InitTestObserved(t, slog.LevelDebug)
+	return log.InitTestObserved(t, zapcore.DebugLevel)
 }
 
 func TestRunPairPipesClosedAfterReturn(t *testing.T) {

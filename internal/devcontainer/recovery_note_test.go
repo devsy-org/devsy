@@ -1,17 +1,17 @@
 package devcontainer
 
 import (
-	"log/slog"
 	"testing"
 
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/assert"
+	"go.uber.org/zap/zapcore"
 )
 
 func TestReusingARecoveryContainerSaysHowToRebuild(t *testing.T) {
-	logs := log.InitTestObserved(t, slog.LevelWarn)
+	logs := log.InitTestObserved(t, zapcore.WarnLevel)
 	r := &runner{}
 
 	r.noteRecoveryContainer(&config.ContainerDetails{})

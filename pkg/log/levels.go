@@ -25,7 +25,7 @@ var validLevels = [...]string{
 	LevelTraceName,
 }
 
-func LevelFromString(value string) (slog.Level, bool) {
+func parseLevel(value string) (slog.Level, bool) {
 	level, ok := logging.ParseLevel(value)
 	if !ok {
 		return slog.LevelError, false

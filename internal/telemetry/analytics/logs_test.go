@@ -1,16 +1,16 @@
 package analytics
 
 import (
-	"log/slog"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/log"
+	"go.uber.org/zap/zapcore"
 )
 
 func TestLogsSayDevsyAnalytics(t *testing.T) {
-	logs := log.InitTestObserved(t, slog.LevelDebug)
+	logs := log.InitTestObserved(t, zapcore.DebugLevel)
 
 	prevKey, prevDry := apiKey, Dry
 	t.Cleanup(func() { apiKey, Dry = prevKey, prevDry })

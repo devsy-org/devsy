@@ -2,17 +2,16 @@ package external
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
-	"github.com/devsy-org/devsy/logging"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/runtime-sdk/conformance/fake"
+	"go.uber.org/zap/zapcore"
 )
 
 func (s *HostSuite) TestDebugKeepsRuntimeDiagnosticsWithoutHelperShutdownNoise() {
 	s.T().Setenv("FIXTURE_TOKEN", "private-startup-canary")
-	observed := log.InitTestObserved(s.T(), slog.LevelDebug)
+	observed := log.InitTestObserved(s.T(), zapcore.DebugLevel)
 	host := s.host("stream-startup-stderr")
 	s.NotEmpty(host.Info().RuntimeName)
 
@@ -26,7 +25,7 @@ func (s *HostSuite) TestDebugKeepsRuntimeDiagnosticsWithoutHelperShutdownNoise()
 }
 
 func (s *HostSuite) TestTraceKeepsHelperLifecycleDiagnostics() {
-	observed := log.InitTestObserved(s.T(), logging.LevelTrace)
+	observed := log.InitTestObserved(s.T(), zapcore.DebugLevel-1)
 	host := s.host(fake.Normal)
 	s.NotEmpty(host.Info().RuntimeName)
 
@@ -38,7 +37,7 @@ func (s *HostSuite) TestTraceKeepsHelperLifecycleDiagnostics() {
 }
 
 func (s *HostSuite) TestDebugKeepsUnexpectedHelperExitDiagnostics() {
-	observed := log.InitTestObserved(s.T(), slog.LevelDebug)
+	observed := log.InitTestObserved(s.T(), zapcore.DebugLevel)
 	_, err := s.newHost(context.Background(), fake.CrashBeforeHandshake, startupTimeout)
 	s.Require().Error(err)
 	s.Positive(observed.FilterMessageSnippet("plugin process exited").Len())

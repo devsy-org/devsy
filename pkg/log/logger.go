@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -247,14 +248,14 @@ func resolveExplicitLevel(cfg Config) (slog.Level, bool) {
 
 func resolveConfiguredLevel(explicit, fallback string) (slog.Level, bool) {
 	if explicit != "" {
-		return LevelFromString(explicit)
+		return parseLevel(explicit)
 	}
 	if fallback != "" {
-		if level, ok := LevelFromString(fallback); ok {
+		if level, ok := parseLevel(fallback); ok {
 			return level, true
 		}
 	}
-	level, _ := LevelFromString(DefaultLevel)
+	level, _ := parseLevel(DefaultLevel)
 	return level, true
 }
 
@@ -265,7 +266,7 @@ func SetLevel(name string) error {
 	if name == "" {
 		return nil
 	}
-	parsed, ok := LevelFromString(name)
+	parsed, ok := parseLevel(name)
 	if !ok {
 		return fmt.Errorf("invalid log level %q, expected one of: %s",
 			name, strings.Join(ValidLevels(), ", "))
@@ -296,11 +297,6 @@ func colorEnabled() bool {
 	return term.IsTerminal(int(os.Stderr.Fd()))
 }
 
-// Underlying returns the raw *slog.Logger for advanced use cases.
-func Underlying() *slog.Logger {
-	return current.Load()
-}
-
 // Sync flushes any buffered log entries. Call before process exit.
 func Sync() error {
 	writers := outputs.Load()
@@ -320,13 +316,18 @@ func Debugf(format string, args ...any) { logf(slog.LevelDebug, format, args) }
 func Infof(format string, args ...any)  { logf(slog.LevelInfo, format, args) }
 func Warnf(format string, args ...any)  { logf(slog.LevelWarn, format, args) }
 func Errorf(format string, args ...any) { logf(slog.LevelError, format, args) }
-func Fatalf(format string, args ...any) { logf(logging.LevelFatal, format, args); exit() }
+func Fatalf(format string, args ...any) {
+	if len(args) > 0 {
+		format = fmt.Sprintf(format, args...)
+	}
+	fatal(format)
+}
 
 func Debug(args ...any) { logArgs(slog.LevelDebug, args) }
 func Info(args ...any)  { logArgs(slog.LevelInfo, args) }
 func Warn(args ...any)  { logArgs(slog.LevelWarn, args) }
 func Error(args ...any) { logArgs(slog.LevelError, args) }
-func Fatal(args ...any) { logArgs(logging.LevelFatal, args); exit() }
+func Fatal(args ...any) { fatal(fmt.Sprint(args...)) }
 
 func Debugw(msg string, keysAndValues ...any) { logw(slog.LevelDebug, msg, keysAndValues) }
 func Infow(msg string, keysAndValues ...any)  { logw(slog.LevelInfo, msg, keysAndValues) }
@@ -357,7 +358,8 @@ func logArgs(level slog.Level, args []any) {
 	}
 }
 
-func exit() {
+func fatal(msg string) {
+	logw(logging.LevelFatal, msg, []any{"stacktrace", string(debug.Stack())})
 	_ = Sync()
 	os.Exit(1)
 }

@@ -5,7 +5,6 @@ package tunnel
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
 )
 
 const (
@@ -103,7 +103,7 @@ func TestUpdateConfigIterations(t *testing.T) {
 
 func assertUpdateConfigCase(t *testing.T, tc updateConfigCase) {
 	t.Helper()
-	logs := log.InitTestObserved(t, slog.LevelError)
+	logs := log.InitTestObserved(t, zapcore.ErrorLevel)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "agent")
 	record := filepath.Join(dir, "runs")

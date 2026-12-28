@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +14,9 @@ import (
 	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/suite"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 const (
@@ -33,7 +35,7 @@ func (c call) isListExtensions() bool {
 
 type OpenSuite struct {
 	suite.Suite
-	logs     *log.ObservedLogs
+	logs     *observer.ObservedLogs
 	calls    []call
 	uris     []string
 	launcher hostLauncher
@@ -46,7 +48,7 @@ func TestOpenSuite(t *testing.T) {
 }
 
 func (s *OpenSuite) SetupTest() {
-	s.logs = log.InitTestObserved(s.T(), slog.LevelDebug)
+	s.logs = log.InitTestObserved(s.T(), zapcore.DebugLevel)
 	s.calls = nil
 	s.uris = nil
 	s.uriErr = nil
@@ -113,12 +115,12 @@ func (s *OpenSuite) TestCLISuccessDispatchesOnceWithCorrelation() {
 	s.Require().NotEmpty(operationID)
 	s.Len(s.calls, 2)
 	s.Empty(s.uris)
-	dispatched := s.records(slog.LevelInfo)
+	dispatched := s.records(zapcore.InfoLevel)
 	s.Require().Len(dispatched, 1)
 	s.Equal(operationID, dispatched[0].ContextMap()["operation"])
 	s.Equal(string(FlavorCodium), dispatched[0].ContextMap()["flavor"])
 	s.Equal(routeCLI, dispatched[0].ContextMap()["route"])
-	resolved := s.logs.FilterField(slog.String("cli_kind", "no extension")).All()
+	resolved := s.logs.FilterField(zap.String("cli_kind", "no extension")).All()
 	s.Require().Len(resolved, 1)
 	s.Equal(stageResolve, resolved[0].ContextMap()["stage"])
 }
@@ -138,13 +140,13 @@ func (s *OpenSuite) TestCLIFailureFallsBackAndKeepsCauseAndCorrelation() {
 	s.Require().Len(s.uris, 1)
 	s.Contains(s.uris[0], "codium://vscode-remote/")
 
-	failed := s.records(slog.LevelWarn)
+	failed := s.records(zapcore.WarnLevel)
 	s.Require().Len(failed, 1)
 	s.Equal(operationID, failed[0].ContextMap()["operation"])
 	s.Equal(routeCLI, failed[0].ContextMap()["route"])
 	s.Equal(stageCLIDispatch, failed[0].ContextMap()["stage"])
 
-	dispatched := s.records(slog.LevelInfo)
+	dispatched := s.records(zapcore.InfoLevel)
 	s.Require().Len(dispatched, 1)
 	s.Equal(operationID, dispatched[0].ContextMap()["operation"])
 	s.Equal(routeURI, dispatched[0].ContextMap()["route"])
@@ -162,14 +164,14 @@ func (s *OpenSuite) TestBothRoutesFailingKeepsCausesAndLogsBothFailures() {
 	s.Require().Error(err)
 	s.ErrorIs(err, cliCause)
 	s.ErrorIs(err, uriCause)
-	failed := s.records(slog.LevelWarn)
+	failed := s.records(zapcore.WarnLevel)
 	s.Require().Len(failed, 2)
 	for _, entry := range failed {
 		s.Equal(operationID, entry.ContextMap()["operation"])
 	}
 	s.Equal(stageListExtensions, failed[0].ContextMap()["stage"])
 	s.Equal(stageURIDispatch, failed[1].ContextMap()["stage"])
-	s.Empty(s.records(slog.LevelInfo))
+	s.Empty(s.records(zapcore.InfoLevel))
 }
 
 func (s *OpenSuite) TestCancelledCLIDoesNotOpenURI() {
@@ -193,7 +195,7 @@ func (s *OpenSuite) TestMissingCLIFallsBackToURI() {
 	s.Require().NoError(err)
 	s.Empty(s.calls)
 	s.Len(s.uris, 1)
-	failed := s.records(slog.LevelWarn)
+	failed := s.records(zapcore.WarnLevel)
 	s.Require().Len(failed, 1)
 	s.Equal(stageResolve, failed[0].ContextMap()["stage"])
 }
@@ -394,7 +396,7 @@ printf '%s\n' "$@" > "$DEVSY_TEST_ARGV_FILE"
 	s.Require().NoError(err)
 	s.Equal("--disable-extension\nms-vscode-remote.remote-containers\n--new-window\n"+
 		"--folder-uri\nvscode-remote://ssh-remote+ws.devsy/workspaces/a%20b/%E9%9B%AA\n", string(argv))
-	s.Empty(s.records(slog.LevelWarn))
+	s.Empty(s.records(zapcore.WarnLevel))
 }
 
 func (s *OpenSuite) assertEditorOutputOmitted(
@@ -412,7 +414,7 @@ func (s *OpenSuite) assertEditorOutputOmitted(
 	s.NotContains(logged, "Alice")
 	s.NotContains(logged, "alice")
 	s.ErrorIs(err, leaky)
-	failed := s.records(slog.LevelWarn)
+	failed := s.records(zapcore.WarnLevel)
 	s.Require().Len(failed, 2)
 	s.Equal(failedStage, failed[0].ContextMap()["stage"])
 	s.Equal(stageURIDispatch, failed[1].ContextMap()["stage"])
@@ -438,7 +440,7 @@ func (s *OpenSuite) openInOperation(params OpenParams) (operationID string, err 
 	return operationID, err
 }
 
-func (s *OpenSuite) records(level slog.Level) []log.LoggedEntry {
+func (s *OpenSuite) records(level zapcore.Level) []observer.LoggedEntry {
 	return s.logs.FilterLevelExact(level).AllUntimed()
 }
 

@@ -3,7 +3,6 @@ package setup
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"maps"
 	"os/user"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
 )
 
 type recordedRun struct {
@@ -234,7 +234,7 @@ func TestRecordsSilentSuccessHasNoOutput(t *testing.T) {
 }
 
 func TestRecordsOutputAtQuietLogLevel(t *testing.T) {
-	log.InitTestObserved(t, slog.LevelError)
+	log.InitTestObserved(t, zapcore.ErrorLevel)
 	run := newRecordedRun(t)
 	p := testParams(t, run.ctx, types.LifecycleHook{"": {"echo kept"}})
 

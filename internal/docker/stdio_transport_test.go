@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -25,6 +24,7 @@ import (
 	dockerclient "github.com/docker/docker/client"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"go.uber.org/zap/zapcore"
 )
 
 const (
@@ -299,7 +299,7 @@ func TestDockerCapturedFailureMasksEscapedJSONValues(t *testing.T) {
 func TestDockerStartMasksSupplementalDiagnostics(t *testing.T) {
 	executable, err := os.Executable()
 	require.NoError(t, err)
-	observed := log.InitTestObserved(t, slog.LevelDebug)
+	observed := log.InitTestObserved(t, zapcore.DebugLevel)
 	helper := &DockerHelper{
 		DockerCommand: executable,
 		Environment: []string{

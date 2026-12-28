@@ -19,20 +19,23 @@ const timestampLayout = "2006-01-02T15:04:05.000Z0700"
 func newHandler(format string, out io.Writer) slog.Handler {
 	switch resolveFormat(format) {
 	case formatJSON:
-		return slog.NewJSONHandler(out, handlerOptions(timestampLayout))
+		return slog.NewJSONHandler(out, handlerOptions(formatJSON, timestampLayout))
 	case "logfmt":
-		return slog.NewTextHandler(out, handlerOptions(time.RFC3339))
+		return slog.NewTextHandler(out, handlerOptions("logfmt", time.RFC3339))
 	default:
 		return &consoleHandler{out: out, color: colorEnabled()}
 	}
 }
 
-func handlerOptions(layout string) *slog.HandlerOptions {
+func handlerOptions(format, layout string) *slog.HandlerOptions {
 	return &slog.HandlerOptions{
 		Level: levelVar,
 		ReplaceAttr: func(groups []string, attr slog.Attr) slog.Attr {
 			if len(groups) == 0 {
 				attr = envelopeAttr(attr, layout)
+			}
+			if format == formatJSON && attr.Value.Kind() == slog.KindDuration {
+				return slog.Float64(attr.Key, attr.Value.Duration().Seconds())
 			}
 			return readableAttr(attr)
 		},
@@ -60,11 +63,11 @@ func readableAttr(attr slog.Attr) slog.Attr {
 	if attr.Value.Kind() != slog.KindAny {
 		return attr
 	}
-	switch value := attr.Value.Any().(type) {
+	switch attr.Value.Any().(type) {
 	case error, json.Marshaler:
 		return attr
 	case fmt.Stringer:
-		return slog.String(attr.Key, value.String())
+		return slog.String(attr.Key, fmt.Sprint(attr.Value.Any()))
 	default:
 		return attr
 	}
@@ -81,6 +84,7 @@ func (h *consoleHandler) Enabled(_ context.Context, level slog.Level) bool {
 }
 
 func (h *consoleHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	attrs = captureAttrs(attrs)
 	return h.derive(func(next slog.Handler) slog.Handler { return next.WithAttrs(attrs) })
 }
 
@@ -109,9 +113,11 @@ func (h *consoleHandler) derive(step func(slog.Handler) slog.Handler) slog.Handl
 
 func (h *consoleHandler) fields(ctx context.Context, record slog.Record) (string, error) {
 	var buf bytes.Buffer
+	envelope := map[string]bool{}
 	var handler slog.Handler = slog.NewJSONHandler(&buf, &slog.HandlerOptions{
 		ReplaceAttr: func(groups []string, attr slog.Attr) slog.Attr {
-			if len(groups) == 0 && isEnvelopeKey(attr.Key) {
+			if len(groups) == 0 && envelope[attr.Key] {
+				delete(envelope, attr.Key)
 				return slog.Attr{}
 			}
 			return readableAttr(attr)
@@ -120,14 +126,25 @@ func (h *consoleHandler) fields(ctx context.Context, record slog.Record) (string
 	for _, step := range h.derived {
 		handler = step(handler)
 	}
+	envelope[slog.LevelKey] = true
+	envelope[slog.MessageKey] = true
+	record.Time = time.Time{}
 	if err := handler.Handle(ctx, record); err != nil {
 		return "", err
 	}
 	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
-func isEnvelopeKey(key string) bool {
-	return key == slog.TimeKey || key == slog.LevelKey || key == slog.MessageKey
+func captureAttrs(attrs []slog.Attr) []slog.Attr {
+	captured := make([]slog.Attr, len(attrs))
+	for i, attr := range attrs {
+		attr.Value = attr.Value.Resolve()
+		if attr.Value.Kind() == slog.KindGroup {
+			attr.Value = slog.GroupValue(captureAttrs(attr.Value.Group())...)
+		}
+		captured[i] = readableAttr(attr)
+	}
+	return captured
 }
 
 func (h *consoleHandler) levelLabel(level slog.Level) string {

@@ -9,6 +9,7 @@ import (
 	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
 )
 
 func TestJSONLogStreamerRedactsCapturedLines(t *testing.T) {
@@ -48,7 +49,7 @@ func TestJSONLogStreamerCombinesConfiguredAndEnvironmentRedaction(t *testing.T) 
 
 func streamTestOutput(t *testing.T, input string, options StreamerOptions) []observerEntry {
 	t.Helper()
-	logs := InitTestObserved(t, slog.LevelDebug)
+	logs := InitTestObserved(t, zapcore.DebugLevel)
 	streamer := NewJSONLogStreamer(options)
 	_, err := streamer.Write([]byte(input))
 	require.NoError(t, err)
@@ -63,7 +64,7 @@ func streamTestOutput(t *testing.T, input string, options StreamerOptions) []obs
 }
 
 type observerEntry struct {
-	Level   slog.Level
+	Level   zapcore.Level
 	Message string
 }
 
@@ -74,7 +75,7 @@ func TestJSONLogStreamerStructuredLogPreservesLevel(t *testing.T) {
 		StreamerOptions{FallbackLevel: LevelInfo},
 	)
 	require.Len(t, entries, 1)
-	assert.Equal(t, slog.LevelDebug, entries[0].Level)
+	assert.Equal(t, zapcore.DebugLevel, entries[0].Level)
 	assert.Equal(t, "received docker credentials post data: bytes=23", entries[0].Message)
 	assert.NotContains(t, entries[0].Message, `{"level":"debug"`)
 }
@@ -89,7 +90,7 @@ func TestJSONLogStreamerSupportsMessageField(t *testing.T) {
 	)
 
 	require.Len(t, entries, 1)
-	assert.Equal(t, slog.LevelWarn, entries[0].Level)
+	assert.Equal(t, zapcore.WarnLevel, entries[0].Level)
 	assert.Equal(t, "example warning", entries[0].Message)
 }
 
@@ -102,7 +103,7 @@ func TestJSONLogStreamerUnknownLevelUsesFallback(t *testing.T) {
 	)
 
 	require.Len(t, entries, 1)
-	assert.Equal(t, slog.LevelInfo, entries[0].Level)
+	assert.Equal(t, zapcore.InfoLevel, entries[0].Level)
 	assert.Equal(t, line, entries[0].Message)
 }
 
@@ -115,7 +116,7 @@ func TestJSONLogStreamerPlainTextUsesFallbackLevel(t *testing.T) {
 		},
 	)
 	require.Len(t, entries, 1)
-	assert.Equal(t, slog.LevelInfo, entries[0].Level)
+	assert.Equal(t, zapcore.InfoLevel, entries[0].Level)
 	assert.Equal(t, "#12 [4/8] RUN apt-get update", entries[0].Message)
 }
 
@@ -128,7 +129,7 @@ func TestJSONLogStreamerMalformedJSONUsesFallbackLevel(t *testing.T) {
 	)
 
 	require.Len(t, entries, 1)
-	assert.Equal(t, slog.LevelInfo, entries[0].Level)
+	assert.Equal(t, zapcore.InfoLevel, entries[0].Level)
 	assert.Equal(t, line, entries[0].Message)
 }
 
@@ -145,11 +146,11 @@ func TestJSONLogStreamerMixedStream(t *testing.T) {
 	)
 
 	require.Len(t, entries, 3)
-	assert.Equal(t, slog.LevelInfo, entries[0].Level)
+	assert.Equal(t, zapcore.InfoLevel, entries[0].Level)
 	assert.Equal(t, "#1 loading build definition", entries[0].Message)
-	assert.Equal(t, slog.LevelDebug, entries[1].Level)
+	assert.Equal(t, zapcore.DebugLevel, entries[1].Level)
 	assert.Equal(t, "received docker credentials post data: bytes=23", entries[1].Message)
-	assert.Equal(t, slog.LevelInfo, entries[2].Level)
+	assert.Equal(t, zapcore.InfoLevel, entries[2].Level)
 	assert.Equal(t, "#2 building image", entries[2].Message)
 }
 
@@ -163,7 +164,7 @@ func TestJSONLogStreamerNoDoubleWrappedStructuredOutput(t *testing.T) {
 	)
 
 	require.Len(t, entries, 1)
-	assert.Equal(t, slog.LevelDebug, entries[0].Level)
+	assert.Equal(t, zapcore.DebugLevel, entries[0].Level)
 	assert.NotContains(t, entries[0].Message, `{"level":"debug"`)
 }
 
@@ -178,7 +179,7 @@ func TestJSONLogStreamerTabDelimitedLevelPrefix(t *testing.T) {
 	)
 
 	require.Len(t, entries, 1)
-	assert.Equal(t, slog.LevelDebug, entries[0].Level)
+	assert.Equal(t, zapcore.DebugLevel, entries[0].Level)
 	assert.Equal(
 		t,
 		"2026-09-01T08:27:30.002Z\tDEBUG\tcredential request received",
@@ -187,7 +188,7 @@ func TestJSONLogStreamerTabDelimitedLevelPrefix(t *testing.T) {
 }
 
 func TestJSONLogStreamerCaptureLinesIsBounded(t *testing.T) {
-	logs := InitTestObserved(t, slog.LevelDebug)
+	logs := InitTestObserved(t, zapcore.DebugLevel)
 	streamer := NewJSONLogStreamer(StreamerOptions{
 		FallbackLevel: LevelInfo,
 		CaptureLines:  1,
@@ -249,13 +250,13 @@ func TestJSONLogStreamerUnknownJSONAsDebug(t *testing.T) {
 		name         string
 		line         string
 		debugUnknown bool
-		wantLevel    slog.Level
+		wantLevel    zapcore.Level
 		wantMessage  string
 	}{
-		{"unknown_level_as_debug", unknownLevel, true, slog.LevelDebug, "unknown level"},
-		{"unknown_level_as_fallback", unknownLevel, false, slog.LevelInfo, unknownLevel},
-		{"missing_level_as_debug", missingLevel, true, slog.LevelDebug, "missing level"},
-		{"missing_level_as_fallback", missingLevel, false, slog.LevelInfo, missingLevel},
+		{"unknown_level_as_debug", unknownLevel, true, zapcore.DebugLevel, "unknown level"},
+		{"unknown_level_as_fallback", unknownLevel, false, zapcore.InfoLevel, unknownLevel},
+		{"missing_level_as_debug", missingLevel, true, zapcore.DebugLevel, "missing level"},
+		{"missing_level_as_fallback", missingLevel, false, zapcore.InfoLevel, missingLevel},
 	}
 
 	for _, tt := range tests {
@@ -278,31 +279,31 @@ func TestJSONLogStreamerJSONWithPrefixDetection(t *testing.T) {
 	tests := []struct {
 		name        string
 		line        string
-		wantLevel   slog.Level
+		wantLevel   zapcore.Level
 		wantMessage string
 	}{
 		{
 			name:        "recognized_json_wins_over_matching_prefix",
 			line:        `{"msg":"prefix: WARN something","level":"error"}`,
-			wantLevel:   slog.LevelError,
+			wantLevel:   zapcore.ErrorLevel,
 			wantMessage: "prefix: WARN something",
 		},
 		{
 			name:        "unknown_json_without_matching_prefix_uses_fallback",
 			line:        unknownLevel,
-			wantLevel:   slog.LevelInfo,
+			wantLevel:   zapcore.InfoLevel,
 			wantMessage: unknownLevel,
 		},
 		{
 			name:        "rejected_json_reaches_prefix_route",
 			line:        rejectedPrefixJSON,
-			wantLevel:   slog.LevelWarn,
+			wantLevel:   zapcore.WarnLevel,
 			wantMessage: rejectedPrefixJSON,
 		},
 		{
 			name:        "empty_message_json_uses_fallback",
 			line:        emptyMessageJSON,
-			wantLevel:   slog.LevelInfo,
+			wantLevel:   zapcore.InfoLevel,
 			wantMessage: emptyMessageJSON,
 		},
 	}
@@ -328,7 +329,7 @@ func TestJSONLogStreamerRecognizedInfoJSONIgnoresErrorFallbackLevel(t *testing.T
 	)
 
 	require.Len(t, entries, 1)
-	assert.Equal(t, slog.LevelInfo, entries[0].Level)
+	assert.Equal(t, zapcore.InfoLevel, entries[0].Level)
 	assert.Equal(t, "structured info", entries[0].Message)
 }
 
@@ -349,7 +350,7 @@ func TestJSONLogStreamerUndecodableLineWithUnknownJSONAsDebug(t *testing.T) {
 				TreatUnknownJSONAsDebug: true,
 			})
 			require.Len(t, entries, 1)
-			assert.Equal(t, slog.LevelError, entries[0].Level)
+			assert.Equal(t, zapcore.ErrorLevel, entries[0].Level)
 			assert.Equal(t, tt.line, entries[0].Message)
 		})
 	}
@@ -361,19 +362,19 @@ func TestJSONLogStreamerLevelPrefixRouting(t *testing.T) {
 		name         string
 		line         string
 		detectPrefix bool
-		wantLevel    slog.Level
+		wantLevel    zapcore.Level
 	}{
-		{"warn_prefix_enabled", warnLine, true, slog.LevelWarn},
-		{"warn_prefix_disabled", warnLine, false, slog.LevelInfo},
+		{"warn_prefix_enabled", warnLine, true, zapcore.WarnLevel},
+		{"warn_prefix_disabled", warnLine, false, zapcore.InfoLevel},
 		{
 			"error_prefix_enabled",
 			"2026-09-01T08:27:30Z ERROR something failed",
 			true,
-			slog.LevelError,
+			zapcore.ErrorLevel,
 		},
-		{"unrecognized_level", "2026-09-01T08:27:30Z NOTICE something", true, slog.LevelInfo},
-		{"untimestamped_warn", "WARN something", true, slog.LevelInfo},
-		{"first_field_without_colon", "build WARN something", true, slog.LevelInfo},
+		{"unrecognized_level", "2026-09-01T08:27:30Z NOTICE something", true, zapcore.InfoLevel},
+		{"untimestamped_warn", "WARN something", true, zapcore.InfoLevel},
+		{"first_field_without_colon", "build WARN something", true, zapcore.InfoLevel},
 	}
 
 	for _, tt := range tests {
@@ -391,7 +392,7 @@ func TestJSONLogStreamerLevelPrefixRouting(t *testing.T) {
 
 func logLineTestOutput(t *testing.T, line string) []observerEntry {
 	t.Helper()
-	logs := InitTestObserved(t, slog.LevelDebug)
+	logs := InitTestObserved(t, zapcore.DebugLevel)
 	streamer := NewJSONLogStreamer(StreamerOptions{FallbackLevel: LevelInfo})
 	streamer.LogLine(line)
 	require.NoError(t, streamer.Close())
@@ -426,15 +427,15 @@ func TestJSONLogStreamerLogLineNormalizesInput(t *testing.T) {
 	tests := []struct {
 		name        string
 		line        string
-		wantLevel   slog.Level
+		wantLevel   zapcore.Level
 		wantMessage string
 	}{
-		{"removes_carriage_returns", "hello\rworld\r", slog.LevelInfo, "helloworld"},
-		{"trims_spaces", "  padded  ", slog.LevelInfo, "padded"},
+		{"removes_carriage_returns", "hello\rworld\r", zapcore.InfoLevel, "helloworld"},
+		{"trims_spaces", "  padded  ", zapcore.InfoLevel, "padded"},
 		{
 			"decodes_json_after_cleanup",
 			" \r{\"level\":\"warn\",\"msg\":\"padded\r JSON\"}\r ",
-			slog.LevelWarn,
+			zapcore.WarnLevel,
 			"padded JSON",
 		},
 	}

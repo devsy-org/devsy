@@ -3,7 +3,6 @@ package setup
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/exec"
 	"os/user"
@@ -18,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"go.uber.org/zap/zapcore"
 )
 
 const (
@@ -619,7 +619,7 @@ func (s *LifecycleHookTestSuite) TestPhaseHasCommandsTrueRunFunc() {
 
 func (s *LifecycleHookTestSuite) TestWaitForEmptyPhaseLogsWarning() {
 	t := s.T()
-	logs := log.InitTestObserved(t, slog.LevelDebug)
+	logs := log.InitTestObserved(t, zapcore.DebugLevel)
 
 	all := makeTestPhaseHooks()
 	phase := PhaseUpdateContent

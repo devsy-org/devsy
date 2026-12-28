@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/credentials"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestServicePreparationWaitsForInstallAndServingWithoutEndingLifetime(t *testing.T) {
@@ -177,7 +178,7 @@ func TestServicePreparationReportsFailureThroughoutServiceLifetime(t *testing.T)
 
 func assertFailureLifetime(t *testing.T, tc failureLifetimeCase) {
 	t.Helper()
-	logs := log.InitTestObserved(t, slog.LevelWarn)
+	logs := log.InitTestObserved(t, zapcore.WarnLevel)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	fail := make(chan struct{})
@@ -214,7 +215,7 @@ func failureLifetimeRunner(tc failureLifetimeCase, fail <-chan struct{}) service
 	}
 }
 
-func requireUnexpectedStopLogged(t *testing.T, logs *log.ObservedLogs) {
+func requireUnexpectedStopLogged(t *testing.T, logs *observer.ObservedLogs) {
 	t.Helper()
 	require.Eventually(
 		t,

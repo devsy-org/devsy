@@ -2,18 +2,18 @@ package log
 
 import (
 	"fmt"
-	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
 )
 
 func relayedRecord(t *testing.T, line string) (message string, fields map[string]any) {
 	t.Helper()
-	logs := InitTestObserved(t, slog.LevelDebug)
+	logs := InitTestObserved(t, zapcore.DebugLevel)
 	streamer := NewJSONLogStreamer(StreamerOptions{})
 	streamer.LogLine(line)
 	require.NoError(t, streamer.Close())
@@ -51,7 +51,7 @@ func TestStreamerMasksCredentialFields(t *testing.T) {
 }
 
 func TestJSONStreamKeepsStructuredFields(t *testing.T) {
-	logs := InitTestObserved(t, slog.LevelDebug)
+	logs := InitTestObserved(t, zapcore.DebugLevel)
 	ReadJSONStream(strings.NewReader(`{"level":"info","msg":"started","workspace":"api"}` + "\n"))
 
 	require.Equal(t, 1, logs.Len())
@@ -69,7 +69,7 @@ func TestStreamerMasksConfiguredSecretsThatJSONEscapes(t *testing.T) {
 		"line":  func(s *JSONLogStreamer) error { s.LogLine(line); return nil },
 	} {
 		t.Run(name, func(t *testing.T) {
-			logs := InitTestObserved(t, slog.LevelDebug)
+			logs := InitTestObserved(t, zapcore.DebugLevel)
 			streamer := NewJSONLogStreamer(options)
 			require.NoError(t, feed(streamer))
 			require.NoError(t, streamer.Close())
@@ -98,7 +98,7 @@ func TestStreamerMasksCredentialFieldNamedLikeASecret(t *testing.T) {
 		"line":  func(s *JSONLogStreamer) error { s.LogLine(line); return nil },
 	} {
 		t.Run(name, func(t *testing.T) {
-			logs := InitTestObserved(t, slog.LevelDebug)
+			logs := InitTestObserved(t, zapcore.DebugLevel)
 			streamer := NewJSONLogStreamer(StreamerOptions{
 				CaptureLines: 1,
 				Redactor:     secretmask.NewRedactor([]string{"PASSWORD=token"}),
@@ -115,7 +115,7 @@ func TestStreamerMasksCredentialFieldNamedLikeASecret(t *testing.T) {
 }
 
 func TestStreamerCaptureMasksEscapedSecrets(t *testing.T) {
-	InitTestObserved(t, slog.LevelDebug)
+	InitTestObserved(t, zapcore.DebugLevel)
 	streamer := NewJSONLogStreamer(StreamerOptions{
 		CaptureLines: 3,
 		Redactor:     secretmask.NewRedactor([]string{`PASSWORD=relay"secret123`}),
@@ -133,7 +133,7 @@ func TestStreamerCaptureMasksEscapedSecrets(t *testing.T) {
 }
 
 func TestStreamerCaptureDropsRecordsItCannotMask(t *testing.T) {
-	InitTestObserved(t, slog.LevelDebug)
+	InitTestObserved(t, zapcore.DebugLevel)
 	streamer := NewJSONLogStreamer(StreamerOptions{
 		CaptureLines: 1,
 		Redactor:     secretmask.NewRedactor([]string{`A=":"`, `B=relay"secret123`}),
