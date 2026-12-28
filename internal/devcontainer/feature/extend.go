@@ -23,6 +23,7 @@ import (
 var (
 	featureSafeIDRegex1 = regexp.MustCompile(`[^\w_]`)
 	featureSafeIDRegex2 = regexp.MustCompile(`^[\d_]+`)
+	featureEnvEscaper   = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 )
 
 const FEATURE_BASE_DOCKERFILE = `
@@ -256,15 +257,18 @@ func getFeatureLayers(containerUser, remoteUser string, features []*config.Featu
 }
 
 func generateContainerEnvs(feature *config.FeatureSet) string {
-	result := []string{}
-	if len(feature.Config.ContainerEnv) == 0 {
-		return ""
+	var result strings.Builder
+	for key, value := range feature.Config.ContainerEnv {
+		if result.Len() > 0 {
+			result.WriteByte('\n')
+		}
+		result.WriteString("ENV ")
+		result.WriteString(key)
+		result.WriteString(`="`)
+		result.WriteString(featureEnvEscaper.Replace(value))
+		result.WriteByte('"')
 	}
-
-	for k, v := range feature.Config.ContainerEnv {
-		result = append(result, fmt.Sprintf("ENV %s=%s", k, v))
-	}
-	return strings.Join(result, "\n")
+	return result.String()
 }
 
 func findContainerUsers(

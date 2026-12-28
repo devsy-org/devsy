@@ -7,6 +7,7 @@ import (
 
 	"github.com/devsy-org/devsy/internal/compose"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -54,6 +55,34 @@ func resolveProject(t *testing.T, r *runner, configDir, composeFile string) (str
 		return "", err
 	}
 	return r.resolveComposeProjectName(helper, project, projFiles)
+}
+
+func TestComposeRunServicesAcceptsExplicitProfileService(t *testing.T) {
+	t.Setenv("COMPOSE_PROFILES", "")
+	r, configDir := newResolveRunner(t)
+	composeFile := writeComposeFile(t, configDir, "compose.yml", `services:
+  app:
+    image: alpine
+  db:
+    image: postgres
+    profiles: [data]
+  db-admin:
+    image: adminer
+    profiles: [data]
+`)
+	parsed := &config.SubstitutedConfig{Config: &config.DevContainerConfig{}}
+	parsed.Config.Service = app
+	parsed.Config.RunServices = []string{"db"}
+
+	project, err := r.loadComposeProject(
+		t.Context(),
+		&compose.ComposeHelper{Version: testComposeVersion},
+		parsed,
+		composeProjectFiles{composeFiles: []string{composeFile}},
+	)
+	require.NoError(t, err)
+	require.Contains(t, project.Services, app)
+	require.Equal(t, []string{app, "db"}, r.onlyRunServices(nil, parsed))
 }
 
 func fileExists(path string) bool {

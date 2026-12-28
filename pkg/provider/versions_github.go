@@ -36,32 +36,65 @@ func ListGitHubReleases(
 	return filterAndSortReleases(releases, includePrerelease), nil
 }
 
+type githubReleasePage struct {
+	releases []githubRelease
+	next     bool
+}
+
 func fetchGitHubReleases(baseURL, org, repo string) ([]githubRelease, error) {
-	url := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=50", baseURL, org, repo)
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	var releases []githubRelease
+	for page := 1; ; page++ {
+		url := fmt.Sprintf("%s/repos/%s/%s/releases?per_page=50&page=%d", baseURL, org, repo, page)
+		result, err := fetchGitHubReleasesPage(url)
+		if err != nil {
+			return nil, err
+		}
+		releases = append(releases, result.releases...)
+		if !result.next {
+			return releases, nil
+		}
+	}
+}
+
+func fetchGitHubReleasesPage(url string) (githubReleasePage, error) {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
 	if err != nil {
-		return nil, err
+		return githubReleasePage{}, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := devsyhttp.GetHTTPClient().Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("github releases request: %w", err)
+		return githubReleasePage{}, fmt.Errorf("github releases request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") == "0" {
-		return nil, clierr.ErrRateLimited
+		return githubReleasePage{}, clierr.ErrRateLimited
 	}
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("github releases %s: %d %s", url, resp.StatusCode, string(body))
+		return githubReleasePage{}, fmt.Errorf(
+			"github releases %s: %d %s", url, resp.StatusCode, string(body),
+		)
 	}
 
 	var releases []githubRelease
 	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
-		return nil, fmt.Errorf("decode github releases: %w", err)
+		return githubReleasePage{}, fmt.Errorf("decode github releases: %w", err)
 	}
-	return releases, nil
+	return githubReleasePage{
+		releases: releases,
+		next:     hasNextReleasePage(resp.Header.Get("Link")),
+	}, nil
+}
+
+func hasNextReleasePage(header string) bool {
+	for link := range strings.SplitSeq(header, ",") {
+		if strings.Contains(link, `rel="next"`) {
+			return true
+		}
+	}
+	return false
 }
 
 func filterAndSortReleases(releases []githubRelease, includePrerelease bool) []ProviderVersion {
