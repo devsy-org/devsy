@@ -34,7 +34,7 @@ func GetImage(ctx context.Context, image string) (v1.Image, error) {
 		return nil, fmt.Errorf("create authentication keychain: %w", err)
 	}
 
-	img, err := remote.Image(ref, remote.WithAuthFromKeychain(keychain))
+	img, err := remote.Image(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(keychain))
 	if err != nil {
 		return nil, fmt.Errorf("retrieve image %s: %w", image, SanitizeRegistryError(err))
 	}
