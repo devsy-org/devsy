@@ -252,6 +252,7 @@ test.describe("Workspace detail flow", () => {
     await page.getByRole("button", { name: /^stop$/i }).click()
     await expect(main).toContainText("Stopping", { timeout: 3000 })
     await expect(main).toContainText("Stopped", { timeout: 10000 })
+    await expect(page.getByRole("button", { name: /^stop$/i })).toHaveCount(0)
 
     await page.getByRole("button", { name: /^start$/i }).click()
     await expect(main).toContainText(/starting|streaming/i, { timeout: 3000 })
