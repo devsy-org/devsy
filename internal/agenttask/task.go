@@ -57,6 +57,8 @@ type Request struct {
 	Agent          string   `json:"agent,omitempty"`
 	Task           string   `json:"task,omitempty"`
 	Command        string   `json:"command,omitempty"`
+	ResumeCommand  string   `json:"resumeCommand,omitempty"`
+	SessionFormat  string   `json:"sessionFormat,omitempty"`
 	Env            []string `json:"env,omitempty"`
 	WaitingExit    int      `json:"waitingExit,omitempty"`
 	LoginExit      int      `json:"loginExit,omitempty"`
@@ -72,6 +74,10 @@ type State struct {
 	Agent          string     `json:"agent,omitempty"`
 	Task           string     `json:"task"`
 	Command        string     `json:"command"`
+	ResumeCommand  string     `json:"resumeCommand,omitempty"`
+	SessionFormat  string     `json:"sessionFormat,omitempty"`
+	SessionID      string     `json:"sessionId,omitempty"`
+	SessionOffset  int64      `json:"sessionOffset,omitempty"`
 	Dir            string     `json:"dir"`
 	Status         Status     `json:"status"`
 	Turn           int        `json:"turn"`

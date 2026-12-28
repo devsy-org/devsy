@@ -158,7 +158,8 @@ func (s Store) begin(request Request) (*State, error) {
 	now := time.Now().UTC()
 	state := &State{
 		Name: request.Name, Agent: request.Agent, Task: request.Task,
-		Command: request.Command, Dir: s.Dir, Status: StatusRunning, Turn: 1,
+		Command: request.Command, ResumeCommand: request.ResumeCommand,
+		SessionFormat: request.SessionFormat, Dir: s.Dir, Status: StatusRunning, Turn: 1,
 		Created: now, Started: now,
 		WaitingExit: request.WaitingExit, LoginExit: request.LoginExit,
 		LoginText: request.LoginText, TimeoutSeconds: request.TimeoutSeconds,
@@ -173,6 +174,9 @@ func (s Store) resume(request Request) (*State, error) {
 	}
 	if state.Active() {
 		return nil, fmt.Errorf("task %s is still running", state.Name)
+	}
+	if state.Status == StatusNoLogin && state.SessionID == "" {
+		state.SessionOffset = state.OutputBytes
 	}
 	state.Status, state.Turn = StatusRunning, state.Turn+1
 	state.Answer, state.Question, state.Error = request.Answer, "", ""
@@ -411,7 +415,7 @@ func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
 	defer func() { _ = out.Close() }()
 	writer := newLineWriter(out, maskedValues())
 
-	cmd := agentCommand(ctx, state, writer)
+	cmd := agentCommand(ctx, state, v.plan(state, writer), writer)
 	if err := cmd.Start(); err != nil {
 		return agentResult{err: err}
 	}
@@ -430,18 +434,20 @@ func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
 	return result
 }
 
-func agentCommand(ctx context.Context, state *State, out io.Writer) *exec.Cmd {
+func agentCommand(ctx context.Context, state *State, next turn, out io.Writer) *exec.Cmd {
 	//nolint:gosec // G204: the agent command the user chose for this task
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), "sh", "-c", state.Command)
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), "sh", "-c", next.command)
 	cmd.Dir = state.Dir
 	cmd.Env = append(os.Environ(),
-		TaskVariable+"="+state.Task,
+		TaskVariable+"="+next.task,
 		AnswerVariable+"="+state.Answer,
 		TurnVariable+"="+strconv.Itoa(state.Turn),
 		NameVariable+"="+state.Name,
+		SessionVariable+"="+next.session,
+		PromptVariable+"="+next.prompt,
 	)
-	if state.Answer != "" {
-		cmd.Stdin = strings.NewReader(state.Answer + "\n")
+	if next.input != "" {
+		cmd.Stdin = strings.NewReader(next.input + "\n")
 	}
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = waitDelay
@@ -489,6 +495,9 @@ func (v Supervisor) settle(state *State, result agentResult) {
 	code := result.code
 	state.ExitCode = &code
 	state.Status, state.Error = classify(state, result)
+	if state.ResumeCommand != "" && state.Status != StatusNoLogin {
+		state.SessionID = v.session(state)
+	}
 	if state.Status == StatusWaiting {
 		state.Question = result.last
 	}

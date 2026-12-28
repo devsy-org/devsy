@@ -48,6 +48,8 @@ const (
 type Agent struct {
 	Name        string   `json:"name"`
 	Command     string   `json:"command"`
+	Resume      string   `json:"resume,omitempty"`
+	Session     string   `json:"session,omitempty"`
 	WaitingExit int      `json:"waitingExit,omitempty"`
 	LoginExit   int      `json:"loginExit,omitempty"`
 	LoginText   []string `json:"loginText,omitempty"`
