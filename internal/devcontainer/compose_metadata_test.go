@@ -25,6 +25,8 @@ const (
 	composeTestEnvFlag       = "--env-file"
 	composeTestOverlayHook   = "overlay"
 	composeEmptyMetadata     = `[{}]`
+	testOverlayMountSource   = "overlay-cache"
+	testOverlayMountTarget   = "/cache"
 )
 
 func TestComposeMetadataContract(t *testing.T) {
@@ -206,6 +208,39 @@ func TestComposeUpOverridePreservesEffectiveLifecycleMetadata(t *testing.T) {
 	require.Equal(t, parsed.Config.PostStartCommand, decoded.Raw[2].PostStartCommand)
 	delete(labels, composeContractLabel)
 	require.Error(t, verifyCreatedComposeContainer(details, file.contract))
+}
+
+func TestComposeOverlayMountPrecedenceAfterLabelReload(t *testing.T) {
+	ctx := t.Context()
+	parsed, chain, _ := composeMetadataFixture(t)
+	feature := &config.Mount{
+		Type: mountTypeVolume, Source: "feature-cache", Target: testOverlayMountTarget,
+	}
+	project := &config.Mount{
+		Type: mountTypeVolume, Source: "project-cache", Target: testOverlayMountTarget,
+	}
+	overlay := &config.Mount{
+		Type: mountTypeVolume, Source: testOverlayMountSource, Target: testOverlayMountTarget,
+	}
+	chain.Raw[0].Mounts = []*config.Mount{feature}
+	chain.Raw[1].Mounts = []*config.Mount{project}
+	parsed.Overlay.Mounts = []*config.Mount{overlay}
+
+	meta, err := resolveComposeOverrideMetadata(ctx, &startContainerParams{
+		parsedConfig: parsed,
+	}, composeExtendResult{imageMetadata: chain})
+	require.NoError(t, err)
+	require.Equal(t, []*config.Mount{overlay}, meta.mergedConfig.Mounts)
+
+	details := &config.ContainerDetails{Config: config.ContainerDetailsConfig{
+		Labels: map[string]string{metadata.ImageMetadataLabel: string(meta.metadataValue)},
+	}}
+	reloaded, err := metadata.GetImageMetadataFromContainer(details, &config.SubstitutionContext{})
+	require.NoError(t, err)
+	parsed.Overlay = nil
+	merged, err := mergeImageMetadataConfig(ctx, parsed, reloaded, "")
+	require.NoError(t, err)
+	require.Equal(t, []*config.Mount{overlay}, merged.Mounts)
 }
 
 func TestComposeResumeCannotFallBackToBuild(t *testing.T) {

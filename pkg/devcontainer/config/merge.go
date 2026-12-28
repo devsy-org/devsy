@@ -64,7 +64,7 @@ func MergeConfiguration(
 
 	// adjust config
 	mergeRuntimeFields(mergedConfig, reversed)
-	mergedConfig.Mounts = mergeMounts(reversed)
+	mergedConfig.Mounts = MergeMounts(imageMetadataEntries)
 	mergeLifecycleHookFields(mergedConfig, reversed)
 	mergeUserAndEnvFields(mergedConfig, reversed, copiedConfig)
 	mergePortsAndShutdownFields(mergedConfig, reversed, copiedConfig)
@@ -433,19 +433,30 @@ func forwardPortKey(port string) string {
 	return port
 }
 
-func mergeMounts(entries []*ImageMetadata) []*Mount {
+func MergeMounts(entries []*ImageMetadata) []*Mount {
 	seen := map[string]bool{}
 	var mounts []*Mount
 	for _, entry := range entries {
-		for _, mount := range slices.Backward(entry.Mounts) {
-			if seen[mount.Target] {
-				continue
-			}
+		if entry.Overlay {
+			mounts = appendUnseenMounts(mounts, entry.Mounts, seen)
+		}
+	}
+	for _, entry := range slices.Backward(entries) {
+		if !entry.Overlay {
+			mounts = appendUnseenMounts(mounts, entry.Mounts, seen)
+		}
+	}
+	slices.Reverse(mounts)
+	return mounts
+}
+
+func appendUnseenMounts(mounts, candidates []*Mount, seen map[string]bool) []*Mount {
+	for _, mount := range slices.Backward(candidates) {
+		if !seen[mount.Target] {
 			mounts = append(mounts, mount)
 			seen[mount.Target] = true
 		}
 	}
-	slices.Reverse(mounts)
 	return mounts
 }
 

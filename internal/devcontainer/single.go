@@ -418,7 +418,7 @@ func (r *runner) mergeContainerMetadata(
 		imageMetadataConfig = &config.ImageMetadataConfig{}
 	}
 	if overlay != nil {
-		config.AddConfigToImageMetadata(overlay, imageMetadataConfig)
+		prependOverlayMetadata(overlay, imageMetadataConfig)
 	}
 
 	mergedConfig, err := config.MergeConfiguration(

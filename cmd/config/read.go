@@ -75,6 +75,12 @@ type readConfigurationWorkspace struct {
 	Folder string `json:"workspaceFolder"`
 }
 
+type readConfigurationSource struct {
+	config          *devcconfig.DevContainerConfig
+	workspaceFolder string
+	imageMetadata   []*devcconfig.ImageMetadata
+}
+
 // Run executes the 'config read' command.
 func (cmd *ReadCmd) Run(
 	c *cobra.Command,
@@ -84,24 +90,24 @@ func (cmd *ReadCmd) Run(
 		return err
 	}
 
-	parsedConfig, workspaceFolder, err := cmd.resolve(c.Context())
+	source, err := cmd.resolve(c.Context())
 	if err != nil {
 		return err
 	}
 
 	output := readConfigurationOutput{
-		Configuration: parsedConfig,
+		Configuration: source.config,
 		Workspace: readConfigurationWorkspace{
-			Folder: workspaceFolder,
+			Folder: source.workspaceFolder,
 		},
 	}
 
 	if cmd.IncludeFeaturesConfiguration {
-		output.Features = parsedConfig.Features
+		output.Features = source.config.Features
 	}
 
 	if cmd.IncludeMergedConfiguration {
-		merged, mergeErr := buildMergedConfig(parsedConfig)
+		merged, mergeErr := buildMergedConfig(source)
 		if mergeErr != nil {
 			return mergeErr
 		}
@@ -119,11 +125,7 @@ func (cmd *ReadCmd) Run(
 	return nil
 }
 
-func (cmd *ReadCmd) resolve(ctx context.Context) (
-	*devcconfig.DevContainerConfig,
-	string,
-	error,
-) {
+func (cmd *ReadCmd) resolve(ctx context.Context) (readConfigurationSource, error) {
 	if cmd.ContainerID != "" {
 		return cmd.resolveConfigFromContainer(ctx)
 	}
@@ -133,26 +135,22 @@ func (cmd *ReadCmd) resolve(ctx context.Context) (
 	return cmd.resolveConfig(ctx)
 }
 
-func (cmd *ReadCmd) resolveConfig(ctx context.Context) (
-	*devcconfig.DevContainerConfig,
-	string,
-	error,
-) {
+func (cmd *ReadCmd) resolveConfig(ctx context.Context) (readConfigurationSource, error) {
 	workspaceFolder, err := filepath.Abs(cmd.WorkspaceFolder)
 	if err != nil {
-		return nil, "", fmt.Errorf("resolve workspace folder: %w", err)
+		return readConfigurationSource{}, fmt.Errorf("resolve workspace folder: %w", err)
 	}
 
 	info, err := os.Stat(workspaceFolder)
 	if err != nil {
-		return nil, "", fmt.Errorf(
+		return readConfigurationSource{}, fmt.Errorf(
 			"workspace folder %s: %w",
 			workspaceFolder,
 			err,
 		)
 	}
 	if !info.IsDir() {
-		return nil, "", fmt.Errorf(
+		return readConfigurationSource{}, fmt.Errorf(
 			"workspace folder %s is not a directory",
 			workspaceFolder,
 		)
@@ -165,23 +163,21 @@ func (cmd *ReadCmd) resolveConfig(ctx context.Context) (
 		parsedConfig, err = devcconfig.ParseDevContainerJSON(ctx, workspaceFolder, "")
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("parse devcontainer config: %w", err)
+		return readConfigurationSource{}, fmt.Errorf("parse devcontainer config: %w", err)
 	}
 	if parsedConfig == nil {
-		return nil, "", fmt.Errorf(
+		return readConfigurationSource{}, fmt.Errorf(
 			"no devcontainer configuration found in %s",
 			workspaceFolder,
 		)
 	}
 
-	return parsedConfig, workspaceFolder, nil
+	return readConfigurationSource{config: parsedConfig, workspaceFolder: workspaceFolder}, nil
 }
 
-func (cmd *ReadCmd) resolveConfigFromContainer(ctx context.Context) (
-	*devcconfig.DevContainerConfig,
-	string,
-	error,
-) {
+func (cmd *ReadCmd) resolveConfigFromContainer(
+	ctx context.Context,
+) (readConfigurationSource, error) {
 	dockerCommand := pkgworkspace.DefaultDockerCommand
 	if cmd.DockerPath != "" {
 		dockerCommand = cmd.DockerPath
@@ -190,34 +186,34 @@ func (cmd *ReadCmd) resolveConfigFromContainer(ctx context.Context) (
 
 	details, err := helper.InspectContainers(ctx, []string{cmd.ContainerID})
 	if err != nil {
-		return nil, "", fmt.Errorf("inspect container %s: %w", cmd.ContainerID, err)
+		return readConfigurationSource{}, fmt.Errorf(
+			"inspect container %s: %w",
+			cmd.ContainerID,
+			err,
+		)
 	}
 	if len(details) == 0 {
-		return nil, "", fmt.Errorf("container %s not found", cmd.ContainerID)
+		return readConfigurationSource{}, fmt.Errorf("container %s not found", cmd.ContainerID)
 	}
 
 	return configFromContainerDetails(&details[0])
 }
 
-func (cmd *ReadCmd) resolveConfigFromIDLabels(ctx context.Context) (
-	*devcconfig.DevContainerConfig,
-	string,
-	error,
-) {
+func (cmd *ReadCmd) resolveConfigFromIDLabels(
+	ctx context.Context,
+) (readConfigurationSource, error) {
 	runtime := pkgworkspace.NewDockerRuntime(nil, cmd.DockerPath)
 	containerDetails, err := runtime.FindRunning(ctx, "", cmd.IDLabels)
 	if err != nil {
-		return nil, "", err
+		return readConfigurationSource{}, err
 	}
 
 	return configFromContainerDetails(containerDetails)
 }
 
-func configFromContainerDetails(containerDetails *devcconfig.ContainerDetails) (
-	*devcconfig.DevContainerConfig,
-	string,
-	error,
-) {
+func configFromContainerDetails(
+	containerDetails *devcconfig.ContainerDetails,
+) (readConfigurationSource, error) {
 	subCtx := &devcconfig.SubstitutionContext{}
 
 	imageMetadata, err := metadata.GetImageMetadataFromContainer(
@@ -225,7 +221,7 @@ func configFromContainerDetails(containerDetails *devcconfig.ContainerDetails) (
 		subCtx,
 	)
 	if err != nil {
-		return nil, "", fmt.Errorf("get image metadata from container: %w", err)
+		return readConfigurationSource{}, fmt.Errorf("get image metadata from container: %w", err)
 	}
 
 	parsedConfig := &devcconfig.DevContainerConfig{}
@@ -241,22 +237,22 @@ func configFromContainerDetails(containerDetails *devcconfig.ContainerDetails) (
 		workspaceFolder = "/"
 	}
 
-	return parsedConfig, workspaceFolder, nil
+	return readConfigurationSource{
+		config:          parsedConfig,
+		workspaceFolder: workspaceFolder,
+		imageMetadata:   imageMetadata.Config,
+	}, nil
 }
 
 func buildMergedConfig(
-	parsedConfig *devcconfig.DevContainerConfig,
+	source readConfigurationSource,
 ) (*devcconfig.MergedDevContainerConfig, error) {
-	imageMetadataConfig := &devcconfig.ImageMetadataConfig{}
-	devcconfig.AddConfigToImageMetadata(parsedConfig, imageMetadataConfig)
-
-	mergedConfig, err := devcconfig.MergeConfiguration(
-		parsedConfig,
-		imageMetadataConfig.Config,
-	)
+	mergedConfig, err := devcconfig.MergeConfiguration(source.config, nil)
 	if err != nil {
 		return nil, fmt.Errorf("merge configuration: %w", err)
 	}
-
+	if len(source.imageMetadata) > 0 {
+		mergedConfig.Mounts = devcconfig.MergeMounts(source.imageMetadata)
+	}
 	return mergedConfig, nil
 }

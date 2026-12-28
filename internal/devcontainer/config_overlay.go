@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 )
 
@@ -76,6 +77,17 @@ func rebaseOverlayLocalFeatureID(baseOrigin, overlayOrigin, featureID string) (s
 		relative = "./" + relative
 	}
 	return relative, nil
+}
+
+func prependOverlayMetadata(overlay *config.DevContainerConfig, chain *config.ImageMetadataConfig) {
+	config.AddConfigToImageMetadata(overlay, chain)
+	chain.Config[0].Overlay = true
+}
+
+func overlayRuntimeMetadata(overlay *config.DevContainerConfig) *config.ImageMetadata {
+	entry := metadata.DevContainerConfigToImageMetadata(overlay)
+	entry.Overlay = true
+	return entry
 }
 
 func overlayForParsedConfig(
