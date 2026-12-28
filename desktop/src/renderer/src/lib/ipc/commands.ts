@@ -350,6 +350,14 @@ export async function getImagePlatforms(ref: string): Promise<string[]> {
   return invoke<string[]>("image_inspect_platforms", { ref })
 }
 
+export async function stateReload(): Promise<void> {
+  return invoke("state_reload")
+}
+
+export async function logsOpen(): Promise<void> {
+  return invoke("logs_open")
+}
+
 // Machine commands
 export async function machineList(): Promise<Machine[]> {
   return invoke<Machine[]>("machine_list")

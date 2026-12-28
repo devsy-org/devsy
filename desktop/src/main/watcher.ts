@@ -74,11 +74,15 @@ export function isIgnoredWatchPath(
   )
 }
 
+const CLI_UNAVAILABLE =
+  "Devsy's command line tool could not be started. Reinstall Devsy, then try again."
+
 function loadErrorMessage(error: unknown): string {
   const cliMessage = (error as { cliError?: { message?: string } } | null)
     ?.cliError?.message
   if (cliMessage) return cliMessage
-  return error instanceof Error ? error.message : String(error)
+  const message = error instanceof Error ? error.message : String(error)
+  return /^spawn .+ (ENOENT|EACCES)$/.test(message) ? CLI_UNAVAILABLE : message
 }
 
 export function isContextConfigPath(path: string): boolean {
@@ -114,6 +118,8 @@ export class Watcher {
   private workspaceRevision = 0
   private workspaceLoadError: string | undefined
   private providerLoadError: string | undefined
+  private machineLoadError: string | undefined
+  private contextLoadError: string | undefined
   private polling = false
   private pollQueued = false
   private providerPollQueued = false
@@ -306,6 +312,15 @@ export class Watcher {
   /** Re-read the workspace list from disk now, without waiting for the next scheduled poll. */
   async refreshWorkspaces(): Promise<void> {
     await this.queueWorkspacePoll(true)
+  }
+
+  async reload(): Promise<void> {
+    await Promise.allSettled([
+      this.queueWorkspacePoll(),
+      this.queueProviderPoll(),
+      this.pollMachines(),
+      this.pollContexts(),
+    ])
   }
 
   async refreshWorkspaceStatus(workspaceId: string): Promise<void> {
@@ -555,14 +570,21 @@ export class Watcher {
         () => this.deps.cli.run<Machine[]>(["machine", "list"]),
       )
       const changed = this.deps.state.updateMachines(machines)
-      if (changed) {
-        this.send("machines-changed", {
-          machines: this.deps.state.machineList(),
-        })
-      }
-    } catch {
-      // Silently ignore poll failures
+      const recovered = this.machineLoadError !== undefined
+      this.machineLoadError = undefined
+      if (changed || recovered) this.broadcastMachines()
+    } catch (error) {
+      mainLog.warn("[watcher] machine poll failed", error)
+      this.machineLoadError = loadErrorMessage(error)
+      this.broadcastMachines()
     }
+  }
+
+  private broadcastMachines(): void {
+    this.send("machines-changed", {
+      machines: this.deps.state.machineList(),
+      loadError: this.machineLoadError,
+    })
   }
 
   private async pollContexts(): Promise<void> {
@@ -578,14 +600,21 @@ export class Watcher {
       const changed = this.deps.state.updateContexts(contexts, active)
       if (previous && previous !== this.deps.state.currentContext())
         this.stream?.restart()
-      if (changed) {
-        const { contexts: ctxList, activeContext } =
-          this.deps.state.contextList()
-        this.send("contexts-changed", { contexts: ctxList, activeContext })
-      }
-    } catch {
-      // Silently ignore poll failures
+      const recovered = this.contextLoadError !== undefined
+      this.contextLoadError = undefined
+      if (changed || recovered) this.broadcastContexts()
+    } catch (error) {
+      mainLog.warn("[watcher] context poll failed", error)
+      this.contextLoadError = loadErrorMessage(error)
+      this.broadcastContexts()
     }
+  }
+
+  private broadcastContexts(): void {
+    this.send("contexts-changed", {
+      ...this.deps.state.contextList(),
+      loadError: this.contextLoadError,
+    })
   }
 
   private send(channel: string, payload: unknown): void {

@@ -304,7 +304,7 @@ onDestroy(() => clearInterval(timer))
   {#if loading}
     <p class="text-sm text-muted-foreground" role="status">Loading comparisons...</p>
   {:else if loadError && comparisons.length === 0}
-    <LoadError title="Could not load comparisons" message={loadError} />
+    <LoadError title="Could not load comparisons" message={loadError} onRetry={load} />
   {:else if comparisons.length === 0 && !creating}
     <div class="flex flex-col items-center gap-3 rounded-xl border border-dashed p-10 text-center">
       <GitCompareArrows class="size-8 text-muted-foreground/60" aria-hidden="true" />
