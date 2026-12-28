@@ -140,7 +140,7 @@ func (c *conflictScan) scanLines(path string, lines []string, depth int) error {
 		line := lines[i]
 		if isMarkerLine(line, c.ownMarker) {
 			end := managedBlockEnd(lines, i, c.ownEnd)
-			if c.policy.owns(path, c.ownHost, lines[i:end+1]) {
+			if end >= 0 && c.policy.owns(path, c.ownHost, lines[i:end+1]) {
 				i = end
 			}
 

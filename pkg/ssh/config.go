@@ -595,6 +595,11 @@ func dropManagedBlocks(lines []string, path, host string, policy *blockPolicy) (
 		switch {
 		case isMarkerLine(lines[i], startMarker):
 			end := managedBlockEnd(lines, i, endMarker)
+			if end < 0 {
+				return nil, &BlockOwnershipError{
+					Host: host, File: path, Reason: "has no end marker before the next section",
+				}
+			}
 			if err := policy.claim(path, host, lines[i:end+1]); err != nil {
 				return nil, err
 			}
@@ -609,13 +614,23 @@ func dropManagedBlocks(lines []string, path, host string, policy *blockPolicy) (
 }
 
 func managedBlockEnd(lines []string, start int, endMarker string) int {
+	seenSection := false
 	for i := start + 1; i < len(lines); i++ {
-		if isMarkerLine(lines[i], endMarker) {
+		line := lines[i]
+		switch {
+		case isMarkerLine(line, endMarker):
 			return i
+		case strings.HasPrefix(line, MarkerStartPrefix):
+			return -1
+		case isSSHSectionStart(line):
+			if seenSection {
+				return -1
+			}
+			seenSection = true
 		}
 	}
 
-	return len(lines) - 1
+	return -1
 }
 
 func transformHostSection(path, host string, transform func(line string) string) (string, error) {
