@@ -1062,6 +1062,10 @@ async function savePresentation() {
       <div data-slot="workspace-state" class="space-y-3">
           <WorkspaceOperation {id} status={workspace.status} lastFailure={lastFailure?.id === id ? lastFailure.failure : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
 
+        {#if operationRunning && activeTab !== "logs"}
+          <Button variant="outline" size="sm" onclick={() => (activeTab = "logs")}>Watch output</Button>
+        {/if}
+
         {#if buildFailed}
           <div data-slot="workspace-notice" class="flex flex-col gap-2 border-l-2 border-destructive pl-3 sm:flex-row sm:items-center sm:justify-between">
             <p class="min-w-0 text-sm text-muted-foreground">You can repair devcontainer.json in a recovery container, where features and lifecycle commands are off, or retry the build.</p>
@@ -1319,7 +1323,7 @@ async function savePresentation() {
             />
             {/if}
           </div>
-          <Accordion.Root type="multiple" value={["live-output"]} class="w-full overflow-hidden">
+          <Accordion.Root type="multiple" value={["live-output"]} class="w-full shrink-0 overflow-hidden {operationRunning ? 'order-first mb-3' : ''}">
             {#if outputLines.length > 0 || operationRunning}
               <Accordion.Item value="live-output">
                 <Accordion.Trigger>
