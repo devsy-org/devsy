@@ -359,8 +359,6 @@ func (d *dockerDriver) checkSnapshotLimit(
 	return nil
 }
 
-// DeleteDevContainer stops a still-running container before removing it,
-// since podman/docker refuse to `rm` a running container.
 func (d *dockerDriver) DeleteDevContainer(ctx context.Context, workspaceId string) error {
 	container, err := d.FindDevContainer(ctx, workspaceId)
 	if err != nil {
@@ -369,13 +367,31 @@ func (d *dockerDriver) DeleteDevContainer(ctx context.Context, workspaceId strin
 		return nil
 	}
 
-	if container.State.Status == config.ContainerStatusRunning {
-		if err := d.Docker.Stop(ctx, container.ID); err != nil {
-			log.Warnf("stop before delete failed for %s: %v", container.ID, err)
-		}
+	if err := d.stopBeforeRemoval(ctx, container); err != nil {
+		log.Warnf("stop before delete failed for %s: %v", container.ID, err)
 	}
 
 	return d.Docker.Remove(ctx, container.ID)
+}
+
+func (d *dockerDriver) stopBeforeRemoval(
+	ctx context.Context,
+	container *config.ContainerDetails,
+) error {
+	status := container.State.Status
+	switch status {
+	case config.ContainerStatusRunning,
+		config.ContainerStatusPaused,
+		config.ContainerStatusRestarting:
+		if status == config.ContainerStatusPaused && d.Docker.IsPodman() {
+			if err := d.Docker.UnpauseContainer(ctx, container.ID); err != nil {
+				return err
+			}
+		}
+		return d.Docker.Stop(ctx, container.ID)
+	default:
+		return nil
+	}
 }
 
 func (d *dockerDriver) StartDevContainer(ctx context.Context, workspaceId string) error {

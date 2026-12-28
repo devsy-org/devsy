@@ -57,6 +57,24 @@ var downloadURLCases = []downloadURLCase{
 		wantArm64: latestArm64URL,
 	},
 	{
+		name: "download overrides work without pinning a version",
+		values: map[string]config.OptionValue{
+			DownloadAmd64Option: {Value: overrideAmd64},
+			DownloadArm64Option: {Value: overrideArm64},
+		},
+		wantAmd64: overrideAmd64,
+		wantArm64: overrideArm64,
+	},
+	{
+		name: "a single override keeps the other architecture on latest",
+		values: map[string]config.OptionValue{
+			VersionOption:       {Value: "latest"},
+			DownloadArm64Option: {Value: overrideArm64},
+		},
+		wantAmd64: latestAmd64URL,
+		wantArm64: overrideArm64,
+	},
+	{
 		name: "pinned version fills both architecture templates",
 		values: map[string]config.OptionValue{
 			VersionOption: {Value: testVersion},

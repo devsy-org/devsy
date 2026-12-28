@@ -21,7 +21,6 @@ func Run(url string) error {
 	return open.Run(url)
 }
 
-// Open opens the given url in the default application, retrying every second until the context is done.
 func Open(ctx context.Context, url string) error {
 	return openWithRetry(ctx, url, Run)
 }
@@ -32,19 +31,11 @@ func openWithRetry(ctx context.Context, url string, fn func(string) error) error
 		case <-ctx.Done():
 			return nil
 		case <-time.After(time.Second):
-			err := tryOpen(ctx, url, fn)
-			if err == nil {
-				return nil
+			if err := probeURL(ctx, url); err == nil {
+				return openAfterDelay(ctx, url, fn)
 			}
 		}
 	}
-}
-
-func tryOpen(ctx context.Context, url string, fn func(string) error) error {
-	if err := probeURL(ctx, url); err != nil {
-		return err
-	}
-	return openAfterDelay(ctx, url, fn)
 }
 
 func probeURL(ctx context.Context, url string) error {

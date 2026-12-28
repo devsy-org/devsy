@@ -919,6 +919,86 @@ func TestExplicitStopWaitsForPodToBeGone(t *testing.T) {
 	assert.False(t, c.podExists(t))
 }
 
+func TestWorkspaceTeardownRejectsUnrelatedPod(t *testing.T) {
+	for _, action := range []string{"stop", "delete"} {
+		t.Run(action, func(t *testing.T) {
+			c := newFakeCluster(t, workspacePVC(t))
+			pod := c.pod(t, podSpec{uid: "other-pod", phase: corev1.PodRunning, foreign: true})
+			c.putPod(t, pod)
+
+			teardown := c.k.StopDevContainer
+			if action == "delete" {
+				teardown = c.k.DeleteDevContainer
+			}
+			err := teardown(t.Context(), "ws")
+
+			require.ErrorContains(t, err, "not created by Devsy")
+			assert.True(t, c.podExists(t))
+			_, err = c.cs.CoreV1().PersistentVolumeClaims(testNamespace).
+				Get(t.Context(), testPodID, metav1.GetOptions{})
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestWorkspaceStopDoesNotDeleteReplacementPod(t *testing.T) {
+	c := newFakeCluster(t, workspacePVC(t))
+	c.putPod(t, c.pod(t, podSpec{uid: "original-pod", phase: corev1.PodRunning}))
+	replacement := c.pod(t, podSpec{
+		uid: "replacement-pod", phase: corev1.PodRunning, foreign: true,
+	})
+	c.cs.PrependReactor(
+		"delete", podResourceName, func(a clienttesting.Action) (bool, runtime.Object, error) {
+			require.NoError(t, c.cs.Tracker().Update(
+				corev1.SchemeGroupVersion.WithResource(podResourceName), replacement, testNamespace,
+			))
+			preconditions := a.(clienttesting.DeleteAction).GetDeleteOptions().Preconditions
+			if preconditions != nil && preconditions.UID != nil &&
+				*preconditions.UID != replacement.UID {
+				return true, nil, kerrors.NewConflict(
+					podsResource,
+					testPodID,
+					errors.New("UID changed"),
+				)
+			}
+			return false, nil, nil
+		},
+	)
+
+	err := c.k.StopDevContainer(t.Context(), "ws")
+
+	require.ErrorIs(t, err, errPodChanged)
+	assert.True(t, c.podExists(t))
+}
+
+func TestDeleteKeepsResourcesWhenThePodIsReplaced(t *testing.T) {
+	c := newFakeCluster(t)
+	c.putPod(t, c.pod(t, podSpec{uid: "old", phase: corev1.PodRunning}))
+	replacement := c.pod(t, podSpec{uid: "new", phase: corev1.PodRunning})
+	c.cs.PrependReactor(
+		"delete",
+		podResourceName,
+		func(clienttesting.Action) (bool, runtime.Object, error) {
+			return true, nil, c.cs.Tracker().
+				Update(podsResource.WithVersion("v1"), replacement, replacement.Namespace)
+		},
+	)
+	var cleaned atomic.Bool
+	c.cs.PrependReactor(
+		"delete",
+		"persistentvolumeclaims",
+		func(clienttesting.Action) (bool, runtime.Object, error) {
+			cleaned.Store(true)
+			return false, nil, nil
+		},
+	)
+
+	err := c.k.DeleteDevContainer(t.Context(), "ws")
+
+	require.ErrorIs(t, err, errPodChanged)
+	assert.False(t, cleaned.Load())
+}
+
 func TestWaitPodDeletedIgnoresAlreadyAbsentPod(t *testing.T) {
 	c := newFakeCluster(t)
 

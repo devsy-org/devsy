@@ -53,8 +53,13 @@ func newProductOptions() ide.Options {
 	}
 }
 
-func getLatestDownloadURL(code, platform string) string {
-	return fmt.Sprintf("https://download.jetbrains.com/product?code=%s&platform=%s", code, platform)
+func productDownloadURL(version, code, platform, template string) string {
+	if version == versionOptionDefault {
+		return fmt.Sprintf(
+			"https://download.jetbrains.com/product?code=%s&platform=%s", code, platform,
+		)
+	}
+	return fmt.Sprintf(template, version)
 }
 
 // downloadTemplates are fmt templates for a versioned download URL.
@@ -70,22 +75,15 @@ func getDownloadURLs(
 	templates downloadTemplates,
 ) (amd64URL, arm64URL string) {
 	version := options.GetValue(values, VersionOption)
-	var amd64Download, arm64Download string
-	if version == versionOptionDefault {
-		amd64Download = getLatestDownloadURL(productCode, "linux")
-		arm64Download = getLatestDownloadURL(productCode, "linuxARM64")
-	} else {
-		amd64Download = options.GetValue(values, DownloadAmd64Option)
-		if amd64Download == "" {
-			amd64Download = fmt.Sprintf(templates.amd64, version)
-		}
-		arm64Download = options.GetValue(values, DownloadArm64Option)
-		if arm64Download == "" {
-			arm64Download = fmt.Sprintf(templates.arm64, version)
-		}
+	amd64URL = options.GetValue(values, DownloadAmd64Option)
+	if amd64URL == "" {
+		amd64URL = productDownloadURL(version, productCode, "linux", templates.amd64)
 	}
-
-	return amd64Download, arm64Download
+	arm64URL = options.GetValue(values, DownloadArm64Option)
+	if arm64URL == "" {
+		arm64URL = productDownloadURL(version, productCode, "linuxARM64", templates.arm64)
+	}
+	return amd64URL, arm64URL
 }
 
 type GenericOptions struct {

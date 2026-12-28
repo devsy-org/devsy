@@ -428,21 +428,21 @@ func openTunnelLogFile(contextName, workspaceID string) (*os.File, string) {
 	return logFile, logPath
 }
 
-// openBrowserAsync opens a URL in the browser without blocking the caller.
-//
-// Uses context.WithoutCancel so values from the caller's ctx are preserved
-// but cancellation isn't propagated: `devsy up` exits as soon as the detached
-// helper is spawned, and tying the browser-open retries to the up ctx would
-// cancel them prematurely.
-//
-// The attempt is additionally bounded with a 30s timeout: open.Open retries
-// every 1s until its context is done, which on a broken URL or missing
-// browser would otherwise loop forever. 30s is generous enough to let the OS
-// launch a real browser but short enough to avoid leaking a goroutine.
-func openBrowserAsync(ctx context.Context, url string) {
-	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+func runWithin(ctx context.Context, run func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func openBrowser(ctx context.Context, url string) {
+	tctx, cancel := context.WithTimeout(ctx, browserProbeBudget)
 	defer cancel()
-	if err := open.Open(tctx, url); err != nil {
+	if err := runWithin(tctx, func() error { return open.Open(tctx, url) }); err != nil {
 		pkglog.Warnf(
 			"could not open browser automatically (%v); open this URL manually: %s",
 			err,
@@ -488,7 +488,7 @@ func (inv browserIDEInvocation) openReusedBrowser(
 	}
 	if existing.PreparationVersion == 0 && !inv.RequirePreparation ||
 		waitBrowserPreparation(ctx, contextName, workspaceID, existing) {
-		go openBrowserAsync(ctx, existing.TargetURL)
+		openBrowser(ctx, existing.TargetURL)
 	} else if ctx.Err() == nil {
 		pkglog.Warn(
 			"Browser tunnel preparation unavailable; restart the workspace connection before opening its URL",
@@ -524,7 +524,7 @@ func openBrowserWhenReachable(ctx context.Context, url string) {
 		)
 		return
 	}
-	openBrowserAsync(ctx, url)
+	openBrowser(ctx, url)
 }
 
 // probeTCPReachable polls hostPort until a TCP connection succeeds or ctx /

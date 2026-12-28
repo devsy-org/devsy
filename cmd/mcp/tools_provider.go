@@ -180,9 +180,7 @@ func runProviderAdd(ctx context.Context, g *flags.GlobalFlags, in providerAddInp
 	if in.Name != "" {
 		args = append(args, fmt.Sprintf("--name=%s", in.Name))
 	}
-	if in.Use {
-		args = append(args, "--use")
-	}
+	args = append(args, fmt.Sprintf("--use=%t", in.Use))
 	for k, v := range in.Options {
 		// Use --flag=value single-token form so a key starting with "-" cannot
 		// be reparsed by pflag as a separate flag.

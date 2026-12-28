@@ -77,19 +77,19 @@ func devsyContainerTerminated(pod *corev1.Pod) bool {
 // workspace volume claim.
 func verifyOwnedPod(pod *corev1.Pod, id, workspaceUID string) error {
 	if pod.Name != id || pod.Labels[DevsyCreatedLabel] != "true" {
-		return fmt.Errorf("pod %q exists but was not created by Devsy; refusing to replace it", id)
+		return fmt.Errorf("pod %q exists but was not created by Devsy", id)
 	}
 	if uid := pod.Labels[DevsyWorkspaceUIDLabel]; uid != "" {
 		if workspaceUID != "" && uid != workspaceUID {
 			return fmt.Errorf(
-				"pod %q belongs to workspace %q, not %q; refusing to replace it",
+				"pod %q belongs to workspace %q, not %q",
 				id, uid, workspaceUID,
 			)
 		}
 		return nil
 	}
 	if !usesWorkspaceVolume(pod, id) {
-		return fmt.Errorf("pod %q does not use the workspace volume; refusing to replace it", id)
+		return fmt.Errorf("pod %q does not use the workspace volume", id)
 	}
 	return nil
 }
