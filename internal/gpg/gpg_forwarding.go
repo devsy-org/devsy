@@ -19,6 +19,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
+var effectiveUID = os.Geteuid
+
 type GPGConf struct {
 	PublicKey  []byte
 	OwnerTrust []byte
@@ -173,14 +175,11 @@ const ContainerSocketPath = "/tmp/S.gpg-agent"
 func (g *GPGConf) SetupRemoteSocketDirTree() error {
 	runUserDir := filepath.Join("/run/user", strconv.Itoa(os.Getuid()))
 
-	//nolint:gosec // runUserDir is a fixed per-uid runtime path, not user input
-	if err := exec.Command("sudo", "mkdir", "-p", runUserDir).Run(); err != nil {
+	if err := privilegedCommand("mkdir", "-p", runUserDir).Run(); err != nil {
 		return err
 	}
 
-	//nolint:gosec // runUserDir is a fixed per-uid runtime path, not user input
-	return exec.Command("sudo",
-		"chown", "-R",
+	return privilegedCommand("chown", "-R",
 		strconv.Itoa(os.Getuid())+":"+strconv.Itoa(os.Getgid()),
 		runUserDir,
 	).Run()
@@ -217,8 +216,16 @@ func (g *GPGConf) claimForwardedSocket(ctx context.Context) error {
 
 	owner := strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
 
-	//nolint:gosec // g.SocketPath is the fixed forwarded socket path
-	return exec.Command("sudo", "chown", owner, g.SocketPath).Run()
+	return privilegedCommand("chown", owner, g.SocketPath).Run()
+}
+
+func privilegedCommand(name string, args ...string) *exec.Cmd {
+	if effectiveUID() != 0 {
+		args = append([]string{name}, args...)
+		name = "sudo"
+	}
+	//nolint:gosec,noctx // short workspace setup commands with internally selected executables
+	return exec.Command(name, args...)
 }
 
 func (g *GPGConf) waitForForwardedSocket(ctx context.Context) error {
