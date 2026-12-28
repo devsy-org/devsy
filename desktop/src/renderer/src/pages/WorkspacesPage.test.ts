@@ -48,11 +48,13 @@ describe("WorkspacesPage filters", () => {
     const page = show()
     await fireEvent.input(search(), { target: { value: "login" } })
     expect(screen.queryByText("api")).toBeNull()
+    expect(screen.getByText("web")).toBeTruthy()
 
     page.unmount()
     render(WorkspacesPage)
 
     expect((search() as HTMLInputElement).value).toBe("login")
     expect(screen.queryByText("api")).toBeNull()
+    expect(screen.getByText("web")).toBeTruthy()
   })
 })

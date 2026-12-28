@@ -260,4 +260,19 @@ describe("InboxPage running operations", () => {
       ),
     ).toBeTruthy()
   })
+
+  it("does not list a stalled status refresh as work", () => {
+    workspaces.set([{ id: "api" }])
+    workspaceJobs.set({
+      api: {
+        commandId: "c1",
+        activity: "starting",
+        state: "reconciling",
+        phase: "Refreshing status",
+        refreshError: "cli unavailable",
+      },
+    })
+    show([{ name: "docker", state: { initialized: true } }])
+    expect(screen.queryByText("Starting: Refreshing status")).toBeNull()
+  })
 })

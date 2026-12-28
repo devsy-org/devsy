@@ -72,10 +72,13 @@ let runningOnly = $state($workspaceView.runningOnly)
 $effect(() => {
   workspaceView.set({ search, sortBy, runningOnly })
 })
-let runningCount = $derived($workspaces.filter(isRunning).length)
+let runningCount = $derived($workspaces.filter(isActive).length)
 
-function isRunning(ws: Workspace): boolean {
-  return ws.status?.toLowerCase() === "running"
+function isActive(ws: Workspace): boolean {
+  return (
+    ws.status?.toLowerCase() === "running" ||
+    workspaceJobBusy($workspaceJobs[ws.id])
+  )
 }
 
 let actingOn = $state<string | null>(null)
@@ -90,7 +93,7 @@ let deleting = $state(false)
 let filtered = $derived.by(() => {
   const q = search.toLowerCase()
   let list = $workspaces.filter((ws) => {
-    if (runningOnly && !isRunning(ws)) return false
+    if (runningOnly && !isActive(ws)) return false
     if (!q) return true
     return (
       workspaceMatchesQuery(ws, q) ||
