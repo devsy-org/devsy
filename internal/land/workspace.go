@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -249,7 +250,7 @@ func gitWith(dir string, env []string, args ...string) (string, error) {
 	//nolint:gosec // git with arguments built here
 	cmd := exec.CommandContext(context.Background(), "git", full...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(gitEnvironment(),
 		"GIT_AUTHOR_NAME=devsy branch merge", "GIT_AUTHOR_EMAIL=land@devsy.invalid",
 		"GIT_COMMITTER_NAME=devsy branch merge", "GIT_COMMITTER_EMAIL=land@devsy.invalid")
 	cmd.Env = append(cmd.Env, env...)
@@ -262,6 +263,21 @@ func gitWith(dir string, env []string, args ...string) (string, error) {
 		return text, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, tail(text, 10))
 	}
 	return text, nil
+}
+
+func gitEnvironment() []string {
+	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		switch key {
+		case "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
+			"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+			"GIT_QUARANTINE_PATH", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE",
+			"GIT_NO_REPLACE_OBJECTS", "GIT_SHALLOW_FILE", "GIT_PREFIX",
+			"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS":
+			return true
+		}
+		return false
+	})
 }
 
 func tail(text string, lines int) string {
