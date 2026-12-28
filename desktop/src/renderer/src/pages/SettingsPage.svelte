@@ -1,5 +1,10 @@
 <script lang="ts">
 import PageLayout from "$lib/components/layout/PageLayout.svelte"
+import { appShortcutList } from "$lib/utils/app-shortcuts.js"
+import {
+  terminalShortcutLabel,
+  type TerminalAction,
+} from "$lib/utils/terminal-shortcuts.js"
 import { highlightSetting } from "$lib/utils/highlight-setting.js"
 import { querystring } from "$lib/router.js"
 import SecretSecuritySheet from "$lib/components/variables/SecretSecuritySheet.svelte"
@@ -185,11 +190,24 @@ const ON_BUILD_FAILURE_OPTIONS: { value: OnBuildFailure; label: string }[] = [
   { value: "nothing", label: "Do nothing" },
 ]
 
-const shortcuts = [
-  { keys: "Cmd/Ctrl + K", action: "Open command palette" },
-  { keys: "Cmd/Ctrl + N", action: "New workspace" },
-  { keys: "Cmd/Ctrl + 1-3, 0", action: "Navigate sections" },
-  { keys: "Escape", action: "Close dialogs and palette" },
+const TERMINAL_ACTIONS: [TerminalAction, string][] = [
+  ["find", "Find"],
+  ["copy", "Copy"],
+  ["paste", "Paste"],
+  ["font-larger", "Larger text"],
+  ["font-smaller", "Smaller text"],
+  ["font-reset", "Reset text size"],
+]
+
+const shortcutGroups = [
+  { title: "App", shortcuts: appShortcutList() },
+  {
+    title: "In a terminal",
+    shortcuts: TERMINAL_ACTIONS.map(([id, action]) => ({
+      action,
+      keys: terminalShortcutLabel(id),
+    })),
+  },
 ]
 
 const NOTIFICATION_OPTIONS: { value: TrayNotificationLevel; label: string }[] =
@@ -319,14 +337,17 @@ $effect(() => {
 
       <section id="shortcuts" aria-labelledby="setting-shortcuts" class="rounded-lg border p-4 sm:p-6">
           <h2 id="setting-shortcuts" class="text-lg font-semibold">Keyboard shortcuts</h2>
-          <div class="mt-4 rounded-md border divide-y">
-            {#each shortcuts as shortcut}
-              <div class="flex items-center justify-between px-4 py-2 text-sm">
-                <span class="text-muted-foreground">{shortcut.action}</span>
-                <kbd class="rounded border bg-muted px-2 py-0.5 text-xs font-mono">{shortcut.keys}</kbd>
-              </div>
-            {/each}
-          </div>
+          {#each shortcutGroups as group}
+            <h3 class="mt-4 text-sm font-medium">{group.title}</h3>
+            <div class="mt-2 rounded-md border divide-y">
+              {#each group.shortcuts as shortcut}
+                <div class="flex items-center justify-between gap-4 px-4 py-2 text-sm">
+                  <span class="text-muted-foreground">{shortcut.action}</span>
+                  <kbd class="rounded border bg-muted px-2 py-0.5 text-xs font-mono">{shortcut.keys}</kbd>
+                </div>
+              {/each}
+            </div>
+          {/each}
       </section>
 
       <section id="startup" aria-labelledby="startup-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">

@@ -113,7 +113,7 @@ test.describe("Providers Page", () => {
         .getByRole("button", { name: "Add provider", exact: true })
         .click()
       const wizard = page.getByRole("dialog", {
-        name: "Add Provider",
+        name: "Add provider",
         exact: true,
       })
       await expect(
@@ -222,7 +222,7 @@ test.describe("Provider lifecycle badges", () => {
         .getByRole("button", { name: "Add provider", exact: true })
         .click()
       const wizard = page.getByRole("dialog", {
-        name: "Add Provider",
+        name: "Add provider",
         exact: true,
       })
       await wizard.getByRole("button", { name: /docker Local Docker/ }).click()

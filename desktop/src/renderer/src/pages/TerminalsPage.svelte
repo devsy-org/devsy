@@ -227,7 +227,7 @@ function handleExit(id: string, exitCode?: number) {
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="w-56">
-            <DropdownMenu.Label>Running Workspaces</DropdownMenu.Label>
+            <DropdownMenu.Label>Running workspaces</DropdownMenu.Label>
             <DropdownMenu.Separator />
             {#each runningWorkspaces as ws (ws.id)}
               <DropdownMenu.Item
@@ -278,7 +278,7 @@ function handleExit(id: string, exitCode?: number) {
                 {/snippet}
               </DropdownMenu.Trigger>
               <DropdownMenu.Content class="w-56">
-                <DropdownMenu.Label>Running Workspaces</DropdownMenu.Label>
+                <DropdownMenu.Label>Running workspaces</DropdownMenu.Label>
                 <DropdownMenu.Separator />
                 {#each runningWorkspaces as ws (ws.id)}
                   <DropdownMenu.Item

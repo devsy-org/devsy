@@ -27,7 +27,7 @@ import {
   Trash2,
 } from "@lucide/svelte"
 import LoadError from "$lib/components/LoadError.svelte"
-import { goto, querystring } from "$lib/router.js"
+import { goto, querystring, replace } from "$lib/router.js"
 import { Button } from "$lib/components/ui/button/index.js"
 import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
@@ -59,9 +59,11 @@ let search = $state("")
 
 $effect(() => {
   const params = new URLSearchParams($querystring ?? "")
-  if (params.get("create") === "true") {
-    createSheetOpen = true
-  }
+  if (params.get("create") !== "true") return
+  createSheetOpen = true
+  const provider = params.get("provider")
+  const query = provider ? `?${new URLSearchParams({ provider })}` : ""
+  void replace(`/workspaces${query}`)
 })
 let sortBy = $state<"recent" | "name">("recent")
 
@@ -137,7 +139,7 @@ async function handleDelete() {
 <div class="space-y-6">
   <div class="flex items-center justify-between">
     <h1 class="text-2xl font-bold">Workspaces</h1>
-    <Button onclick={() => (createSheetOpen = true)}>Create Workspace</Button>
+    <Button onclick={() => (createSheetOpen = true)}>Create workspace</Button>
   </div>
 
   <div class="flex gap-2">

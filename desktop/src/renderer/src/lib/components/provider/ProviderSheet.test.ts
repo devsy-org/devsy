@@ -998,33 +998,33 @@ describe("ProviderSheet", () => {
     unmount()
   })
 
-  it("hides 'Set Default' button when provider is default", async () => {
+  it("hides 'Set default' button when provider is default", async () => {
     const { unmount } = render(ProviderSheet, {
       props: { provider: makeProvider("ssh", { isDefault: true }), open: true },
     })
 
     await flushAsync()
 
-    // Find the "Set Default" button by exact text match
+    // Find the "Set default" button by exact text match
     const buttons = Array.from(document.querySelectorAll("button"))
     const setDefaultButton = buttons.find(
-      (btn) => btn.textContent?.trim() === "Set Default",
+      (btn) => btn.textContent?.trim() === "Set default",
     )
     expect(setDefaultButton).toBeUndefined()
     unmount()
   })
 
-  it("shows 'Set Default' button when provider is not default", async () => {
+  it("shows 'Set default' button when provider is not default", async () => {
     const { unmount } = render(ProviderSheet, {
       props: { provider: makeProvider("ssh"), open: true },
     })
 
     await flushAsync()
 
-    // Find the "Set Default" button by exact text match
+    // Find the "Set default" button by exact text match
     const buttons = Array.from(document.querySelectorAll("button"))
     const setDefaultButton = buttons.find(
-      (btn) => btn.textContent?.trim() === "Set Default",
+      (btn) => btn.textContent?.trim() === "Set default",
     )
     expect(setDefaultButton).toBeDefined()
     unmount()

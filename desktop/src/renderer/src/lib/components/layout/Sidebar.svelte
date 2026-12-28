@@ -7,17 +7,10 @@ import { userWorkspaces as workspaces } from "$lib/stores/comparisons.js"
 import { inboxCount } from "$lib/stores/inbox.js"
 import { isSettingsPath } from "$lib/components/layout/SettingsNav.svelte"
 import { togglePalette } from "$lib/stores/command-palette.js"
+import { routeShortcutLabel, shortcutLabel } from "$lib/utils/app-shortcuts.js"
 import { type Component, untrack } from "svelte"
 
 let { terminalCount = 0 }: { terminalCount?: number } = $props()
-
-// Matches NAV_KEYS in App.svelte - maps shortcut number to route
-const SHORTCUT_BY_HREF: Record<string, string> = {
-  "/": "1",
-  "/workspaces": "2",
-  "/terminals": "3",
-  "/settings": "0",
-}
 
 const sidebar = Sidebar.useSidebar()
 
@@ -31,17 +24,11 @@ function openSearch() {
   togglePalette()
 }
 
-const isMac =
-  typeof navigator !== "undefined" &&
-  /Mac|iPod|iPhone|iPad/.test(navigator.platform)
-const modKey = isMac ? "⌘" : "Ctrl+"
-
 interface NavItem {
   href: string
   label: string
   icon: Component
   badge?: number
-  shortcut?: string
 }
 
 let nav: NavItem[] = $derived([
@@ -50,21 +37,18 @@ let nav: NavItem[] = $derived([
     label: "Inbox",
     icon: Inbox,
     badge: $inboxCount,
-    shortcut: SHORTCUT_BY_HREF["/"],
   },
   {
     href: "/workspaces",
     label: "Workspaces",
     icon: Box,
     badge: $workspaces.length,
-    shortcut: SHORTCUT_BY_HREF["/workspaces"],
   },
   {
     href: "/terminals",
     label: "Terminals",
     icon: SquareTerminal,
     badge: terminalCount,
-    shortcut: SHORTCUT_BY_HREF["/terminals"],
   },
 ])
 
@@ -105,8 +89,8 @@ function isActive(href: string): boolean {
                     {#if item.badge != null && item.badge > 0}
                       <span data-sidebar="menu-badge" class="ml-auto rounded-md bg-sidebar-accent px-1.5 text-xs font-medium tabular-nums text-sidebar-accent-foreground group-data-[collapsible=icon]:hidden">{item.badge}</span>
                     {/if}
-                    {#if item.shortcut}
-                      <kbd class="{item.badge ? '' : 'ml-auto '}text-[10px] text-muted-foreground font-mono group-data-[collapsible=icon]:hidden">{modKey}{item.shortcut}</kbd>
+                    {#if routeShortcutLabel(item.href)}
+                      <kbd class="{item.badge ? '' : 'ml-auto '}text-[10px] text-muted-foreground font-mono group-data-[collapsible=icon]:hidden">{routeShortcutLabel(item.href)}</kbd>
                     {/if}
                   </a>
                 {/snippet}
@@ -126,16 +110,16 @@ function isActive(href: string): boolean {
             <a href="#/settings" {...props}>
               <Settings />
               <span>Settings</span>
-              <kbd class="ml-auto text-[10px] text-muted-foreground font-mono group-data-[collapsible=icon]:hidden">{modKey}{SHORTCUT_BY_HREF["/settings"]}</kbd>
+              <kbd class="ml-auto text-[10px] text-muted-foreground font-mono group-data-[collapsible=icon]:hidden">{routeShortcutLabel("/settings")}</kbd>
             </a>
           {/snippet}
         </Sidebar.MenuButton>
       </Sidebar.MenuItem>
       <Sidebar.MenuItem>
-        <Sidebar.MenuButton tooltipContent="Search ({modKey}K)" onclick={openSearch}>
+        <Sidebar.MenuButton tooltipContent="Search ({shortcutLabel("k")})" onclick={openSearch}>
           <Search />
           <span>Search</span>
-          <kbd class="ml-auto rounded border bg-muted px-1.5 py-0.5 text-xs font-mono group-data-[collapsible=icon]:hidden">{modKey}K</kbd>
+          <kbd class="ml-auto rounded border bg-muted px-1.5 py-0.5 text-xs font-mono group-data-[collapsible=icon]:hidden">{shortcutLabel("k")}</kbd>
         </Sidebar.MenuButton>
       </Sidebar.MenuItem>
     </Sidebar.Menu>

@@ -65,7 +65,7 @@ onMount(() => {
       {/if}
     </div>
     {#if !loading && !needsProvider}
-      <Button variant="outline" onclick={() => goto("/workspaces?create=true")}>New Workspace</Button>
+      <Button variant="outline" onclick={() => goto("/workspaces?create=true")}>New workspace</Button>
     {/if}
   </div>
 
@@ -92,7 +92,7 @@ onMount(() => {
           A provider is where your workspaces run, such as Docker on this computer, a remote machine or a cloud account. You need one before you can create a workspace.
         </p>
         <Button class="mt-4" onclick={() => goto($providers.length === 0 ? "/providers/add" : "/providers")}>
-          {$providers.length === 0 ? "Add Provider" : "Open Providers"}
+          {$providers.length === 0 ? "Add provider" : "Open providers"}
         </Button>
       </div>
     {/if}

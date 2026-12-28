@@ -630,7 +630,7 @@ function handleCreateWorkspace() {
 <Dialog.Root bind:open>
   <Dialog.Content class="sm:max-w-2xl max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden">
     <Dialog.Header class="shrink-0 border-b px-6 py-4 text-left">
-      <Dialog.Title class="text-lg font-semibold">Add Provider</Dialog.Title>
+      <Dialog.Title class="text-lg font-semibold">Add provider</Dialog.Title>
       <Dialog.Description>
         Choose a provider, review its settings, then initialize it when you are ready.
       </Dialog.Description>
@@ -918,7 +918,7 @@ function handleCreateWorkspace() {
               <Check class="h-6 w-6 text-primary" />
             </div>
             <div>
-              <h2 class="text-lg font-semibold">Provider Added</h2>
+              <h2 class="text-lg font-semibold">Provider added</h2>
               <p class="text-sm text-muted-foreground">
                 {#if initSucceeded}
                   {providerName} is ready to use.

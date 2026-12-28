@@ -1264,7 +1264,7 @@ function focusSource(event: Event) {
 <Dialog.Root {open} onOpenChange={handleOpenChange}>
   <Dialog.Content onOpenAutoFocus={focusSource} class="{currentStep === 'launch' ? 'sm:max-w-2xl' : 'sm:max-w-4xl'} max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
     <Dialog.Header class="border-b px-6 pt-5 pb-3 text-left">
-      <Dialog.Title class="text-xl font-semibold tracking-tight">Create Workspace</Dialog.Title>
+      <Dialog.Title class="text-xl font-semibold tracking-tight">Create workspace</Dialog.Title>
       <Dialog.Description class="mt-1 text-sm text-muted-foreground">
         Point at a repository, folder or image.
       </Dialog.Description>
@@ -1440,7 +1440,7 @@ function focusSource(event: Event) {
               variant="outline"
               onclick={() => { goto('/providers/add'); open = false }}
             >
-              Add Provider
+              Add provider
             </Button>
           {:else}
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
