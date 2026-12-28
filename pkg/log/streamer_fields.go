@@ -50,20 +50,24 @@ func (m fieldMasker) keysAndValues(fields map[string]any) []any {
 	if len(fields) == 0 {
 		return nil
 	}
-	data, err := json.Marshal(m.maskDecoded(fields))
+	data, err := json.Marshal(fields)
 	if err != nil {
 		return nil
 	}
-	masked := m.known.Redact(m.environment().RedactDiagnostic(string(data)))
+	redacted := m.known.Redact(m.environment().RedactDiagnostic(string(data)))
 	var safe map[string]any
-	decoder := json.NewDecoder(bytes.NewReader([]byte(masked)))
+	decoder := json.NewDecoder(bytes.NewReader([]byte(redacted)))
 	decoder.UseNumber()
 	if err := decoder.Decode(&safe); err != nil {
 		return nil
 	}
-	keysAndValues := make([]any, 0, 2*len(safe))
-	for _, key := range slices.Sorted(maps.Keys(safe)) {
-		keysAndValues = append(keysAndValues, key, plainValue(safe[key]))
+	masked, ok := m.maskDecoded(safe).(map[string]any)
+	if !ok {
+		return nil
+	}
+	keysAndValues := make([]any, 0, 2*len(masked))
+	for _, key := range slices.Sorted(maps.Keys(masked)) {
+		keysAndValues = append(keysAndValues, key, plainValue(masked[key]))
 	}
 	return keysAndValues
 }

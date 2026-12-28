@@ -90,3 +90,15 @@ func TestStreamerKeepsLargeIntegers(t *testing.T) {
 	assert.Equal(t, "123456789012345678901234567890", fmt.Sprint(fields["huge"]))
 	assert.InDelta(t, 0.5, fields["ratio"], 0)
 }
+
+func TestStreamerMasksCredentialFieldNamedLikeASecret(t *testing.T) {
+	logs := InitTestObserved(t, zapcore.DebugLevel)
+	streamer := NewJSONLogStreamer(StreamerOptions{
+		Redactor: secretmask.NewRedactor([]string{"PASSWORD=token"}),
+	})
+	streamer.LogLine(`{"level":"info","msg":"m","token":"unregistered-value"}`)
+	require.NoError(t, streamer.Close())
+
+	require.Equal(t, 1, logs.Len())
+	assert.NotContains(t, fmt.Sprintf("%v", logs.All()[0].ContextMap()), "unregistered-value")
+}
