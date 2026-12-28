@@ -57,6 +57,7 @@ import {
 } from "$lib/utils/workspaceLabel.js"
 
 let createSheetOpen = $state(false)
+const PAGE_SIZE = 50
 let search = $state($workspaceView.search)
 
 $effect(() => {
@@ -119,6 +120,14 @@ let filtered = $derived.by(() => {
   }
 
   return list
+})
+
+let shownCount = $state(PAGE_SIZE)
+let shown = $derived(filtered.slice(0, shownCount))
+let hiddenCount = $derived(filtered.length - shown.length)
+$effect(() => {
+  void [search, sortBy, runningOnly]
+  shownCount = PAGE_SIZE
 })
 
 async function act(ws: Workspace, run: (ws: Workspace) => Promise<void>) {
@@ -234,7 +243,7 @@ async function handleDelete() {
           </Table.Row>
         </Table.Header>
         <Table.Body>
-          {#each filtered as ws (ws.id)}
+          {#each shown as ws (ws.id)}
             {@const busy = actingOn === ws.id || workspaceJobBusy($workspaceJobs[ws.id])}
             {@const can = availableActions(ws, $workspaceJobs[ws.id])}
             {@const label = workspaceLabel(ws)}
@@ -331,6 +340,13 @@ async function handleDelete() {
         </Table.Body>
       </Table.Root>
     </div>
+    {#if hiddenCount > 0}
+      <div class="flex justify-center">
+        <Button variant="outline" onclick={() => (shownCount += PAGE_SIZE)}>
+          Show more workspaces ({hiddenCount})
+        </Button>
+      </div>
+    {/if}
   {/if}
 
   <WslWorkspaces {search} />
