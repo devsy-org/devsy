@@ -718,7 +718,10 @@ func validateRunServices(runServices []string, project *composetypes.Project) er
 	}
 	var invalid []string
 	for _, svc := range runServices {
-		if _, ok := project.Services[svc]; !ok {
+		if _, active := project.Services[svc]; active {
+			continue
+		}
+		if _, profiled := project.DisabledServices[svc]; !profiled {
 			invalid = append(invalid, svc)
 		}
 	}
