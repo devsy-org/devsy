@@ -16,6 +16,7 @@ import {
   addTerminal,
   removeTerminal,
   renameTerminal,
+  requestedTerminal,
 } from "$lib/stores/terminals.js"
 import { destroyTerminalInstance } from "$lib/stores/terminal-instances.js"
 import { workspaces } from "$lib/stores/workspaces.js"
@@ -50,6 +51,12 @@ onMount(() => {
   if (!activeSessionId && $terminals.length > 0) {
     activeSessionId = $terminals.at(-1)?.id
   }
+})
+
+$effect(() => {
+  if (!$requestedTerminal) return
+  activeSessionId = $requestedTerminal
+  requestedTerminal.set(undefined)
 })
 
 let runningWorkspaces = $derived(

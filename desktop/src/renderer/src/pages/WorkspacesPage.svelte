@@ -6,31 +6,36 @@ import {
   workspaceJobInterruptible,
 } from "$shared/workspace-operation.js"
 import {
+  availableActions,
+  openWorkspaceEditor,
+  openWorkspaceTerminal,
+  startWorkspace,
+  stopWorkspace,
+} from "$lib/utils/workspaceActions.js"
+import { describeWorkspaceSource } from "$lib/utils/workspace-source.js"
+import {
   ArrowDownAZ,
   Box,
   Clock,
   ChevronsUpDown,
   Ellipsis,
+  Monitor,
   Play,
   SearchX,
   Square,
+  SquareTerminal,
   Trash2,
 } from "@lucide/svelte"
 import LoadError from "$lib/components/LoadError.svelte"
 import { goto, querystring } from "$lib/router.js"
 import { Button } from "$lib/components/ui/button/index.js"
-import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import * as Table from "$lib/components/ui/table/index.js"
 import TableSkeleton from "$lib/components/ui/skeleton/TableSkeleton.svelte"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
 import WorkspaceWizard from "$lib/components/workspace/WorkspaceWizard.svelte"
-import {
-  workspaceUp,
-  workspaceStop,
-  workspaceDelete,
-} from "$lib/ipc/commands.js"
+import { workspaceDelete } from "$lib/ipc/commands.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import {
@@ -98,39 +103,20 @@ let filtered = $derived.by(() => {
   return list
 })
 
-function isRunning(ws: Workspace) {
-  return ws.status?.toLowerCase() === "running"
-}
-
-function isStopped(ws: Workspace) {
-  return (
-    !ws.status ||
-    ws.status.toLowerCase() === "stopped" ||
-    ws.status.toLowerCase() === "notfound" ||
-    ws.status.toLowerCase() === "failed"
-  )
-}
-
-async function handleStart(ws: Workspace) {
+async function act(ws: Workspace, run: (ws: Workspace) => Promise<void>) {
   actingOn = ws.id
   try {
-    await workspaceUp({ source: ws.id })
-  } catch (err) {
-    toasts.error(`Failed to start: ${extractErrorMessage(err)}`)
+    await run(ws)
   } finally {
     actingOn = null
   }
 }
 
-async function handleStop(ws: Workspace) {
-  actingOn = ws.id
-  try {
-    await workspaceStop(ws.id)
-  } catch (err) {
-    toasts.error(`Failed to stop: ${extractErrorMessage(err)}`)
-  } finally {
-    actingOn = null
-  }
+function sourceSummary(ws: Workspace): string {
+  if (!ws.source) return ""
+  return describeWorkspaceSource(ws.source)
+    .value.replace(/^https?:\/\//, "")
+    .replace(/\.git$/, "")
 }
 
 async function handleDelete() {
@@ -192,7 +178,7 @@ async function handleDelete() {
   {/if}
 
   {#if $workspacesLoading || !$comparisonsReady}
-    <TableSkeleton rows={5} columns={6} />
+    <TableSkeleton rows={5} columns={5} />
   {:else if $workspacesLoadError && $workspaces.length === 0}
     <LoadError title="Could not load workspaces" message={$workspacesLoadError} />
   {:else if filtered.length === 0}
@@ -212,16 +198,18 @@ async function handleDelete() {
         <Table.Header>
           <Table.Row>
             <Table.Head>Name</Table.Head>
-            <Table.Head>Provider</Table.Head>
-            <Table.Head>IDE</Table.Head>
+            <Table.Head>Runs on</Table.Head>
             <Table.Head>Status</Table.Head>
             <Table.Head>Last Used</Table.Head>
-            <Table.Head class="w-12"></Table.Head>
+            <Table.Head class="w-px"><span class="sr-only">Actions</span></Table.Head>
           </Table.Row>
         </Table.Header>
         <Table.Body>
           {#each filtered as ws (ws.id)}
             {@const busy = actingOn === ws.id || workspaceJobBusy($workspaceJobs[ws.id])}
+            {@const can = availableActions(ws, $workspaceJobs[ws.id])}
+            {@const label = workspaceLabel(ws)}
+            {@const source = sourceSummary(ws)}
             <Table.Row
               class="cursor-pointer"
               onclick={() => goto(`/workspaces/${ws.id}`)}
@@ -240,15 +228,14 @@ async function handleDelete() {
                 {#if ws.displayName}
                   <span class="block text-xs font-normal text-muted-foreground">{ws.id}</span>
                 {/if}
-              </Table.Cell>
-              <Table.Cell>
-                {#if ws.provider?.name}
-                  <span class="{badgeVariants({ variant: 'secondary' })} h-auto max-w-32 whitespace-normal [overflow-wrap:anywhere]">{ws.provider.name}</span>
+                {#if source}
+                  <span class="block max-w-72 truncate text-xs font-normal text-muted-foreground" title={source}>{source}</span>
                 {/if}
               </Table.Cell>
               <Table.Cell>
-                {#if ws.ide?.name}
-                  <span class={badgeVariants({ variant: "outline" })}>{ws.ide.name}</span>
+                <span class="block whitespace-nowrap">{ws.provider?.name ?? ""}</span>
+                {#if ws.ide?.name && ws.ide.name !== "none"}
+                  <span class="block whitespace-nowrap text-xs text-muted-foreground">{ws.ide.name}</span>
                 {/if}
               </Table.Cell>
               <Table.Cell>
@@ -260,42 +247,55 @@ async function handleDelete() {
               <Table.Cell class="text-sm text-muted-foreground">{timeAgo(ws.lastUsed)}</Table.Cell>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <Table.Cell onclick={(e: MouseEvent) => e.stopPropagation()}>
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger>
-                    {#snippet child({ props })}
-                      <Button {...props} variant="ghost" size="icon" class="h-8 w-8">
-                        <Ellipsis class="h-4 w-4" />
-                        <span class="sr-only">Actions</span>
-                      </Button>
-                    {/snippet}
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="end">
-                    {#if isRunning(ws) || workspaceJobInterruptible($workspaceJobs[ws.id])}
-                      <DropdownMenu.Item disabled={busy} onclick={() => goto(`/workspaces/${ws.id}?action=open-ide`)}>
-                        <Play class="mr-2 h-4 w-4" />
-                        Open IDE
+                <div class="flex items-center justify-end gap-1">
+                  {#if can.editor}
+                    <Button variant="outline" size="sm" disabled={busy} aria-label="Open {label} in editor" onclick={() => act(ws, openWorkspaceEditor)}>
+                      <Monitor class="mr-1.5 h-4 w-4" />
+                      Open
+                    </Button>
+                  {/if}
+                  {#if can.terminal}
+                    <Button variant="ghost" size="icon" class="h-8 w-8" disabled={busy} title="Open terminal" aria-label="Open terminal in {label}" onclick={() => act(ws, openWorkspaceTerminal)}>
+                      <SquareTerminal class="h-4 w-4" />
+                    </Button>
+                  {/if}
+                  {#if can.stop}
+                    <Button variant="ghost" size="icon" class="h-8 w-8" disabled={actingOn === ws.id && !workspaceJobInterruptible($workspaceJobs[ws.id])} title="Stop" aria-label="Stop {label}" onclick={() => act(ws, stopWorkspace)}>
+                      <Square class="h-4 w-4" />
+                    </Button>
+                  {/if}
+                  {#if can.start}
+                    <Button variant="outline" size="sm" disabled={busy} aria-label="Start {label}" onclick={() => act(ws, startWorkspace)}>
+                      <Play class="mr-1.5 h-4 w-4" />
+                      Start
+                    </Button>
+                  {/if}
+                  <DropdownMenu.Root>
+                    <DropdownMenu.Trigger>
+                      {#snippet child({ props })}
+                        <Button {...props} variant="ghost" size="icon" class="h-8 w-8">
+                          <Ellipsis class="h-4 w-4" />
+                          <span class="sr-only">Actions</span>
+                        </Button>
+                      {/snippet}
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Content align="end">
+                      <DropdownMenu.Item onclick={() => goto(`/workspaces/${ws.id}`)}>
+                        <Box class="mr-2 h-4 w-4" />
+                        View details
                       </DropdownMenu.Item>
-                      <DropdownMenu.Item onclick={() => handleStop(ws)} disabled={busy && !workspaceJobInterruptible($workspaceJobs[ws.id])}>
-                        <Square class="mr-2 h-4 w-4" />
-                        Stop
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.Item
+                        class="text-destructive data-highlighted:text-destructive"
+                        onclick={() => { confirmDeleteId = ws.id; confirmDeleteOpen = true }}
+                        disabled={busy && !workspaceJobInterruptible($workspaceJobs[ws.id])}
+                      >
+                        <Trash2 class="mr-2 h-4 w-4" />
+                        Delete
                       </DropdownMenu.Item>
-                    {:else if isStopped(ws)}
-                      <DropdownMenu.Item onclick={() => handleStart(ws)} disabled={busy}>
-                        <Play class="mr-2 h-4 w-4" />
-                        Start
-                      </DropdownMenu.Item>
-                    {/if}
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item
-                      class="text-destructive data-highlighted:text-destructive"
-                      onclick={() => { confirmDeleteId = ws.id; confirmDeleteOpen = true }}
-                      disabled={busy && !workspaceJobInterruptible($workspaceJobs[ws.id])}
-                    >
-                      <Trash2 class="mr-2 h-4 w-4" />
-                      Delete
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Root>
+                </div>
               </Table.Cell>
             </Table.Row>
           {/each}

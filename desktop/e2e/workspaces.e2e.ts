@@ -107,7 +107,9 @@ test.describe("Workspace lifecycle badges", () => {
         source: "https://example.com/deleteprobe.git",
         workspaceId: "deleteprobe",
       })
-      await expect(main.locator("text=deleteprobe")).toBeVisible({
+      await expect(
+        main.getByRole("button", { name: "deleteprobe", exact: true }),
+      ).toBeVisible({
         timeout: 5000,
       })
 
@@ -116,7 +118,9 @@ test.describe("Workspace lifecycle badges", () => {
       deleteAccepted = true
 
       await expect(main).toContainText("Deleting", { timeout: 3000 })
-      await expect(main.locator("text=deleteprobe")).not.toBeVisible({
+      await expect(
+        main.getByRole("button", { name: "deleteprobe", exact: true }),
+      ).not.toBeVisible({
         timeout: 10000,
       })
       await waitForDeleteToSettle()

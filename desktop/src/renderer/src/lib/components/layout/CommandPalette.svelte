@@ -12,10 +12,22 @@ import {
   Plus,
   Settings,
   SquareTerminal,
+  Monitor,
+  Play,
+  Square,
 } from "@lucide/svelte"
 import { goto } from "$lib/router.js"
 import { paletteOpen } from "$lib/stores/command-palette.js"
-import { workspaces } from "$lib/stores/workspaces.js"
+import { workspaceJobs, workspaces } from "$lib/stores/workspaces.js"
+import {
+  availableActions,
+  openWorkspaceEditor,
+  openWorkspaceTerminal,
+  startWorkspace,
+  stopWorkspace,
+  type WorkspaceActions,
+} from "$lib/utils/workspaceActions.js"
+import type { Workspace } from "$lib/types/index.js"
 import { preferredSshHost, workspaceLabel } from "$lib/utils/workspaceLabel.js"
 import { providers } from "$lib/stores/providers.js"
 import { machines } from "$lib/stores/machines.js"
@@ -23,6 +35,7 @@ import { secrets } from "$lib/stores/secrets.js"
 import { envVars } from "$lib/stores/env.js"
 import type { PaletteItem } from "$lib/stores/command-palette.js"
 import * as Command from "$lib/components/ui/command/index.js"
+import { paletteFilter } from "$lib/utils/paletteFilter.js"
 
 // Using typeof to match the lucide icon component type
 const CATEGORY_ICONS: Record<string, typeof LayoutDashboard> = {
@@ -51,9 +64,80 @@ const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
   "nav-settings": Settings,
 }
 
+const ACTIONS: {
+  key: keyof WorkspaceActions
+  label: (name: string) => string
+  icon: typeof LayoutDashboard
+  run: (workspace: Workspace) => Promise<void>
+}[] = [
+  {
+    key: "editor",
+    label: (name) => `Open ${name} in editor`,
+    icon: Monitor,
+    run: openWorkspaceEditor,
+  },
+  {
+    key: "terminal",
+    label: (name) => `Open terminal in ${name}`,
+    icon: SquareTerminal,
+    run: openWorkspaceTerminal,
+  },
+  {
+    key: "start",
+    label: (name) => `Start ${name}`,
+    icon: Play,
+    run: startWorkspace,
+  },
+  {
+    key: "stop",
+    label: (name) => `Stop ${name}`,
+    icon: Square,
+    run: stopWorkspace,
+  },
+]
+
+let query = $state("")
+
+$effect(() => {
+  if (!$paletteOpen) query = ""
+})
+
+let actionItems = $derived(
+  $workspaces.flatMap((ws) => {
+    const can = availableActions(ws, $workspaceJobs[ws.id])
+    return ACTIONS.filter((action) => can[action.key]).map(
+      (action): PaletteItem => ({
+        id: `act-${action.key}-${ws.id}`,
+        label: action.label(workspaceLabel(ws)),
+        keywords: [ws.id],
+        category: "Actions",
+        icon: action.icon,
+        action: () => void action.run(ws),
+      }),
+    )
+  }),
+)
+
 // Build items list from navigation + dynamic resources
 let allItems = $derived.by(() => {
-  const items: PaletteItem[] = [
+  const items: PaletteItem[] = []
+
+  for (const ws of $workspaces) {
+    items.push({
+      id: `ws-${ws.id}`,
+      label: workspaceLabel(ws),
+      description: [ws.provider?.name, ws.displayName ? ws.id : ""]
+        .filter(Boolean)
+        .join(" - "),
+      keywords: [ws.id, preferredSshHost(ws)],
+      category: "Workspaces",
+      href: `/workspaces/${ws.id}`,
+    })
+  }
+
+  if (query.trim()) items.push(...actionItems)
+
+  items.push(
     {
       id: "nav-dashboard",
       label: "Inbox",
@@ -145,20 +229,7 @@ let allItems = $derived.by(() => {
       category: "Navigation",
       href: "/settings",
     },
-  ]
-
-  for (const ws of $workspaces) {
-    items.push({
-      id: `ws-${ws.id}`,
-      label: workspaceLabel(ws),
-      description: [ws.provider?.name, ws.displayName ? ws.id : ""]
-        .filter(Boolean)
-        .join(" - "),
-      keywords: [ws.id, preferredSshHost(ws)],
-      category: "Workspaces",
-      href: `/workspaces/${ws.id}`,
-    })
-  }
+  )
 
   for (const p of $providers) {
     items.push({
@@ -226,14 +297,14 @@ function selectItem(item: PaletteItem) {
 }
 </script>
 
-<Command.Dialog bind:open={$paletteOpen} title="Command Palette" description="Search for a command to run...">
-  <Command.Input placeholder="Type a command or search..." />
+<Command.Dialog bind:open={$paletteOpen} title="Command Palette" description="Search for a command to run..." filter={paletteFilter}>
+  <Command.Input bind:value={query} placeholder="Search or run an action..." />
   <Command.List>
     <Command.Empty>No results found.</Command.Empty>
     {#each grouped as group}
       <Command.Group heading={group.category}>
         {#each group.items as item (item.id)}
-          {@const Icon = NAV_ICONS[item.id] ?? CATEGORY_ICONS[item.category ?? ""]}
+          {@const Icon = item.icon ?? NAV_ICONS[item.id] ?? CATEGORY_ICONS[item.category ?? ""]}
           <Command.Item
             value="{item.label} {item.description ?? ''} {(item.keywords ?? []).join(' ')}"
             onSelect={() => selectItem(item)}
@@ -241,14 +312,10 @@ function selectItem(item: PaletteItem) {
             {#if Icon}
               <Icon class="h-4 w-4 shrink-0 text-muted-foreground" />
             {/if}
-            <div class="min-w-0 flex-1">
-              <div class="truncate font-medium">{item.label}</div>
-              {#if item.description}
-                <div class="truncate text-xs text-muted-foreground">
-                  {item.description}
-                </div>
-              {/if}
-            </div>
+            <span class="min-w-0 flex-1 truncate font-medium">{item.label}</span>
+            {#if item.description}
+              <span class="max-w-56 truncate text-xs text-muted-foreground">{item.description}</span>
+            {/if}
           </Command.Item>
         {/each}
       </Command.Group>
