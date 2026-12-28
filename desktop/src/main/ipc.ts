@@ -11,6 +11,7 @@ import { registerProviderIpc } from "./ipc/providers.js"
 import { registerSecretIpc } from "./ipc/secrets.js"
 import { registerTerminalIpc } from "./ipc/terminal.js"
 import { registerWorkspaceIpc } from "./ipc/workspaces.js"
+import { registerWslIpc } from "./ipc/wsl.js"
 import { mainLog, registeredSecretValues } from "./logging.js"
 import { ProviderIconReader } from "./provider-icons.js"
 import { createRendererErrorHandler } from "./renderer-error.js"
@@ -55,6 +56,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   registerTerminalIpc(deps)
   registerAppIpc(deps, secretSession)
   registerCompareIpc(deps)
+  registerWslIpc(deps)
   const expiry = registerExpiryIpc(deps, workspaces.tunnelProcesses)
 
   return { ...workspaces, ...updates, ...expiry }

@@ -10,6 +10,9 @@ export interface AppSettings {
   /** The one-time "Add to applications" prompt was shown for an AppImage. */
   appImageIntegrationPromptDismissed: boolean
   sendUsageData: boolean
+  showWslWorkspaces: boolean
+  wslDistribution: string
+  wslDevsyPath: string
   /** Removed after migration; accepted only when reading older settings files. */
   logLevel?: LogLevel
 }

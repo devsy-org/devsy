@@ -397,6 +397,9 @@ let MOCK_APP_SETTINGS = {
     cliCaptureLogLevel: "info",
     appImageIntegrationPromptDismissed: false,
     sendUsageData: true,
+    showWslWorkspaces: false,
+    wslDistribution: "",
+    wslDevsyPath: "",
   },
   startup: { applied: true, enabled: false, status: "disabled" },
 } as {
@@ -407,6 +410,10 @@ let MOCK_APP_SETTINGS = {
     desktopLogLevel: "error" | "warn" | "info" | "debug" | "trace"
     cliCaptureLogLevel: "error" | "warn" | "info" | "debug" | "trace"
     appImageIntegrationPromptDismissed: boolean
+    sendUsageData: boolean
+    showWslWorkspaces: boolean
+    wslDistribution: string
+    wslDevsyPath: string
   }
   startup: {
     applied: boolean
@@ -766,6 +773,8 @@ const COMMANDS: Record<string, Handler> = {
   image_inspect_platforms: () => ["linux/amd64", "linux/arm64"],
 
   get_app_settings: () => MOCK_APP_SETTINGS,
+  wsl_supported: () => false,
+  wsl_workspaces_list: () => ({ state: "off" }),
   set_app_settings: (args) => {
     const patch = (args?.patch ?? {}) as Partial<
       typeof MOCK_APP_SETTINGS.settings

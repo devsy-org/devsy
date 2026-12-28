@@ -1,6 +1,7 @@
 <script lang="ts">
 import WorkspaceSignals from "$lib/components/workspace/WorkspaceSignals.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
+import WslWorkspaces from "$lib/components/workspace/WslWorkspaces.svelte"
 import {
   workspaceJobBusy,
   workspaceJobInterruptible,
@@ -305,6 +306,8 @@ async function handleDelete() {
       </Table.Root>
     </div>
   {/if}
+
+  <WslWorkspaces {search} />
 </div>
 
 <ConfirmDialog

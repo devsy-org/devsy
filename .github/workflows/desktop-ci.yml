@@ -18,6 +18,7 @@ jobs:
       pull-requests: read
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
+      wsl: ${{ steps.filter.outputs.wsl }}
       builds: ${{ steps.builds.outputs.builds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -28,6 +29,11 @@ jobs:
             desktop:
               - 'desktop/**'
               - 'logging/desktop/**'
+              - '.github/workflows/desktop-ci.yml'
+            wsl:
+              - 'desktop/src/main/wsl.ts'
+              - 'desktop/src/main/__tests__/wsl*'
+              - 'desktop/scripts/wsl-test-fixture.sh'
               - '.github/workflows/desktop-ci.yml'
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -120,8 +126,55 @@ jobs:
             desktop/test-results
           if-no-files-found: ignore
 
+  wsl:
+    needs: changes
+    if: needs.changes.outputs.wsl == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DEVSY_WSL_TEST_DISTRO: Ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Build Linux CLI
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: go build -tags netgo,osusergo -o devsy-linux .
+
+      - name: Set up WSL2
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          use-cache: true
+
+      - name: Install the CLI and a workspace in WSL
+        shell: pwsh
+        run: >-
+          wsl.exe --distribution $env:DEVSY_WSL_TEST_DISTRO --exec
+          bash desktop/scripts/wsl-test-fixture.sh
+
+      - name: Install dependencies
+        working-directory: desktop
+        run: npm ci --ignore-scripts
+
+      - name: Test against real WSL
+        working-directory: desktop
+        run: npx vitest run src/main/__tests__/wsl
+
   lint-and-test:
-    needs: [changes, checks, e2e]
+    needs: [changes, checks, e2e, wsl]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

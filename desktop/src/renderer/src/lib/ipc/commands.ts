@@ -888,3 +888,13 @@ export async function workspaceExtend(
 ): Promise<void> {
   return invoke<void>("workspace_extend", { workspaceId, hours })
 }
+
+export async function wslSupported(): Promise<boolean> {
+  return invoke<boolean>("wsl_supported")
+}
+
+export async function wslWorkspacesList(): Promise<
+  import("$shared/wsl.js").WslSnapshot
+> {
+  return invoke<import("$shared/wsl.js").WslSnapshot>("wsl_workspaces_list")
+}

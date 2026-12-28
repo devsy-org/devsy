@@ -66,6 +66,7 @@ import type { LogLevel, TrayNotificationLevel } from "$shared/app-settings.js"
 import * as Select from "$lib/components/ui/select/index.js"
 import UpdatesPanel from "$lib/components/update/UpdatesPanel.svelte"
 import RemoteAccessSettings from "$lib/components/gateway/RemoteAccessSettings.svelte"
+import WslSettings from "$lib/components/settings/WslSettings.svelte"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import { trackEngagement } from "$lib/analytics.js"
 import { usageDataBlockedBy } from "$lib/ipc/commands.js"
@@ -382,6 +383,8 @@ $effect(() => {
           </div>
         </div>
       </section>
+
+      <WslSettings />
 
       {#if $integrationStatus?.supported}
         <section id="desktop-launcher" aria-labelledby="desktop-launcher-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
