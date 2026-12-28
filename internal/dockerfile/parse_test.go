@@ -386,7 +386,7 @@ func (s *ParseTestSuite) TestArgEmptyBuildArgOverridesDefault() {
 	dockerfile := `ARG IMAGE_TAG=latest
 FROM alpine:${IMAGE_TAG}`
 	d, err := Parse(dockerfile)
-	s.NoError(err)
+	s.Require().NoError(err)
 
 	baseImage := d.FindBaseImage(map[string]string{"IMAGE_TAG": ""}, "")
 	s.Equal("alpine:", baseImage)
