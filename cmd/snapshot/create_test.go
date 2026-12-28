@@ -78,6 +78,16 @@ func TestCheckSingleMount_AllowsSingleMount(t *testing.T) {
 	require.NoError(t, checkSingleMount(mounts))
 }
 
+func TestCheckSingleMount_RejectsNamedWorkspaceVolume(t *testing.T) {
+	mounts := devcontainerconfig.GetMounts(&devcontainerconfig.Result{
+		SubstitutionContext: &devcontainerconfig.SubstitutionContext{
+			WorkspaceMount: "source=project,target=/workspaces/project,type=volume",
+		},
+	})
+
+	require.ErrorContains(t, checkSingleMount(mounts), "host bind mount")
+}
+
 func TestCheckSingleMount_RejectsNoMounts(t *testing.T) {
 	err := checkSingleMount(nil)
 	require.Error(t, err)
