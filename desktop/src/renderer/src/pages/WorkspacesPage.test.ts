@@ -48,11 +48,31 @@ describe("WorkspacesPage filters", () => {
     const page = show()
     await fireEvent.input(search(), { target: { value: "login" } })
     expect(screen.queryByText("api")).toBeNull()
+    expect(screen.getByText("web")).toBeTruthy()
 
     page.unmount()
     render(WorkspacesPage)
 
     expect((search() as HTMLInputElement).value).toBe("login")
     expect(screen.queryByText("api")).toBeNull()
+    expect(screen.getByText("web")).toBeTruthy()
+  })
+})
+
+describe("WorkspacesPage long lists", () => {
+  it("renders a page at a time and still searches everything", async () => {
+    workspaces.set(Array.from({ length: 60 }, (_, i) => ({ id: `ws-${i}` })))
+    workspacesLoading.set(false)
+    comparisonsReady.set(true)
+    render(WorkspacesPage)
+
+    expect(screen.queryByText("ws-55")).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show more workspaces (10)" }),
+    )
+    expect(screen.getByText("ws-55")).toBeTruthy()
+
+    await fireEvent.input(search(), { target: { value: "ws-59" } })
+    expect(screen.getByText("ws-59")).toBeTruthy()
   })
 })
