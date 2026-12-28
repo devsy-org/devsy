@@ -23,7 +23,11 @@ export const terminalFontSize = writable(stored())
 
 function apply(size: number): number {
   const next = clamp(size)
-  localStorage.setItem(STORAGE_KEY, String(next))
+  try {
+    localStorage.setItem(STORAGE_KEY, String(next))
+  } catch (error) {
+    console.warn("Failed to save the terminal font size:", error)
+  }
   return next
 }
 

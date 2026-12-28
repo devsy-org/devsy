@@ -111,6 +111,11 @@ async function closeSession(id: string) {
   }
 }
 
+function resizeText(delta: number) {
+  changeTerminalFontSize(delta)
+  if (activeSessionId) getTerminalInstance(activeSessionId)?.term.focus()
+}
+
 function handleExit(id: string, exitCode?: number) {
   if (exitCode === -1)
     toasts.error(
@@ -192,10 +197,10 @@ function handleExit(id: string, exitCode?: number) {
         <Button variant="ghost" size="icon-sm" onclick={() => activeSessionId && getTerminalInstance(activeSessionId)?.openSearch?.()} title="Find in output ({terminalShortcutLabel('find')})" aria-label="Find in output">
           <Search class="h-4 w-4" />
         </Button>
-        <Button variant="ghost" size="icon-sm" onclick={() => changeTerminalFontSize(-1)} disabled={$terminalFontSize <= MIN_TERMINAL_FONT_SIZE} title="Smaller text ({terminalShortcutLabel('font-smaller')})" aria-label="Smaller text">
+        <Button variant="ghost" size="icon-sm" onclick={() => resizeText(-1)} disabled={$terminalFontSize <= MIN_TERMINAL_FONT_SIZE} title="Smaller text ({terminalShortcutLabel('font-smaller')})" aria-label="Smaller text">
           <AArrowDown class="h-4 w-4" />
         </Button>
-        <Button variant="ghost" size="icon-sm" onclick={() => changeTerminalFontSize(1)} disabled={$terminalFontSize >= MAX_TERMINAL_FONT_SIZE} title="Larger text ({terminalShortcutLabel('font-larger')})" aria-label="Larger text">
+        <Button variant="ghost" size="icon-sm" onclick={() => resizeText(1)} disabled={$terminalFontSize >= MAX_TERMINAL_FONT_SIZE} title="Larger text ({terminalShortcutLabel('font-larger')})" aria-label="Larger text">
           <AArrowUp class="h-4 w-4" />
         </Button>
         <Separator orientation="vertical" class="mx-1 h-5" />

@@ -70,21 +70,26 @@ function handleKeydown(event: KeyboardEvent) {
   if (event.key === "Enter") {
     event.preventDefault()
     search(event.shiftKey ? "next" : "previous")
-  } else if (event.key === "Escape") {
-    event.preventDefault()
-    event.stopPropagation()
-    onClose()
   } else if (!["c", "v"].includes(event.key.toLowerCase())) {
     onShortcut(event)
   }
 }
 
+function handleEscape(event: KeyboardEvent) {
+  if (event.key !== "Escape") return
+  event.preventDefault()
+  event.stopPropagation()
+  onClose()
+}
+
 onDestroy(() => addon.clearDecorations())
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="bg-popover text-popover-foreground ring-foreground/10 absolute top-2 right-4 z-10 flex items-center gap-1 rounded-lg p-1 shadow-md ring-1"
   role="search"
+  onkeydown={handleEscape}
 >
   <Input
     bind:ref={inputEl}

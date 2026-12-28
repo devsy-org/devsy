@@ -1,5 +1,5 @@
 import { get } from "svelte/store"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   changeTerminalFontSize,
   DEFAULT_TERMINAL_FONT_SIZE,
@@ -10,6 +10,7 @@ import {
 } from "./terminal-font.js"
 
 afterEach(() => {
+  vi.restoreAllMocks()
   resetTerminalFontSize()
 })
 
@@ -22,6 +23,15 @@ describe("terminal font size", () => {
     expect(localStorage.getItem("devsy-terminal-font-size")).toBe(
       String(MIN_TERMINAL_FONT_SIZE),
     )
+  })
+
+  it("still changes when the size cannot be saved", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new Error("quota")
+    })
+    changeTerminalFontSize(1)
+    expect(get(terminalFontSize)).toBe(DEFAULT_TERMINAL_FONT_SIZE + 1)
   })
 
   it("resets to the default", () => {

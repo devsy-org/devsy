@@ -1,3 +1,6 @@
+import { rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
   type ElectronApplication,
   expect,
@@ -35,10 +38,19 @@ test("finds text in the output", async () => {
   await find.press("Escape")
   await expect(find).toBeHidden()
   await expect(page.locator(".xterm-helper-textarea")).toBeFocused()
+
+  await page.keyboard.press("Control+Shift+F")
+  await page.getByRole("button", { name: "Next match" }).focus()
+  await page.keyboard.press("Escape")
+  await expect(find).toBeHidden()
+
+  await page.getByRole("button", { name: "Larger text" }).click()
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused()
 })
 
 test("changes the text size without leaving the page", async () => {
   const row = page.locator(".xterm-rows > div").first()
+  await page.keyboard.press("Control+0")
   const before = (await row.boundingBox())?.height ?? 0
   await page.keyboard.press("Control+=")
   await page.keyboard.press("Control+=")
@@ -100,10 +112,18 @@ test("opens web links outside the app", async () => {
 test("closes the terminal that exited, not the one in view", async () => {
   await page.getByRole("button", { name: "New shell", exact: true }).click()
   await expect(page.getByRole("tab")).toHaveCount(2)
-  await expect(page.locator(".xterm-rows:visible")).toContainText(/[$#]/)
+  const gate = join(tmpdir(), `devsy-terminal-exit-${Date.now()}`)
   await page.locator(".xterm-helper-textarea:visible").focus()
-  await page.keyboard.type("sleep 1; exit\n")
-  await page.getByRole("tab", { name: /Shell 1/ }).click()
+  await page.keyboard.type("echo ready-$((1+1))\n")
+  await expect(page.locator(".xterm-rows:visible")).toContainText("ready-2")
+  await page.keyboard.type(
+    `while [ ! -f '${gate}' ]; do sleep 0.1; done; exit\n`,
+  )
+  const first = page.getByRole("tab", { name: /Shell 1/ })
+  await first.click()
+  await expect(first).toHaveAttribute("aria-selected", "true")
+  writeFileSync(gate, "")
   await expect(page.getByRole("tab")).toHaveCount(1)
-  await expect(page.getByRole("tab", { name: /Shell 1/ })).toBeVisible()
+  await expect(first).toBeVisible()
+  rmSync(gate)
 })
