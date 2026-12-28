@@ -3,6 +3,7 @@ import WorkspaceSignals from "$lib/components/workspace/WorkspaceSignals.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
 import WslWorkspaces from "$lib/components/workspace/WslWorkspaces.svelte"
 import {
+  presentWorkspaceStatus,
   workspaceJobBusy,
   workspaceJobInterruptible,
 } from "$shared/workspace-operation.js"
@@ -76,9 +77,10 @@ $effect(() => {
 let runningCount = $derived($workspaces.filter(isActive).length)
 
 function isActive(ws: Workspace): boolean {
+  const job = $workspaceJobs[ws.id]
   return (
     ws.status?.toLowerCase() === "running" ||
-    workspaceJobBusy($workspaceJobs[ws.id])
+    (!!job && presentWorkspaceStatus({ job }).busy)
   )
 }
 

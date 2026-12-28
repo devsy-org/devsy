@@ -162,7 +162,23 @@ function failedJobItem(ws: Workspace, job: WorkspaceJob): InboxItem {
 }
 
 function runningJobItems(ws: Workspace, job?: WorkspaceJob): InboxItem[] {
-  if (!job || !presentWorkspaceStatus({ job }).busy) return []
+  if (!job) return []
+  const view = presentWorkspaceStatus({ job })
+  if (job.state === "reconciling" && job.refreshError && view.recovery) {
+    return [
+      {
+        key: `job-${ws.id}-${job.commandId}`,
+        group: "waiting",
+        kind: "problem",
+        title: workspaceLabel(ws),
+        detail: view.recovery.message,
+        href: `/workspaces/${ws.id}`,
+        action: "Open",
+        workspace: ws,
+      },
+    ]
+  }
+  if (!view.busy) return []
   const label = workspaceJobLabel(job) ?? "Working"
   const phase = humanPhase(job.phase)
   return [
