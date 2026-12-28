@@ -68,7 +68,17 @@ describe("SettingsPage layout", () => {
   })
 
   it.each([
-    ["", ["General", "Workspaces and Git", "Keyboard shortcuts", "Startup"]],
+    [
+      "",
+      [
+        "General",
+        "Workspaces and Git",
+        "Keyboard shortcuts",
+        "App",
+        "In a terminal",
+        "Startup",
+      ],
+    ],
     ["appearance", ["Appearance", "Theme", "UI scale"]],
     ["updates", ["Updates"]],
     ["network", ["Network and proxy"]],

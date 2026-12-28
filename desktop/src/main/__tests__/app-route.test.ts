@@ -13,7 +13,7 @@ describe("application routes", () => {
   it("builds shared application destinations", () => {
     expect(settingsRoute()).toBe("/settings")
     expect(workspacesRoute()).toBe("/workspaces")
-    expect(newWorkspaceRoute()).toBe("/workspace/new")
+    expect(newWorkspaceRoute()).toBe("/workspaces?create=true")
     expect(workspaceRoute("api")).toBe("/workspaces/api")
     expect(workspaceRoute("api", "logs")).toBe("/workspaces/api?tab=logs")
     expect(workspaceRoute("new")).toBe("/workspaces/new")

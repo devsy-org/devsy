@@ -33,11 +33,12 @@ import {
   autoUpdate,
 } from "$lib/stores/settings.js"
 import { terminalCount } from "$lib/stores/terminals.js"
-import { togglePalette } from "$lib/stores/command-palette.js"
+import { paletteOpen, togglePalette } from "$lib/stores/command-palette.js"
+import { appShortcut } from "$lib/utils/app-shortcuts.js"
+import { newWorkspaceRoute } from "$shared/app-route.js"
 import { appReady, analyticsTrack } from "$lib/ipc/commands.js"
 import { onAppNavigationRequest } from "$lib/ipc/events.js"
 import { applyAppNavigationRequest } from "$lib/app-navigation.js"
-import { newWorkspaceRoute } from "$shared/app-route.js"
 import type { UnlistenFn } from "$lib/ipc/types.js"
 import { initSessionTracking } from "$lib/analytics.js"
 import { location } from "$lib/router.js"
@@ -73,7 +74,6 @@ import NotFoundPage from "./pages/NotFoundPage.svelte"
 const routes = {
   "/": InboxPage,
   "/workspaces": WorkspacesPage,
-  "/workspace/new": WorkspacesPage,
   "/workspaces/:id": WorkspaceDetailPage,
   "/providers": ProvidersPage,
   "/providers/add": ProviderAddPage,
@@ -110,28 +110,24 @@ function rememberSidebar(open: boolean) {
 let updateDialogOpen = $state(false)
 let unsubscribeToasts: (() => void) | null = null
 
-const NAV_KEYS: Record<string, string> = {
-  1: "/",
-  2: "/workspaces",
-  3: "/terminals",
-  0: "/settings",
+function dialogOpen(): boolean {
+  return !!document.querySelector(
+    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+  )
 }
 
 function handleKeydown(e: KeyboardEvent) {
-  if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-    e.preventDefault()
+  const shortcut = appShortcut(e)
+  if (!shortcut) return
+  e.preventDefault()
+  if (shortcut.type === "palette") {
     togglePalette()
     return
   }
-  if ((e.metaKey || e.ctrlKey) && e.key === "n") {
-    e.preventDefault()
-    push(newWorkspaceRoute())
+  if (shortcut.route === newWorkspaceRoute() && !$paletteOpen && dialogOpen())
     return
-  }
-  if ((e.metaKey || e.ctrlKey) && NAV_KEYS[e.key]) {
-    e.preventDefault()
-    push(NAV_KEYS[e.key])
-  }
+  paletteOpen.set(false)
+  push(shortcut.route)
 }
 
 let unsubLocation: (() => void) | undefined
@@ -152,7 +148,6 @@ function screenName(path: string): string {
   const names: Record<string, string> = {
     "/": "dashboard",
     "/workspaces": "workspaces",
-    "/workspace/new": "workspace_new",
     "/workspaces/:id": "workspace_detail",
     "/providers": "providers",
     "/providers/add": "provider_add",

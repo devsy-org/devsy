@@ -15,7 +15,7 @@ for (const [kind, source] of [
       const page = launched.page
       await page.click('[data-sidebar="sidebar"] a[href="#/workspaces"]')
       await page
-        .getByRole("button", { name: "Create Workspace", exact: true })
+        .getByRole("button", { name: "Create workspace", exact: true })
         .click()
       const dialog = page.getByRole("dialog")
       if (kind === "local")

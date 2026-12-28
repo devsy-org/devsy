@@ -171,7 +171,7 @@ describe("WorkspaceWizard", () => {
       { props: { open: true } },
     )
     await flushAsync()
-    expect(getByRole("heading", { name: "Create Workspace" })).toBeTruthy()
+    expect(getByRole("heading", { name: "Create workspace" })).toBeTruthy()
     expect(getByLabelText("Repository URL *")).toBeTruthy()
     expect(queryByText("Runs on")).toBeNull()
     expect(getCreateButton().disabled).toBe(true)

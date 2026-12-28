@@ -686,7 +686,7 @@ async function handleSaveOptions() {
       <ButtonGroup.Root>
         <Button variant="outline" size="sm" onclick={startRename}>Rename</Button>
         {#if !provider.isDefault}
-          <Button variant="outline" size="sm" onclick={handleSetDefault}>Set Default</Button>
+          <Button variant="outline" size="sm" onclick={handleSetDefault}>Set default</Button>
         {/if}
         <Button variant="outline" size="sm" onclick={handleUpdate}>Update</Button>
       </ButtonGroup.Root>

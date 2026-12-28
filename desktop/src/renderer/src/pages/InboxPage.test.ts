@@ -42,18 +42,18 @@ describe("InboxPage first run", () => {
   it("asks for a provider when there are none", () => {
     show([])
     expect(screen.getByText("Add a provider to get started")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "New Workspace" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "New workspace" })).toBeNull()
   })
 
   it("asks to finish setup when no provider is initialized", () => {
     show([{ name: "docker", state: { initialized: false } }])
     expect(screen.getByText("Finish setting up a provider")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Open Providers" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Open providers" })).toBeTruthy()
   })
 
   it("offers a new workspace once a provider is ready", () => {
     show([{ name: "docker", state: { initialized: true } }])
-    expect(screen.getByRole("button", { name: "New Workspace" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "New workspace" })).toBeTruthy()
   })
 
   it("shows a load failure instead of asking for a first provider", () => {
