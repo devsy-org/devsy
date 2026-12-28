@@ -115,6 +115,8 @@ func (s *ContractSuite) TestWorkspaceStates() {
 		client.StatusStopped,
 		client.StatusBusy,
 		client.StatusNotFound,
+		client.StatusProvisioning,
+		client.StatusFailed,
 	}, s.contract.WorkspaceStates, broken)
 }
 
