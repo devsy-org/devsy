@@ -143,6 +143,7 @@ function handleExit(id: string, exitCode?: number) {
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
+  <h1 class="sr-only">Terminals</h1>
   <!-- Tab bar -->
   <div class="flex items-center gap-1 border-b bg-muted/30 px-2">
     <!-- Tabs -->
@@ -185,7 +186,7 @@ function handleExit(id: string, exitCode?: number) {
 
           <button
             type="button"
-            class="ml-auto shrink-0 rounded p-0.5 opacity-0 transition-opacity hover:bg-muted group-hover/tab:opacity-60 hover:!opacity-100"
+            class="ml-auto shrink-0 rounded p-0.5 opacity-0 transition-opacity hover:bg-muted group-hover/tab:opacity-60 hover:!opacity-100 focus-visible:!opacity-100"
             title="Close"
             aria-label="Close {session.label}"
             onclick={(e) => { e.stopPropagation(); closeSession(session.id) }}

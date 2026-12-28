@@ -163,6 +163,7 @@ function review() {
             Send
           </Button>
         </form>
+        <Button variant="ghost" size="sm" aria-label="Dismiss the question from {item.title}" disabled={blocked} onclick={() => act("stop", () => agentTaskStop(task.workspace, task.name))}>Dismiss</Button>
       {:else if task && item.kind === "changes"}
         <Button variant="outline" size="sm" aria-expanded={diff !== undefined} disabled={blocked} onclick={review}>
           {#if busy === "diff"}<Spinner />{/if}

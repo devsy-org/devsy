@@ -10,6 +10,7 @@ vi.mock("$lib/ipc/commands.js", () => ({
 }))
 
 import { compareList, workspaceExtend } from "$lib/ipc/commands.js"
+import { agentTasks } from "$lib/stores/agent-tasks.js"
 import { comparisons } from "$lib/stores/comparisons.js"
 import { machinesLoading } from "$lib/stores/machines.js"
 import {
@@ -37,6 +38,7 @@ afterEach(() => {
   workspaces.set([])
   workspaceJobs.set({})
   comparisons.set([])
+  agentTasks.set({ tasks: [] })
   vi.mocked(compareList).mockResolvedValue([])
   providersLoadError.set(undefined)
 })
@@ -116,6 +118,35 @@ describe("InboxPage items", () => {
     await vi.waitFor(() => {
       expect(workspaceExtend).toHaveBeenCalledWith("api", 168)
     })
+  })
+
+  it("keeps an earlier question when a newer task has started", () => {
+    workspaces.set([{ id: "api", status: "Running" }] as Parameters<
+      typeof workspaces.set
+    >[0])
+    const task = { workspace: "api", turn: 1, files: 0, added: 0, removed: 0 }
+    agentTasks.set({
+      tasks: [
+        {
+          ...task,
+          name: "old",
+          task: "Change the format",
+          status: "waiting",
+          question: "Keep the old format?",
+          started: "2026-01-01T00:00:00Z",
+        },
+        {
+          ...task,
+          name: "new",
+          task: "Add a health check",
+          status: "running",
+          started: "2026-01-02T00:00:00Z",
+        },
+      ],
+    })
+    show([{ name: "docker", state: { initialized: true } }])
+    expect(screen.getByText("Keep the old format?")).toBeTruthy()
+    expect(screen.getByText("Add a health check")).toBeTruthy()
   })
 
   it("stays out of the way when nothing is wrong", () => {

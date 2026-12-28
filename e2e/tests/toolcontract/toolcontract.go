@@ -250,14 +250,16 @@ func (t *tool) startBuiltInAgent(ctx context.Context) {
 		task := t.agentTask(ctx, "built-in")
 		g.Expect(task["status"]).To(gomega.Equal("waiting"), "%v", task)
 		g.Expect(task["question"]).To(gomega.Equal("Which?"))
-		g.Expect(task["questionId"]).To(gomega.Equal("built-in-1"))
+		g.Expect(task["questionId"]).To(gomega.HavePrefix("built-in-1-"))
 		g.Expect(task["options"]).To(gomega.Equal([]any{"a", "b"}))
 	}).WithContext(ctx).WithPolling(time.Second).WithTimeout(time.Minute).Should(gomega.Succeed())
 }
 
 func (t *tool) replyToBuiltInAgent(ctx context.Context) {
+	asked, ok := t.agentTask(ctx, "built-in")["questionId"].(string)
+	gomega.Expect(ok).To(gomega.BeTrue())
 	t.succeed(ctx, "agent", "answer", t.workspace, "now the tests",
-		"--name", "built-in", "--question-id", "built-in-1")
+		"--name", "built-in", "--question-id", asked)
 	t.expectDone(ctx, "built-in")
 	calls := t.succeed(ctx, "workspace", "ssh", t.workspace, "--command", "cat calls.txt")
 	gomega.Expect(calls).To(gomega.ContainSubstring("--resume stand-in-session"))

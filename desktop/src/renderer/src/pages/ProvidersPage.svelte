@@ -1,3 +1,7 @@
+<script lang="ts" module>
+let providerToRefocus: string | null = null
+</script>
+
 <script lang="ts">
 import PageLayout from "$lib/components/layout/PageLayout.svelte"
 import LoadError from "$lib/components/LoadError.svelte"
@@ -46,8 +50,21 @@ function openProvider(name: string) {
 }
 
 function closeSheet() {
-  if (activeId) goto("/providers")
+  if (!activeId) return
+  providerToRefocus = activeId
+  goto("/providers")
 }
+
+$effect(() => {
+  if (activeId !== "" || !providerToRefocus) return
+  const name = providerToRefocus
+  providerToRefocus = null
+  setTimeout(() => {
+    document
+      .querySelector<HTMLElement>(`[data-provider="${CSS.escape(name)}"]`)
+      ?.focus()
+  }, 50)
+})
 
 onMount(async () => {
   await loadCachedUpdates().catch(() => undefined)
@@ -150,14 +167,17 @@ let filtered = $derived.by(() => {
     </DropdownMenu.Root>
   </div>
 
-  <p class="text-sm text-muted-foreground" aria-live="polite">{filtered.length} of {$providers.length} installed providers</p>
+  <p class="text-sm text-muted-foreground" aria-live="polite">
+    {$providersLoading ? "" : `${filtered.length} of ${$providers.length} installed providers`}
+  </p>
 
   {#if $providersLoadError && $providers.length > 0}
     <LoadError title="Could not refresh providers. This list may be out of date." message={$providersLoadError} />
   {/if}
 
   {#if $providersLoading}
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2" role="status">
+      <span class="sr-only">Loading providers</span>
       {#each Array(3) as _}
         <CardSkeleton />
       {/each}

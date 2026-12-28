@@ -9,7 +9,7 @@ import {
   type WorkspaceJob,
   workspaceFailedHeadline,
 } from "$shared/workspace-operation.js"
-import { latestAgentTasks } from "./agent-tasks.js"
+import { agentTasks, latestAgentTasks } from "./agent-tasks.js"
 import { comparisons, userWorkspaces } from "./comparisons.js"
 import { setupFailures } from "./workspace-health.js"
 import { workspaceJobs } from "./workspaces.js"
@@ -112,8 +112,8 @@ function taskContent(
   }
 }
 
-function taskItems(ws: Workspace, task: AgentTask | undefined): InboxItem[] {
-  if (!task || task.discarded) return []
+function taskItems(ws: Workspace, task: AgentTask): InboxItem[] {
+  if (task.discarded) return []
   const content = taskContent(task)
   if (!content) return []
   return [
@@ -127,6 +127,20 @@ function taskItems(ws: Workspace, task: AgentTask | undefined): InboxItem[] {
       workspace: ws,
     },
   ]
+}
+
+function workspaceTasks(
+  id: string,
+  all: AgentTask[],
+  latest: AgentTask | undefined,
+): AgentTask[] {
+  const earlier = all.filter(
+    (task) =>
+      task.workspace === id &&
+      task.status === "waiting" &&
+      task.name !== latest?.name,
+  )
+  return latest ? [latest, ...earlier] : earlier
 }
 
 function failedJobItem(ws: Workspace, job: WorkspaceJob): InboxItem {
@@ -189,8 +203,15 @@ function expiryItems(ws: Workspace, now: number): InboxItem[] {
 }
 
 export const inboxItems = derived(
-  [userWorkspaces, latestAgentTasks, setupFailures, comparisons, workspaceJobs],
-  ([$workspaces, $tasks, $setup, $comparisons, $jobs]) => {
+  [
+    userWorkspaces,
+    agentTasks,
+    latestAgentTasks,
+    setupFailures,
+    comparisons,
+    workspaceJobs,
+  ],
+  ([$workspaces, $all, $latest, $setup, $comparisons, $jobs]) => {
     const now = Date.now()
     const items = $workspaces.flatMap((ws) => {
       const failure = $setup[ws.id]
@@ -214,7 +235,9 @@ export const inboxItems = derived(
         : []
       return [
         ...failedStartItems(ws, $jobs[ws.id]),
-        ...taskItems(ws, $tasks[ws.id]),
+        ...workspaceTasks(ws.id, $all.tasks, $latest[ws.id]).flatMap((task) =>
+          taskItems(ws, task),
+        ),
         ...setup,
         ...expiryItems(ws, now),
       ]

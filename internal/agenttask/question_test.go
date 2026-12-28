@@ -43,14 +43,15 @@ END`
 	assert.Equal(t, StatusWaiting, state.Status)
 	assert.Equal(t, "Keep the old format?", state.Question)
 	assert.Equal(t, []string{"Keep it", "Drop it"}, state.Options)
-	assert.Equal(t, "talk-1", state.QuestionID)
+	asked := state.QuestionID
+	assert.True(t, strings.HasPrefix(asked, "talk-1-"), asked)
 	assert.Equal(t, "Keep the old format?", state.LastOutput)
 
 	_, err = store.Continue(t.Context(), Request{Name: talk, Answer: "x", QuestionID: "talk-9"})
 	require.ErrorContains(t, err, "no longer asking")
 
 	_, err = store.Continue(t.Context(), Request{
-		Name: talk, Answer: "Keep it", QuestionID: "talk-1",
+		Name: talk, Answer: "Keep it", QuestionID: asked,
 	})
 	require.NoError(t, err)
 	state = finished(t, store, talk)
@@ -59,6 +60,78 @@ END`
 	assert.Empty(t, state.Options)
 	assert.Empty(t, state.QuestionID)
 	assert.Equal(t, "Kept it.", state.LastOutput)
+}
+
+func askingStore(t *testing.T) (Store, Request, *State) {
+	t.Helper()
+	store := followUpStore(t)
+	request := Request{
+		Name: talk, Task: "change the format", Command: "echo 'Which?'; exit 3",
+		WaitingExit: 3,
+	}
+	_, err := store.Start(t.Context(), request)
+	require.NoError(t, err)
+	state := finished(t, store, talk)
+	require.Equal(t, StatusWaiting, state.Status)
+	return store, request, state
+}
+
+func TestReplacedTaskRefusesTheOldQuestion(t *testing.T) {
+	store, request, first := askingStore(t)
+	request.Replace = true
+	_, err := store.Start(t.Context(), request)
+	require.NoError(t, err)
+	second := finished(t, store, talk)
+	assert.NotEqual(t, first.QuestionID, second.QuestionID)
+
+	_, err = store.Continue(t.Context(),
+		Request{Name: talk, Answer: "x", QuestionID: first.QuestionID})
+	require.ErrorContains(t, err, "no longer asking")
+}
+
+func TestWaitingTaskNeedsAnAnswer(t *testing.T) {
+	store, _, asked := askingStore(t)
+	_, err := store.Continue(t.Context(), Request{Name: talk, Answer: " \n"})
+	require.ErrorContains(t, err, "waiting for your answer")
+
+	state, err := store.Observe(talk)
+	require.NoError(t, err)
+	assert.Equal(t, asked.QuestionID, state.QuestionID)
+	assert.Equal(t, 1, state.Turn)
+}
+
+func TestStopDropsTheQuestion(t *testing.T) {
+	store, _, asked := askingStore(t)
+	state, err := store.Stop(t.Context(), talk)
+	require.NoError(t, err)
+	assert.Equal(t, StatusStopped, state.Status)
+	assert.Empty(t, state.Question)
+	assert.Empty(t, state.QuestionID)
+	assert.NotEmpty(t, state.Error)
+
+	_, err = store.Continue(t.Context(),
+		Request{Name: talk, Answer: "x", QuestionID: asked.QuestionID})
+	require.ErrorContains(t, err, "no longer asking")
+}
+
+func TestDiscardDropsTheQuestion(t *testing.T) {
+	store, _, _ := askingStore(t)
+	state, err := store.Discard(t.Context(), talk)
+	require.NoError(t, err)
+	assert.Equal(t, StatusStopped, state.Status)
+	assert.Empty(t, state.Question)
+}
+
+func TestAnswerWaitsForTheOtherTaskInTheFolder(t *testing.T) {
+	store, _, _ := askingStore(t)
+	_, err := store.Start(t.Context(), Request{Name: "other", Command: "sleep 60"})
+	require.NoError(t, err)
+
+	_, err = store.Continue(t.Context(), Request{Name: talk, Answer: "x"})
+	require.ErrorContains(t, err, "task other is still working")
+
+	_, err = store.Stop(t.Context(), "other")
+	require.NoError(t, err)
 }
 
 func TestQuestionOnlyCountsAtTheEndOfTheFinalMessage(t *testing.T) {

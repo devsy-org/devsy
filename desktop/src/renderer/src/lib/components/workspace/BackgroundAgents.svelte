@@ -266,6 +266,12 @@ async function showDiff(task: AgentTask) {
                 Stop
               </Button>
             {:else}
+              {#if task.status === "waiting"}
+                <Button size="sm" variant="ghost" disabled={busy !== "" || !running} onclick={() => act(`stop-${task.name}`, () => agentTaskStop(workspaceId, task.name))}>
+                  {#if busy === `stop-${task.name}`}<Spinner />{/if}
+                  Dismiss question
+                </Button>
+              {/if}
               {#if index === 0 && task.files > 0 && !task.discarded}
                 <Button size="sm" variant="outline" aria-expanded={diffTask === task.name} disabled={busy !== "" || !running} onclick={() => showDiff(task)}>
                   {#if busy === `diff-${task.name}`}<Spinner />{/if}
