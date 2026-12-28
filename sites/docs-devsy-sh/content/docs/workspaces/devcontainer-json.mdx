@@ -136,7 +136,7 @@ With Devsy 1.33.0 or later, `onCreateCommand`, `updateContentCommand`, `postCrea
 devsy workspace up . --wait-for postCreateCommand
 ```
 
-A command that runs after `up` returns reports its failure in the setup logs, and the next `up` warns that it failed and runs it again. Read the logs with `devsy workspace logs <workspace> --source setup`. Once those logs have been read, by you or by Devsy Desktop, `devsy workspace list` also names the failed command.
+A command that runs after `up` returns reports its failure in the setup logs, and the next `up` warns that it failed and runs it again. Read the logs with `devsy workspace logs <workspace> --source setup`. Once those logs have been read, by you or by Devsy Desktop, `devsy workspace list` also names the failed command (Devsy 1.38.0 or later).
 
 ## Environment variables in devcontainer.json
 
