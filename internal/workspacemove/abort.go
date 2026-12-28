@@ -193,7 +193,7 @@ func (e *Engine) Finish(ctx context.Context) error {
 
 func (e *Engine) checkFinish(ctx context.Context) error {
 	j := e.Journal
-	if err := waitHealthy(ctx, j.Target, e.startOrder(), 5*time.Second); err != nil {
+	if err := e.checkFinishTarget(ctx); err != nil {
 		return fmt.Errorf(
 			"the copy on %s is not healthy, keeping the original: %w",
 			j.Target.Name,
@@ -216,6 +216,20 @@ func (e *Engine) checkFinish(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (e *Engine) checkFinishTarget(ctx context.Context) error {
+	j := e.Journal
+	for _, c := range j.Containers {
+		owner, err := ownerOf(ctx, j.Target, kindContainer, c.Name)
+		if err != nil {
+			return err
+		}
+		if owner != j.ID {
+			return fmt.Errorf("container %s does not belong to move %s", c.Name, j.ID)
+		}
+	}
+	return waitHealthy(ctx, j.Target, e.startOrder(), 5*time.Second)
 }
 
 func (e *Engine) removeSource(ctx context.Context) []error {
