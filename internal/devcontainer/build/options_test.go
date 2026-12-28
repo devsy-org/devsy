@@ -1,6 +1,7 @@
 package build
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/types"
@@ -16,6 +17,50 @@ const (
 
 func substitutedConfig(cfg *config.DevContainerConfig) *config.SubstitutedConfig {
 	return &config.SubstitutedConfig{Config: cfg, Raw: cfg}
+}
+
+func TestNewOptions_DirectPushUsesRequestedRepositoryAndTags(t *testing.T) {
+	params := NewOptionsParams{
+		ParsedConfig: substitutedConfig(&config.DevContainerConfig{}),
+		ImageName:    "local-image:hash",
+		PrebuildHash: "hash",
+		Options: provider.BuildOptions{
+			PushDuringBuild: true,
+			CLIOptions: provider.CLIOptions{
+				Repository:           "registry.example.com/team/image",
+				Tag:                  []string{"latest", "stable"},
+				PrebuildRepositories: []string{"registry.example.com/other/image"},
+			},
+		},
+	}
+	opts, err := NewOptions(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"registry.example.com/team/image:hash",
+		"registry.example.com/team/image:latest",
+		"registry.example.com/team/image:stable",
+	}
+	if !reflect.DeepEqual(opts.Images, want) {
+		t.Fatalf("push images = %v, want %v", opts.Images, want)
+	}
+}
+
+func TestNewOptions_Labels(t *testing.T) {
+	params := NewOptionsParams{
+		ParsedConfig: substitutedConfig(&config.DevContainerConfig{}),
+		Options: provider.BuildOptions{CLIOptions: provider.CLIOptions{
+			Labels: []string{"team=platform", "description=a=b"},
+		}},
+	}
+	opts, err := NewOptions(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Labels["team"] != "platform" || opts.Labels["description"] != "a=b" {
+		t.Fatalf("build labels were not applied: %v", opts.Labels)
+	}
 }
 
 func TestNewOptions_CacheFrom_ConfigOnly(t *testing.T) {

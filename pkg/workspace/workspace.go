@@ -328,6 +328,9 @@ func resolveWorkspace(
 	devsyConfig *config.Config,
 	params ResolveParams,
 ) (resolvedWorkspace, error) {
+	if err := resolveWorkspaceSSHPaths(&params); err != nil {
+		return resolvedWorkspace{}, err
+	}
 	if len(params.Args) == 0 {
 		return resolveWorkspaceWithoutArgs(ctx, devsyConfig, params)
 	}
@@ -396,6 +399,22 @@ func resolveWorkspace(
 	}
 
 	return resolved, nil
+}
+
+func resolveWorkspaceSSHPaths(params *ResolveParams) error {
+	if params.SSHConfigPath == "" && params.SSHConfigIncludePath == "" {
+		return nil
+	}
+
+	paths, err := resolveSSHPaths(params.SSHConfigPath, params.SSHConfigIncludePath)
+	if err != nil {
+		return fmt.Errorf("resolve workspace ssh config paths: %w", err)
+	}
+	if params.SSHConfigPath != "" {
+		params.SSHConfigPath = paths.config
+	}
+	params.SSHConfigIncludePath = paths.include
+	return nil
 }
 
 func reuseWorkspace(

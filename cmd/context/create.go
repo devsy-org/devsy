@@ -45,7 +45,7 @@ func NewCreateCmd(flags *flags.GlobalFlags) *cobra.Command {
 
 // Run runs the command logic.
 func (cmd *CreateCmd) Run(ctx context.Context, context string) error {
-	return config.UpdateConfig("", cmd.Provider, func(devsyConfig *config.Config) error {
+	return config.UpdateConfig("", "", func(devsyConfig *config.Config) error {
 		if devsyConfig.Contexts[context] != nil {
 			return fmt.Errorf("context %q already exists", context)
 		}

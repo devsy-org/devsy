@@ -25,7 +25,12 @@ func (r RepairResult) Changed() bool {
 }
 
 func RepairConfig(path string) (RepairResult, error) {
-	lines, err := readConfigLines(path)
+	target, err := resolveSymlinkTarget(path)
+	if err != nil {
+		return RepairResult{}, err
+	}
+
+	lines, err := readConfigLines(target)
 	if errors.Is(err, fs.ErrNotExist) {
 		return RepairResult{}, nil
 	}
@@ -36,13 +41,13 @@ func RepairConfig(path string) (RepairResult, error) {
 		return result, nil
 	}
 
-	unlock, err := lockConfigFile(path)
+	unlock, err := lockConfigFile(target)
 	if err != nil {
 		return RepairResult{}, err
 	}
 	defer unlock()
 
-	lines, err = readConfigLines(path)
+	lines, err = readConfigLines(target)
 	if err != nil {
 		return RepairResult{}, fmt.Errorf("read ssh config: %w", err)
 	}
@@ -50,7 +55,7 @@ func RepairConfig(path string) (RepairResult, error) {
 	if !result.Changed() {
 		return result, nil
 	}
-	if err := writeSSHConfig(path, strings.Join(repaired, "\n")); err != nil {
+	if err := writeSSHConfig(target, strings.Join(repaired, "\n")); err != nil {
 		return RepairResult{}, err
 	}
 	return result, nil

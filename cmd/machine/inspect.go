@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/output"
@@ -54,7 +55,10 @@ func (cmd *InspectCmd) Run(ctx context.Context, args []string) error {
 	}
 
 	machineConfig := machineClient.MachineConfig()
-	maskMachineOptions(machineConfig, p)
+	definitions := make(config.OptionDefinitions)
+	maps.Copy(definitions, p.Options)
+	maps.Copy(definitions, devsyConfig.DynamicProviderOptionDefinitions(machineClient.Provider()))
+	maskMachineOptions(machineConfig, &provider.ProviderConfig{Options: definitions})
 
 	out, err := json.MarshalIndent(machineConfig, "", "  ")
 	if err != nil {
@@ -70,15 +74,12 @@ func (cmd *InspectCmd) Run(ctx context.Context, args []string) error {
 func maskMachineOptions(machineConfig *provider.Machine, p *provider.ProviderConfig) {
 	for k := range machineConfig.Provider.Options {
 		optConfig := p.Options[k]
-		if optConfig == nil {
-			continue
-		}
-		if optConfig.Hidden {
+		if optConfig != nil && optConfig.Hidden {
 			delete(machineConfig.Provider.Options, k)
 			continue
 		}
 
-		if optConfig.Password {
+		if optConfig == nil || optConfig.Password {
 			opt := machineConfig.Provider.Options[k]
 			opt.Value = "***"
 			machineConfig.Provider.Options[k] = opt
