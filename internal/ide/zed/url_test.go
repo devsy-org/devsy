@@ -24,6 +24,11 @@ func (s *URLSuite) TestAliasHostReplacesCanonical() {
 	s.NotContains(got, "ws.devsy/")
 }
 
+func (s *URLSuite) TestFolderURIEscapesSpecialCharacters() {
+	got := buildOpenURL("friendly.devsy", "/workspaces/a #1? 100%/雪")
+	s.Equal("zed://ssh/friendly.devsy/workspaces/a%20%231%3F%20100%25/%E9%9B%AA", got)
+}
+
 func (s *URLSuite) TestFolderWithoutLeadingSlash() {
 	s.Equal(
 		"zed://ssh/friendly.devsy/workspaces/ws",
