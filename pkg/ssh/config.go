@@ -418,9 +418,9 @@ func GetUser(
 		targetPath,
 		workspaceID+config.SSHHostSuffix,
 		func(line string) string {
-			splitted := strings.Split(strings.ToLower(strings.TrimSpace(line)), " ")
-			if len(splitted) == 2 && splitted[0] == "user" {
-				user = strings.Trim(splitted[1], "\"")
+			directive, value, ok := strings.Cut(strings.TrimSpace(line), " ")
+			if ok && strings.EqualFold(directive, "user") {
+				user = strings.Trim(strings.TrimSpace(value), "\"")
 			}
 
 			return line
