@@ -29,19 +29,21 @@ func streamLogsToSession(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		scanner := bufio.NewScanner(reader)
-		scanner.Buffer(make([]byte, 0, 4096), 1024*1024)
-		for scanner.Scan() {
-			line := strings.TrimRight(scanner.Text(), "\r\n")
-			if line == "" {
-				continue
+		buffered := bufio.NewReader(reader)
+		for {
+			text, err := buffered.ReadString('\n')
+			line := strings.TrimRight(text, "\r\n")
+			if line != "" {
+				//nolint:staticcheck // SA1019: deprecated per SEP-2577; no replacement in go-sdk v1.7.0
+				_ = session.Log(ctx, &sdkmcp.LoggingMessageParams{
+					Level:  "info",
+					Logger: "devsy",
+					Data:   line,
+				})
 			}
-			//nolint:staticcheck // SA1019: deprecated per SEP-2577; no replacement in go-sdk v1.7.0
-			_ = session.Log(ctx, &sdkmcp.LoggingMessageParams{
-				Level:  "info",
-				Logger: "devsy",
-				Data:   line,
-			})
+			if err != nil {
+				return
+			}
 		}
 	}()
 
