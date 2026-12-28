@@ -77,7 +77,11 @@ func localWorkspaceRuntime(
 	runtime := NewDockerRuntime(ws, cmp.Or(override, os.ExpandEnv(agent.Docker.Path)))
 	runtime.helper.Elevator = elevator
 	for key, value := range agent.Docker.Env {
-		runtime.helper.Environment = append(runtime.helper.Environment, key+"="+value)
+		expanded := os.ExpandEnv(value)
+		if expanded == "" && value != "" {
+			continue
+		}
+		runtime.helper.Environment = append(runtime.helper.Environment, key+"="+expanded)
 	}
 	runtime.localAgentDataPath = &agent.DataPath
 	return runtime, nil
