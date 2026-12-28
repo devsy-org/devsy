@@ -75,9 +75,9 @@ func extendExpiry(
 	workspace *providerpkg.Workspace,
 	request ExpiryRequest,
 	now time.Time,
-) error {
+) (bool, error) {
 	if workspace.ExpiresAt == nil {
-		return errNoExpiryToExtend
+		return false, errNoExpiryToExtend
 	}
 	from := now
 	if workspace.ExpiresAt.After(now) {
@@ -88,7 +88,8 @@ func extendExpiry(
 	if request.OnExpiry != "" {
 		workspace.OnExpiry = request.OnExpiry
 	}
-	return nil
+	warnExpiry(workspace)
+	return true, nil
 }
 
 func applyExpiry(
@@ -96,11 +97,10 @@ func applyExpiry(
 	request ExpiryRequest,
 	now time.Time,
 ) (bool, error) {
+	if request.Extend > 0 {
+		return extendExpiry(workspace, request, now)
+	}
 	switch {
-	case request.Extend > 0:
-		if err := extendExpiry(workspace, request, now); err != nil {
-			return false, err
-		}
 	case request.After > 0:
 		expiresAt := deadline(now, request.After)
 		workspace.ExpiresAt = &expiresAt
