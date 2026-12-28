@@ -76,14 +76,17 @@ func Execute(program Program) {
 	os.Exit(Run(program))
 }
 
+var bootstrapCLI = telemetry.BootstrapCLI
+
 func Run(program Program) (code int) {
 	machineMode := MachineMode(false)
 	collector := telemetry.FromContext(gocontext.Background()) // noop until BootstrapCLI
+	record := func(err error) { collector.RecordCLI(err) }
 	defer func() {
 		if r := recover(); r != nil {
 			log.Errorf("panic: %v\n%s", r, debug.Stack())
 			panicErr := clierr.NewPanic(r)
-			collector.RecordCLI(panicErr)
+			record(panicErr)
 			code = ExitCodeForError(panicErr, machineMode)
 		}
 		collector.Flush()
@@ -94,7 +97,11 @@ func Run(program Program) (code int) {
 	if standaloneCode, handled := program.standalone(rootCmd, target); handled {
 		return standaloneCode
 	}
-	collector = telemetry.BootstrapCLI(target)
+	collector = bootstrapCLI(target)
+	record = func(err error) {
+		collector = applyCLIConfig(program, target, globalFlags, collector)
+		collector.RecordCLI(err)
+	}
 	rootCmd.SetContext(telemetry.WithCollector(gocontext.Background(), collector))
 
 	isInternal := TopLevelCommand(target) == InternalCommand
@@ -104,7 +111,7 @@ func Run(program Program) (code int) {
 
 	if !isInternal && program.HostReexec != nil {
 		if shouldExit, err := program.HostReexec(); err != nil {
-			collector.RecordCLI(err)
+			record(err)
 			return ExitCodeForError(err, machineMode)
 		} else if shouldExit {
 			return 0
@@ -117,8 +124,7 @@ func Run(program Program) (code int) {
 	}
 	err := program.hint(rootCmd, rootCmd.Execute())
 	recordFailure(logFile, target, err)
-	collector = applyCLIConfig(program, target, globalFlags, collector)
-	collector.RecordCLI(err)
+	record(err)
 	return ExitCodeForError(err, machineMode)
 }
 
