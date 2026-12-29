@@ -38,6 +38,7 @@ interface Input {
   agent?: string
   answer?: string
   directory?: string
+  requestId?: string
 }
 
 interface Expected {
@@ -117,6 +118,8 @@ const operations = {
   },
   poolStatus: async (client, { name, session = "" }) =>
     poolFields(await client.poolStatus(name, session)),
+  poolStatusByRequest: async (client, { name, requestId = "" }) =>
+    poolFields(await client.poolStatusByRequest(name, requestId)),
   agentStart: async (client, { name, task = "", agent = "" }) =>
     fields(await client.agentStart({ workspace: name, task, agent })),
   agentStatus: async (client, { name }) =>

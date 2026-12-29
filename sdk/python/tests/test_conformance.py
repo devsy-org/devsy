@@ -88,6 +88,9 @@ OPERATIONS: dict[str, Operation] = {
     ),
     "poolList": pool_list,
     "poolStatus": lambda c, i, _: pool_fields(c.pool_status(i["name"], i["session"])),
+    "poolStatusByRequest": lambda c, i, _: pool_fields(
+        c.pool_status_by_request(i["name"], i["requestId"])
+    ),
     "agentStart": lambda c, i, _: fields(
         c.agent_start(i["name"], i.get("task", ""), i.get("agent", ""))
     ),
