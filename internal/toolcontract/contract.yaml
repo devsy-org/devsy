@@ -90,6 +90,12 @@ commands:
     branch: string ""
     source: string ""
   agent verify: {}
+  pool list: {}
+  pool status:
+    request-id: string ""
+  pool wait:
+    request-id: string ""
+    timeout: duration "0s"
 
 exitCodes:
   success: 0
@@ -228,3 +234,16 @@ outputs:
     outcome: string
     matches: bool
     problems: array
+  poolSessionList:
+    sessions: array
+    truncated: bool
+  poolSession:
+    id: string
+    pool: string
+    state: string
+    created: string
+    updated: string
+    reason: string?
+    end_reason: string?
+    ended_at: string?
+    exit_code: number?
