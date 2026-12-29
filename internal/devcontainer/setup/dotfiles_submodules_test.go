@@ -45,11 +45,28 @@ func TestRunDotfilesTargetPath(t *testing.T) {
 	run(repo, exec.Command("git", "commit", "-m", "add installer"))
 	t.Chdir(root)
 	target := filepath.Join(root, "custom target")
+	require.NoError(t, os.Mkdir(target, 0o700))
 	require.NoError(t, RunDotfiles(context.Background(), DotfilesConfig{
 		Repository: "file://" + repo,
 		TargetPath: target,
 	}))
 	require.FileExists(t, filepath.Join(target, "installed"))
+}
+
+func TestCheckCustomDotfilesTarget(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	require.ErrorContains(t, checkCustomDotfilesTarget("", home), "home directory")
+
+	other := t.TempDir()
+	require.NoError(t, checkCustomDotfilesTarget("", other))
+	require.NoError(t, checkCustomDotfilesTarget("", filepath.Join(other, "missing")))
+
+	require.NoError(t, os.WriteFile(filepath.Join(other, ".bashrc"), nil, 0o600))
+	require.ErrorContains(t, checkCustomDotfilesTarget("", other), "not a git checkout")
+
+	require.NoError(t, os.Mkdir(filepath.Join(other, ".git"), 0o700))
+	require.NoError(t, checkCustomDotfilesTarget("", other))
 }
 
 func TestCloneDotfilesSubmodules(t *testing.T) {

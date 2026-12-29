@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -36,6 +37,12 @@ func RunDotfiles(ctx context.Context, cfg DotfilesConfig) error {
 		return err
 	}
 
+	if cfg.TargetPath != "" {
+		if err := checkCustomDotfilesTarget(cfg.RemoteUser, targetDir); err != nil {
+			return err
+		}
+	}
+
 	if err := cloneDotfiles(ctx, cfg.Repository, targetDir, cfg.Submodules); err != nil {
 		return err
 	}
@@ -68,8 +75,36 @@ func dotfilesTargetDir(remoteUser, targetPath string) (string, error) {
 	return filepath.Join(home, strings.TrimPrefix(targetPath, "~/")), nil
 }
 
+func checkCustomDotfilesTarget(remoteUser, targetDir string) error {
+	home, err := command.GetHome(remoteUser)
+	if err != nil {
+		return fmt.Errorf("resolve home for user %q: %w", remoteUser, err)
+	}
+	target, err := os.Stat(targetDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect dotfiles target: %w", err)
+	}
+	if homeInfo, err := os.Stat(home); err == nil && os.SameFile(target, homeInfo) {
+		return fmt.Errorf("dotfiles target %s is the home directory", targetDir)
+	}
+	entries, err := os.ReadDir(targetDir)
+	if err != nil {
+		return fmt.Errorf("read dotfiles target: %w", err)
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(targetDir, ".git")); err != nil {
+		return fmt.Errorf("dotfiles target %s is not empty and is not a git checkout", targetDir)
+	}
+	return nil
+}
+
 func cloneDotfiles(ctx context.Context, repo, targetDir string, submodules bool) error {
-	if _, err := os.Stat(targetDir); err == nil {
+	if entries, err := os.ReadDir(targetDir); err == nil && len(entries) > 0 {
 		log.Debug("dotfiles already cloned, skipping")
 		return nil
 	}
