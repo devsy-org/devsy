@@ -98,6 +98,7 @@ OPERATIONS: dict[str, Operation] = {
         c.agent_answer(i["name"], i.get("answer", ""))
     ),
     "agentDiff": lambda c, i, _: c.agent_diff(i["name"]),
+    "verifyGoal": lambda c, i, _: asdict(c.verify_goal(i["directory"])),
     "agentKeep": lambda c, i, _: fields(
         c.agent_keep(i["name"], branch=i.get("branch"), source=i.get("source"))
     ),

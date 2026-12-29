@@ -37,6 +37,7 @@ interface Input {
   branch?: string
   agent?: string
   answer?: string
+  directory?: string
 }
 
 interface Expected {
@@ -125,6 +126,7 @@ const operations = {
   agentAnswer: async (client, { name, answer = "" }) =>
     fields(await client.agentAnswer(name, answer)),
   agentDiff: (client, { name }) => client.agentDiff(name),
+  verifyGoal: (client, { directory = "" }) => client.verifyGoal(directory),
   agentKeep: async (client, { name, branch, source }) =>
     fields(await client.agentKeep(name, { branch, source })),
   compare: async (client, { source = "", task = "", agents = [], ...input }) =>

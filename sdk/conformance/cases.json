@@ -1314,5 +1314,288 @@
       "branch": "agent/fix",
       "deliveredTo": "/repo"
     }
+  },
+  {
+    "name": "verify a goal that matches",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "delivered",
+      "matches": true,
+      "problems": []
+    }
+  },
+  {
+    "name": "verify a goal in a folder with spaces",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/my goals/g 1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/my goals/g 1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "delivered",
+      "matches": true,
+      "problems": []
+    }
+  },
+  {
+    "name": "verify reports a mismatch",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":false,\"problems\":[\"changed: a.txt\",\"missing: b.txt\"]}\n",
+        "exit": 2
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "delivered",
+      "matches": false,
+      "problems": ["changed: a.txt", "missing: b.txt"]
+    }
+  },
+  {
+    "name": "verify keeps a rejected goal distinct from delivery",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"rejected\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "rejected",
+      "matches": true,
+      "problems": []
+    }
+  },
+  {
+    "name": "verify refuses malformed output",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "verify does not treat any exit 2 as a mismatch",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stderr": "boom\n",
+        "exit": 2
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 2
+    }
+  },
+  {
+    "name": "verify refuses a matching verdict with exit 2",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}\n",
+        "exit": 2
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 2
+    }
+  },
+  {
+    "name": "verify refuses text from an older CLI",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "The record matches its evidence.\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "verify a missing folder",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/none"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"no such file or directory\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/none"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "verify refuses an empty folder",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": ""
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
   }
 ]
