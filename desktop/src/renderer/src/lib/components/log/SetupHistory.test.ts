@@ -6,12 +6,15 @@ import {
   waitFor,
 } from "@testing-library/svelte"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { workspaceLogRuns } from "$lib/ipc/commands.js"
+import { workspaceLogRunCancel, workspaceLogRuns } from "$lib/ipc/commands.js"
 import type { LogIndexResponse, LogRunSummary } from "$shared/workspace-logs.js"
 import SetupHistory from "./SetupHistory.svelte"
 
 vi.mock("$lib/ipc/commands.js", () => ({
   workspaceLogRuns: vi.fn(),
+  workspaceLogRunRead: vi.fn().mockResolvedValue(undefined),
+  workspaceLogRunCancel: vi.fn(),
+  workspaceLogRunExport: vi.fn(),
   logsOpen: vi.fn(),
   stateReload: vi.fn(),
 }))
@@ -78,6 +81,85 @@ describe("Setup history", () => {
       screen.getByRole("button", { name: "Failed commands" }),
     )
     expect(screen.getAllByText("api")).toHaveLength(1)
+  })
+
+  it("intersects capture, command and search filters across pages and navigation", async () => {
+    vi.mocked(workspaceLogRunCancel).mockResolvedValue(undefined)
+    const unavailable = {
+      ...older,
+      runId: "33333333-3333-4333-8333-333333333333",
+      workspaceIdAtStart: "old-unavailable",
+      captureState: "unavailable" as const,
+    }
+    const recording = {
+      ...older,
+      runId: "44444444-4444-4444-8444-444444444444",
+      workspaceIdAtStart: "old-recording",
+      captureState: "recording" as const,
+    }
+    const partial = {
+      ...recent,
+      runId: "55555555-5555-4555-8555-555555555555",
+      workspaceIdAtStart: "old-partial",
+      commandState: "failed" as const,
+    }
+    vi.mocked(workspaceLogRuns)
+      .mockResolvedValueOnce(page([recent, older, recording], "more"))
+      .mockResolvedValueOnce(page([unavailable, partial]))
+    mount()
+    const search = await screen.findByRole("searchbox")
+    await fireEvent.input(search, { target: { value: " OLD " } })
+    const incomplete = screen.getByRole("button", { name: "Incomplete output" })
+    const failed = screen.getByRole("button", { name: "Failed commands" })
+    await fireEvent.click(incomplete)
+    await fireEvent.click(failed)
+    expect(
+      screen.getByText(/No loaded runs match.*Load older runs/),
+    ).toBeTruthy()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load older runs" }),
+    )
+    const row = await screen.findByRole("button", { name: /old-partial/ })
+    expect(screen.getByRole("button", { name: /old-unavailable/ })).toBeTruthy()
+    expect(screen.queryByText("old-recording")).toBeNull()
+    expect(screen.queryByText("old-job")).toBeNull()
+    expect(screen.queryByText("api")).toBeNull()
+    await fireEvent.click(row)
+    const back = screen.getByRole("button", { name: "Back to runs" })
+    await waitFor(() => expect(document.activeElement).toBe(back))
+    await fireEvent.click(back)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: /old-partial/ }),
+      ),
+    )
+    expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe(
+      " OLD ",
+    )
+    expect(
+      screen
+        .getByRole("button", { name: "Incomplete output" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true")
+    expect(
+      screen
+        .getByRole("button", { name: "Failed commands" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true")
+  })
+
+  it("offers older runs when the first page is empty", async () => {
+    vi.mocked(workspaceLogRuns)
+      .mockResolvedValueOnce(page([], "more"))
+      .mockResolvedValueOnce(page([older]))
+    mount()
+    expect(
+      await screen.findByText(/No runs loaded.*Load older runs/),
+    ).toBeTruthy()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load older runs" }),
+    )
+    expect(await screen.findByText("old-job")).toBeTruthy()
   })
 
   it("distinguishes unavailable history from a context without runs", async () => {
