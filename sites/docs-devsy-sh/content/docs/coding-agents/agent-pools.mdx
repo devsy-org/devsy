@@ -121,6 +121,40 @@ job exit code. If the session has already ended, it reports the recorded
 outcome. `pool cancel` itself exits successfully when the pool returns an
 outcome, even if the job was interrupted and exited with code 130.
 
+## Wait for a session
+
+Use `pool wait` in a script to block until a session has an outcome, for
+example for a job that another terminal or process started:
+
+```sh
+devsy pool wait my-agents <session-id> --timeout 30m
+```
+
+It checks the session's status once a second and prints one status record, in
+the same formats as `pool status`. Without `--timeout` it has no time limit.
+Waiting only reads the record: timing out or pressing Ctrl+C leaves the job
+running.
+
+`pool wait` exits with code 0 once it sees that the session ended, even if the
+job failed. It exits with an error if the timeout expires, you interrupt it or a
+status request fails, for example because the pool stopped. Check the record to
+decide whether the job passed:
+
+```sh
+result=$(devsy pool wait my-agents <session-id> --result-format json) &&
+  printf '%s' "$result" | jq -e '.end_reason == "completed" and .exit_code == 0'
+```
+
+`completed` means the program exited, even if it exited with an error. Check
+`exit_code` for success. If a job was interrupted or timed out, its record can
+have `end_reason` set to `interrupted` or `job_timeout` without an `exit_code`.
+The `pool run` command reports 130 or 124 in those cases.
+
+`state` describes the workspace. It can still be `reclaiming` or `orphaned`
+while cleanup is pending, so `pool wait` does not wait for `deleted`. Some
+older records show an ended session without an `end_reason`. `pool wait`
+returns those immediately too. Treat their outcome as unknown.
+
 ## Give an agent an API key
 
 A key stays outside the workspace. The pool adds it to requests on the way to the service, so the job can use the key but cannot read it.
