@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/svelte"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/svelte"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
@@ -12,6 +18,7 @@ vi.mock("$lib/ipc/commands.js", () => ({
 import { compareList, workspaceExtend } from "$lib/ipc/commands.js"
 import { agentTasks } from "$lib/stores/agent-tasks.js"
 import { comparisons } from "$lib/stores/comparisons.js"
+import { activeContext } from "$lib/stores/contexts.js"
 import { machinesLoading } from "$lib/stores/machines.js"
 import {
   providers,
@@ -220,6 +227,106 @@ describe("InboxPage items", () => {
     >[0])
     show([{ name: "docker", state: { initialized: true } }])
     expect(screen.queryByText("Waiting on you")).toBeNull()
+  })
+})
+
+describe("InboxPage filters", () => {
+  const task = (name: string, fields: Partial<AgentTask>): AgentTask => ({
+    workspace: name,
+    name,
+    task: `${name} task`,
+    status: "waiting",
+    turn: 1,
+    started: "2026-01-01T00:00:00Z",
+    files: 0,
+    added: 0,
+    removed: 0,
+    ...fields,
+  })
+  const asking = task("api", { question: "Which endpoint?" })
+  const failed = task("web", { status: "failed", error: "Tests broke" })
+  const search = () =>
+    screen.getByRole<HTMLInputElement>("searchbox", {
+      name: "Search the Inbox",
+    })
+  const type = (value: string) =>
+    fireEvent.input(search(), { target: { value } })
+  const region = (name: string) => screen.queryByRole("region", { name })
+
+  function showTasks() {
+    workspaces.set([
+      { id: "api", status: "Running" },
+      { id: "web", status: "Running" },
+    ] as Parameters<typeof workspaces.set>[0])
+    agentTasks.set({ tasks: [asking, failed] })
+    show([{ name: "docker", state: { initialized: true } }])
+  }
+
+  afterEach(() => activeContext.set("default"))
+
+  it("narrows by text and group, keeping totals and typed answers", async () => {
+    showTasks()
+    const answer = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Answer for api",
+    })
+    await fireEvent.input(answer, { target: { value: "health" } })
+
+    await type("  TESTS BROKE ")
+    expect(screen.queryByRole("textbox", { name: "Answer for api" })).toBeNull()
+    expect(screen.getByText("1 of 2")).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Waiting on you 2" }),
+    ).toBeTruthy()
+
+    await type("")
+    expect(answer.value).toBe("health")
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Working/ }))
+    expect(region("Waiting on you")).toBeNull()
+    expect(screen.getByText("No matching items")).toBeTruthy()
+  })
+
+  it("clears an empty match and returns focus to the search", async () => {
+    showTasks()
+    await type("nothing like this")
+    expect(screen.queryByText("Nothing needs you")).toBeNull()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(search().value).toBe("")
+    expect(document.activeElement).toBe(search())
+    expect(region("Waiting on you")).toBeTruthy()
+  })
+
+  it("applies the filters to items that change while open", async () => {
+    showTasks()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Ready to review/ }),
+    )
+    expect(screen.getByText("No matching items")).toBeTruthy()
+
+    agentTasks.set({
+      tasks: [asking, { ...failed, status: "done", files: 1 }],
+    })
+    await vi.waitFor(() => expect(region("Ready to review")).toBeTruthy())
+    expect(screen.queryByText("No matching items")).toBeNull()
+
+    agentTasks.set({ tasks: [] })
+    await vi.waitFor(() =>
+      expect(screen.getByText("Nothing needs you")).toBeTruthy(),
+    )
+    expect(screen.queryByText("No matching items")).toBeNull()
+  })
+
+  it("starts unfiltered after the context changes", async () => {
+    showTasks()
+    await type("endpoint")
+    await fireEvent.click(screen.getByRole("button", { name: /^Working/ }))
+
+    activeContext.set("staging")
+    await vi.waitFor(() => expect(search().value).toBe(""))
+    expect(
+      screen.getByRole("button", { name: "All", pressed: true }),
+    ).toBeTruthy()
   })
 })
 

@@ -2,6 +2,7 @@
 import InboxRow from "$lib/components/inbox/InboxRow.svelte"
 import LoadError from "$lib/components/LoadError.svelte"
 import { Button } from "$lib/components/ui/button/index.js"
+import { Input } from "$lib/components/ui/input/index.js"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import {
   comparisonsReady,
@@ -30,6 +31,10 @@ const GROUPS: { id: InboxGroup; label: string }[] = [
   { id: "upcoming", label: "Coming up" },
 ]
 
+let query = $state("")
+let selected = $state<InboxGroup | "all">("all")
+let searchInput = $state<HTMLInputElement | null>(null)
+
 let loading = $derived(
   $workspacesLoading || $providersLoading || !$comparisonsReady,
 )
@@ -45,8 +50,43 @@ let groups = $derived(
   GROUPS.map((group) => ({
     ...group,
     items: $inboxItems.filter((item) => item.group === group.id),
-  })).filter((group) => group.items.length > 0),
+  })),
 )
+let needle = $derived(query.trim().toLowerCase())
+let filtering = $derived(needle !== "" || selected !== "all")
+let matches = $derived(
+  new Set(
+    $inboxItems
+      .filter(
+        (item) =>
+          (selected === "all" || item.group === selected) &&
+          [item.title, item.detail, item.note].some((text) =>
+            text?.toLowerCase().includes(needle),
+          ),
+      )
+      .map((item) => item.key),
+  ),
+)
+let sections = $derived(
+  groups
+    .filter((group) => group.items.length > 0)
+    .map((group) => ({
+      ...group,
+      shown: group.items.filter((item) => matches.has(item.key)).length,
+    })),
+)
+
+function clearFilters() {
+  query = ""
+  selected = "all"
+  searchInput?.focus()
+}
+
+$effect(() => {
+  void $activeContext
+  query = ""
+  selected = "all"
+})
 
 $effect(() => {
   for (const workspace of $workspaces) void checkWorkspaceHealth(workspace)
@@ -98,19 +138,46 @@ onMount(() => {
       </div>
     {/if}
 
-    {#each groups as group (group.id)}
-      <section aria-labelledby="inbox-{group.id}">
+    {#if $inboxItems.length > 0 || filtering}
+      <div role="search" aria-label="Inbox" class="flex flex-wrap items-center gap-2 p-1">
+        <Input
+          bind:ref={searchInput}
+          bind:value={query}
+          type="search"
+          aria-label="Search the Inbox"
+          placeholder="Search by workspace, question or task"
+          class="h-8 min-w-48 flex-1 text-sm"
+        />
+        <div role="group" aria-label="Filter by group" class="flex flex-wrap gap-1">
+          <Button variant={selected === "all" ? "secondary" : "ghost"} size="sm" aria-pressed={selected === "all"} onclick={() => (selected = "all")}>All</Button>
+          {#each groups as group (group.id)}
+            <Button variant={selected === group.id ? "secondary" : "ghost"} size="sm" aria-pressed={selected === group.id} onclick={() => (selected = group.id)}>
+              {group.label}
+              <span class="font-mono text-xs tabular-nums text-muted-foreground">{group.items.length}</span>
+            </Button>
+          {/each}
+        </div>
+        <p role="status" class="sr-only">
+          {filtering ? `Showing ${matches.size} of ${$inboxItems.length} Inbox items` : ""}
+        </p>
+      </div>
+    {/if}
+
+    {#each sections as group (group.id)}
+      <section aria-labelledby="inbox-{group.id}" hidden={group.shown === 0}>
         <div class="flex items-baseline justify-between border-b border-foreground pb-1">
           <h2 id="inbox-{group.id}" class="font-mono text-xs uppercase tracking-wider text-muted-foreground">{group.label}</h2>
-          <span class="font-mono text-xs tabular-nums text-muted-foreground">{group.items.length}</span>
+          <span class="font-mono text-xs tabular-nums text-muted-foreground">{group.shown === group.items.length ? group.items.length : `${group.shown} of ${group.items.length}`}</span>
         </div>
-        <ul class="divide-y border-b">
+        <ul class="border-b [&>li:not([hidden])~li:not([hidden])]:border-t">
           {#each group.items as item (item.key)}
-            <InboxRow {item} />
+            <InboxRow {item} hidden={!matches.has(item.key)} />
           {/each}
         </ul>
       </section>
-    {:else}
+    {/each}
+
+    {#if $inboxItems.length === 0}
       {#if !needsProvider && !$workspacesLoadError}
         <div class="rounded-lg border border-dashed p-8 text-center">
           <p class="text-sm font-medium">Nothing needs you</p>
@@ -120,6 +187,12 @@ onMount(() => {
           {/if}
         </div>
       {/if}
-    {/each}
+    {:else if matches.size === 0}
+      <div class="rounded-lg border border-dashed p-8 text-center">
+        <p class="text-sm font-medium">No matching items</p>
+        <p class="mt-1 text-sm text-muted-foreground">Nothing in the Inbox matches this search and group.</p>
+        <Button variant="link" onclick={clearFilters}>Clear filters</Button>
+      </div>
+    {/if}
   {/if}
 </div>
