@@ -163,10 +163,10 @@ mcpTools:
     optional: [name, question_id, pass_env]
   agent_review:
     required: [workspace]
-    optional: [name]
+    optional: [name, for_keep]
   agent_keep:
     required: [workspace]
-    optional: [name, branch, source]
+    optional: [name, branch, source, review_id]
 
 sshHostSuffix: .devsy
 

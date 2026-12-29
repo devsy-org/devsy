@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 
@@ -41,8 +42,9 @@ type StartRequest struct {
 
 type KeepRequest struct {
 	TaskRef
-	Branch string
-	Source string
+	Branch   string
+	Source   string
+	ReviewID string
 }
 
 func Open(globalFlags *flags.GlobalFlags) (*Tasks, error) {
@@ -109,6 +111,21 @@ func (t *Tasks) Diff(ctx context.Context, ref TaskRef, out io.Writer) error {
 	return t.client.diff(ctx, [2]string{ref.Workspace, ref.Name}, out)
 }
 
+func (t *Tasks) Review(ctx context.Context, ref TaskRef) (*agenttask.Review, error) {
+	if err := agenttask.ValidName(ref.Name); err != nil {
+		return nil, err
+	}
+	reply, err := t.client.call(ctx, ref.Workspace, "", "review", ref.Name)
+	if err != nil {
+		return nil, err
+	}
+	r := reply.Review
+	if r == nil || r.State == nil || r.State.Name != ref.Name {
+		return nil, errors.New("workspace did not return a review for the requested task")
+	}
+	return r, nil
+}
+
 func (t *Tasks) Keep(ctx context.Context, in KeepRequest) (View, error) {
-	return t.client.kept(ctx, [2]string{in.Workspace, in.Name}, in.Branch, in.Source)
+	return t.client.kept(ctx, in)
 }

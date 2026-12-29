@@ -218,24 +218,31 @@ func (r repo) restore(ctx context.Context, state *State) error {
 	return nil
 }
 
-func (s Store) Keep(ctx context.Context, name, branch string) (*State, error) {
+func (s Store) Keep(ctx context.Context, name string, opts KeepOptions) (*State, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	state, err := s.Resolve(name)
+	result, err := s.snapshotForKeep(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := keepable(state); err != nil {
-		return nil, err
+	if opts.ReviewID != "" && opts.ReviewID != result.id() {
+		return nil, errors.New(
+			"the task or its files changed after review; review the change again",
+		)
 	}
+	return s.recordResult(ctx, result, opts.Branch)
+}
+
+func (s Store) recordResult(
+	ctx context.Context,
+	result keepSnapshot,
+	branch string,
+) (*State, error) {
+	state, after := result.state, result.tree
 	r := repo{dir: state.Dir}
-	after, err := r.snapshot(ctx, s.taskDir(state.Name))
-	if err != nil {
-		return nil, err
-	}
 	if r.alreadyKept(ctx, state, branch, after) {
 		return state, nil
 	}

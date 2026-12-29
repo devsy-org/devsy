@@ -73,6 +73,7 @@ var _ = ginkgo.Describe(
 		ginkgo.It("runs an agent task", func(ctx context.Context) {
 			caller.create(ctx, project)
 			caller.startAgent(ctx)
+			caller.checkReviewedKeep(ctx)
 			caller.reviewAndKeep(ctx)
 			caller.waitWithLongLog(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
