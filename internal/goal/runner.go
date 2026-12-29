@@ -1,10 +1,10 @@
 package goal
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -32,13 +32,6 @@ type agentResult struct {
 	Exit  int
 	Said  string
 	Asked bool
-}
-
-type devsyTask struct {
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	ExitCode   int    `json:"exitCode"`
-	LastOutput string `json:"lastOutput"`
 }
 
 type agentRun struct {
@@ -251,56 +244,11 @@ func (l *loop) runInWorkspace(ctx context.Context, run agentRun) (agentResult, e
 	if res.Exit != 0 {
 		return agentResult{Exit: res.Exit, Said: "the agent did not start: " + res.lastLine()}, nil
 	}
-	if _, err := s.follow(ctx, name, run.logPath); err != nil {
-		return agentResult{}, err
-	}
-	status, err := s.step(ctx, "status", commandTimeout,
-		agentCommand, "status", s.workspace, "--result-format", "json")
+	observed, err := s.follow(ctx, name, run.logPath)
 	if err != nil {
 		return agentResult{}, err
 	}
-	return l.readStatus(status, name), nil
-}
-
-func (s session) follow(ctx context.Context, name, logPath string) (result, error) {
-	waited, err := s.step(
-		ctx,
-		"wait",
-		s.l.agentTime()+time.Minute,
-		agentCommand,
-		"wait",
-		s.workspace,
-		name,
-		"--result-format", "text",
-	)
-	if err != nil {
-		return result{}, err
-	}
-	logs, err := s.step(ctx, "logs", commandTimeout, agentCommand, "logs", s.workspace, name)
-	if err != nil {
-		return result{}, err
-	}
-	if waited.Exit != 0 {
-		logs.Exit = waited.Exit
-	}
-	return logs, writeEvidence(logPath, []byte(logs.Output))
-}
-
-func (l *loop) readStatus(status result, name string) agentResult {
-	var tasks []devsyTask
-	start := strings.Index(status.Output, "[")
-	if start < 0 || json.Unmarshal([]byte(status.Output[start:]), &tasks) != nil {
-		return agentResult{
-			Exit: 1,
-			Said: "the agent's state could not be read: " + status.lastLine(),
-		}
-	}
-	for _, task := range tasks {
-		if task.Name == name {
-			return l.taskResult(task)
-		}
-	}
-	return agentResult{Exit: 1, Said: "the agent task is missing from the workspace"}
+	return l.taskResult(observed.task), nil
 }
 
 func (l *loop) taskResult(task devsyTask) agentResult {
@@ -308,7 +256,11 @@ func (l *loop) taskResult(task devsyTask) agentResult {
 	case "done":
 		return agentResult{Said: task.LastOutput}
 	case "waiting":
-		return agentResult{Exit: agentAskExit, Said: task.LastOutput, Asked: true}
+		return agentResult{
+			Exit:  agentAskExit,
+			Said:  cmp.Or(task.Question, task.LastOutput),
+			Asked: true,
+		}
 	case "no_login":
 		return agentResult{
 			Exit: agentAskExit, Asked: true,
@@ -411,11 +363,11 @@ func (l *loop) planInWorkspace(ctx context.Context, logPath string) (result, err
 	if res, err := s.step(ctx, "start", commandTimeout, start...); err != nil || res.Exit != 0 {
 		return res, err
 	}
-	logs, err := s.follow(ctx, planTaskName, logPath)
+	observed, err := s.follow(ctx, planTaskName, logPath)
 	if err != nil {
 		return result{}, err
 	}
-	return l.workspacePlan(ctx, before, logs)
+	return l.workspacePlan(ctx, before, observed.logs)
 }
 
 func (l *loop) workspacePlan(ctx context.Context, before string, logs result) (result, error) {
