@@ -17,6 +17,25 @@ const (
 	argSource  = "source"
 )
 
+func checkAgentLogTail(ctx context.Context, client *framework.MCPClient, workspace string) {
+	const taskName = "tail-check"
+	_, failed, err := client.CallTool(ctx, "agent_start", map[string]any{
+		"workspace": workspace, argName: taskName, "task": "produce output",
+		"agent": "standin=printf first-last",
+	})
+	framework.ExpectNoError(err)
+	gomega.Expect(failed).To(gomega.BeFalse())
+	args := map[string]any{"workspace": workspace, argName: taskName, "max_bytes": 4}
+	gomega.Eventually(ctx, func(g gomega.Gomega) {
+		result, failed, err := client.CallTool(ctx, "agent_logs", args)
+		g.Expect(err).NotTo(gomega.HaveOccurred())
+		g.Expect(failed).To(gomega.BeFalse())
+		g.Expect(result["status"]).To(gomega.Equal("done"))
+		g.Expect(result["logs"]).To(gomega.Equal("last"))
+		g.Expect(result["truncated"]).To(gomega.BeTrue())
+	}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).Should(gomega.Succeed())
+}
+
 var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, func() {
 	var initialDir string
 
@@ -54,6 +73,7 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			gomega.Expect(isErr).To(gomega.BeFalse())
 			gomega.Expect(execResult["stdout"]).To(gomega.Equal("hello-from-mcp"))
 			gomega.Expect(execResult["exit_code"]).To(gomega.BeNumerically("==", 0))
+			checkAgentLogTail(ctx, client, filepath.Base(tempDir))
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
 	ginkgo.It("creates, stops, starts and deletes a workspace with its own tools",

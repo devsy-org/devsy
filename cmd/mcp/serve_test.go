@@ -69,6 +69,7 @@ func TestServer_ListsAllTools(t *testing.T) {
 		"branch_merge",
 		"agent_start",
 		"agent_status",
+		"agent_logs",
 		"agent_answer",
 		"agent_review",
 		"agent_keep",
