@@ -39,16 +39,26 @@ func (c *Client) VerifyGoal(ctx context.Context, evidenceDir string) (*GoalVerif
 }
 
 func readVerification(out []byte) (*GoalVerification, bool) {
-	var verdict struct {
-		GoalVerification
-		Matches *bool `json:"matches"`
+	var reply struct {
+		ID       string    `json:"id"`
+		Outcome  *string   `json:"outcome"`
+		Matches  *bool     `json:"matches"`
+		Problems []*string `json:"problems"`
 	}
-	if err := json.Unmarshal(out, &verdict); err != nil {
+	if err := json.Unmarshal(out, &reply); err != nil {
 		return nil, false
 	}
-	if verdict.ID == "" || verdict.Matches == nil || verdict.Problems == nil {
+	if reply.ID == "" || reply.Outcome == nil || reply.Matches == nil || reply.Problems == nil {
 		return nil, false
 	}
-	verdict.GoalVerification.Matches = *verdict.Matches
-	return &verdict.GoalVerification, true
+	verdict := &GoalVerification{
+		ID: reply.ID, Outcome: *reply.Outcome, Matches: *reply.Matches, Problems: []string{},
+	}
+	for _, problem := range reply.Problems {
+		if problem == nil {
+			return nil, false
+		}
+		verdict.Problems = append(verdict.Problems, *problem)
+	}
+	return verdict, true
 }

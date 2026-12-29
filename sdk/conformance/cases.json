@@ -1597,5 +1597,61 @@
     "error": {
       "invalid": true
     }
+  },
+  {
+    "name": "verify refuses a verdict without an outcome",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "verify refuses a null problem",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[null]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
   }
 ]

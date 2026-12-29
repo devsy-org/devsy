@@ -139,7 +139,7 @@ def fake(folder: Path) -> str:
 
 def check(failure: BaseException, want: dict[str, Any]) -> None:
     if want.get("invalid"):
-        assert not isinstance(failure, DevsyError | ExitError), failure
+        assert isinstance(failure, ValueError | RuntimeError), failure
     elif want.get("commandExit"):
         assert isinstance(failure, ExitError), failure
         assert failure.code == want["commandExit"]
