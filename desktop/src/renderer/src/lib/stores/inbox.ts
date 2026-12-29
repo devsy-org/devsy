@@ -13,6 +13,7 @@ import {
   workspaceJobLabel,
 } from "$shared/workspace-operation.js"
 import { agentTasks, latestAgentTasks } from "./agent-tasks.js"
+import { clock } from "./clock.js"
 import { comparisons, userWorkspaces } from "./comparisons.js"
 import { activeContext } from "./contexts.js"
 import { setupFailures } from "./workspace-health.js"
@@ -228,20 +229,22 @@ function failedStartItems(ws: Workspace, job?: WorkspaceJob): InboxItem[] {
 
 function expiryItems(ws: Workspace, now: number): InboxItem[] {
   if (!ws.expiresAt) return []
-  const left = new Date(ws.expiresAt).getTime() - now
+  const deadline = new Date(ws.expiresAt)
+  const left = deadline.getTime() - now
   if (!(left < UPCOMING_MS)) return []
   const verb = ws.onExpiry === "delete" && !ws.imported ? "deleted" : "stopped"
-  const days = Math.max(1, Math.ceil(left / (24 * 60 * 60 * 1000)))
+  const days = Math.ceil(left / (24 * 60 * 60 * 1000))
+  let detail = "Expired"
+  if (days === 1) detail = `Due to be ${verb} within a day`
+  if (days > 1) detail = `Due to be ${verb} in ${days} days`
   return [
     {
       key: `expiry-${ws.id}`,
       group: "upcoming",
       kind: "expiry",
       title: workspaceLabel(ws),
-      detail:
-        days === 1
-          ? `Will be ${verb} within a day`
-          : `Will be ${verb} in ${days} days`,
+      detail,
+      note: `Deadline: ${deadline.toLocaleString()}`,
       href: `/workspaces/${ws.id}`,
       action: "Open",
       workspace: ws,
@@ -258,9 +261,18 @@ export const inboxItems = derived(
     setupFailures,
     comparisons,
     workspaceJobs,
+    clock,
   ],
-  ([$workspaces, $all, $latest, $context, $setup, $comparisons, $jobs]) => {
-    const now = Date.now()
+  ([
+    $workspaces,
+    $all,
+    $latest,
+    $context,
+    $setup,
+    $comparisons,
+    $jobs,
+    now,
+  ]) => {
     const items = $workspaces.flatMap((ws) => {
       const failure = $setup[ws.id]
       const setup: InboxItem[] = failure

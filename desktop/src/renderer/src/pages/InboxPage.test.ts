@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "@testing-library/svelte"
+import { tick } from "svelte"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
@@ -189,7 +190,7 @@ describe("InboxPage items", () => {
     ])
     show([{ name: "docker", state: { initialized: true } }])
     expect(screen.getByText("The last start failed")).toBeTruthy()
-    expect(screen.getByText("Will be deleted within a day")).toBeTruthy()
+    expect(screen.getByText("Due to be deleted within a day")).toBeTruthy()
     expect(
       await screen.findByText(
         "Agents finished. Review the results and keep one",
@@ -198,6 +199,58 @@ describe("InboxPage items", () => {
     expect(document.querySelectorAll('[data-slot="inbox-item"]')).toHaveLength(
       3,
     )
+  })
+
+  it("updates deadlines with the clock without republishing workspaces", async () => {
+    vi.useFakeTimers()
+    try {
+      const now = new Date("2030-01-01T12:00:00Z")
+      vi.setSystemTime(now)
+      const deadline = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
+      workspaces.set([
+        {
+          id: "api",
+          status: "Running",
+          expiresAt: deadline.toISOString(),
+          onExpiry: "delete",
+        },
+        {
+          id: "imported",
+          status: "Running",
+          expiresAt: deadline.toISOString(),
+          onExpiry: "delete",
+          imported: true,
+        },
+        {
+          id: "invalid",
+          status: "Running",
+          expiresAt: "invalid",
+          onExpiry: "delete",
+        },
+      ])
+      show([{ name: "docker", state: { initialized: true } }])
+      expect(screen.queryByText("api")).toBeNull()
+      await vi.advanceTimersByTimeAsync(30_000)
+      await tick()
+      expect(screen.getByText("Due to be deleted in 7 days")).toBeTruthy()
+      expect(screen.getByText("Due to be stopped in 7 days")).toBeTruthy()
+      expect(
+        screen.getAllByText(`Deadline: ${deadline.toLocaleString()}`),
+      ).toHaveLength(2)
+      expect(screen.queryByText("invalid")).toBeNull()
+      vi.setSystemTime(deadline.getTime() - 30_000)
+      await vi.advanceTimersByTimeAsync(30_000)
+      await tick()
+      expect(screen.getAllByText("Expired")).toHaveLength(2)
+      expect(screen.queryByText(/within a day/)).toBeNull()
+      await fireEvent.click(
+        screen.getAllByRole("button", { name: "Keep a week longer" })[0],
+      )
+      expect(workspaceExtend).toHaveBeenCalledWith("api", 168)
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
   })
 
   it("keeps an expiring workspace a week longer without changing what happens then", async () => {
