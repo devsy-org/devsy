@@ -209,8 +209,8 @@ func (s *rerunSuite) TestDryRunDoesNotRerun() {
 	out, err := s.runRerun(fake, "--dry-run")
 
 	s.Require().NoError(err)
-	s.Contains(out, "rerunning failed jobs")
-	s.Len(fake.calls, 4)
+	s.Contains(out, "dry run: would rerun failed jobs")
+	s.False(postedFailedJobs(fake))
 }
 
 func (s *rerunSuite) TestNoRerunWhenAnotherJobFailed() {

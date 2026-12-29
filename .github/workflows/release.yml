@@ -682,3 +682,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: gh workflow run publish-sdk.yml --repo "${GITHUB_REPOSITORY}" --ref "$TAG"
+
+  check-release-retry:
+    name: Request a retry check for the failed tag build
+    needs: [finalize, verify-homebrew, publish-sdk]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' &&
+      fromJSON(github.run_attempt) <= 5 && (needs.finalize.result != 'success' ||
+      needs.verify-homebrew.result == 'failure' || needs.verify-homebrew.result == 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run macos-runner-rerun.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
+            -f release_run_id="$GITHUB_RUN_ID" -f release_attempt="$GITHUB_RUN_ATTEMPT" -f release_sha="$GITHUB_SHA"
