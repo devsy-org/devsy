@@ -86,8 +86,13 @@ func (w *lineWriter) emit(line []byte) {
 	if text := strings.TrimSpace(string(line)); text != "" {
 		w.last = clip(text)
 	}
-	w.tail = append(w.tail, line...)
-	if len(w.tail) > tailBytes {
-		w.tail = append([]byte{}, w.tail[len(w.tail)-tailBytes:]...)
+	if w.tail == nil {
+		return
 	}
+	if len(line) >= tailBytes {
+		w.tail = append(w.tail[:0], line[len(line)-tailBytes:]...)
+		return
+	}
+	w.tail = append(w.tail, line...)
+	w.tail = w.tail[max(0, len(w.tail)-tailBytes):]
 }

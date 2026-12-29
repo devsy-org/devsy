@@ -31,6 +31,9 @@ func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
 	}
 	defer func() { _ = out.Close() }()
 	writer := newLineWriter(out, maskedValues())
+	if len(state.LoginText) > 0 {
+		writer.tail = make([]byte, 0, tailBytes)
+	}
 
 	next, err := v.plan(state, writer)
 	if err != nil {
