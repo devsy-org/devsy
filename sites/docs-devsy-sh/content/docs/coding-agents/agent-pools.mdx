@@ -100,6 +100,17 @@ pool file. The list includes ended sessions that the pool still records. It
 shows active sessions first and newest first within each group. The pool
 returns at most 1,000 records.
 
+In text output, `STATE` describes the workspace. A `deleted` workspace can belong to a job that passed, failed or timed out. Read `END REASON` and `EXIT` to see what happened. A dash means the pool hasn't recorded that value. Status shows the end time when available.
+
+If you supply a request ID when starting a job, use it to check the job from another terminal:
+
+```sh
+devsy pool run my-agents -f pool.yaml --agent test --request-id build-42
+devsy pool status my-agents --request-id build-42
+```
+
+Use a different ID for each new job. Reusing an ID with `pool run` can replay the earlier run. `pool status` only reads the record. Use either a session ID or `--request-id`, not both. To cancel the job, use the session ID from status.
+
 Use `--result-format json` for scripts or `--result-format text` for readable
 output. With the default `auto`, the CLI uses text in a terminal and JSON when
 piped. The JSON list has `sessions` and `truncated` fields; `truncated` is true

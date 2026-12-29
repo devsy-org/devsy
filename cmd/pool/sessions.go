@@ -1,11 +1,14 @@
 package pool
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"text/tabwriter"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 const (
 	listSessionsOp    = "list"
 	sessionStatusOp   = "status"
+	requestIDFlag     = "request-id"
 	cancelSessionOp   = "end"
 	sessionQueryWait  = 10 * time.Second
 	sessionCancelWait = time.Minute
@@ -26,13 +30,14 @@ const (
 
 type sessionCommand struct {
 	use, short, op string
-	args           int
+	args           cobra.PositionalArgs
 }
 
 type sessionRequest struct {
-	Version int    `json:"v"`
-	Op      string `json:"op"`
-	Session string `json:"session,omitempty"`
+	Version   int    `json:"v"`
+	Op        string `json:"op"`
+	Session   string `json:"session,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 type sessionReply struct {
@@ -64,28 +69,47 @@ type sessionCancellation struct {
 
 func addSessionCommands(parent *cobra.Command, resultFormat *string) {
 	for _, c := range []sessionCommand{
-		{"list <pool>", "List sessions in a local pool", listSessionsOp, 1},
-		{"status <pool> <session>", "Show a pool session's status", sessionStatusOp, 2},
-		{"cancel <pool> <session>", "Cancel a pool session", cancelSessionOp, 2},
+		{"list <pool>", "List sessions in a local pool", listSessionsOp, cobra.ExactArgs(1)},
+		{"status <pool> [<session>]", "Show a pool session's status", sessionStatusOp, statusArgs},
+		{"cancel <pool> <session>", "Cancel a pool session", cancelSessionOp, cobra.ExactArgs(2)},
 	} {
-		parent.AddCommand(&cobra.Command{
+		var requestID string
+		command := &cobra.Command{
 			Use:          c.use,
 			Short:        c.short,
-			Args:         cobra.ExactArgs(c.args),
+			Args:         c.args,
 			SilenceUsage: true,
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return c.run(cmd, args, *resultFormat)
+				return c.run(cmd, args, *resultFormat, requestID)
 			},
-		})
+		}
+		if c.op == sessionStatusOp {
+			command.Flags().StringVar(&requestID, requestIDFlag, "",
+				"Look up the request ID passed to pool run instead of a session ID")
+		}
+		parent.AddCommand(command)
 	}
 }
 
-func (c sessionCommand) run(cmd *cobra.Command, args []string, format string) error {
+func statusArgs(cmd *cobra.Command, args []string) error {
+	if !cmd.Flags().Changed(requestIDFlag) {
+		return cobra.ExactArgs(2)(cmd, args)
+	}
+	if len(args) > 1 {
+		return errors.New("specify either a session ID or --request-id, not both")
+	}
+	if cmd.Flags().Lookup(requestIDFlag).Value.String() == "" {
+		return errors.New("--request-id must not be empty")
+	}
+	return cobra.ExactArgs(1)(cmd, args)
+}
+
+func (c sessionCommand) run(cmd *cobra.Command, args []string, format, requestID string) error {
 	mode, err := output.ResolveMode(format)
 	if err != nil {
 		return err
 	}
-	req := sessionRequest{Version: 1, Op: c.op}
+	req := sessionRequest{Version: 1, Op: c.op, RequestID: requestID}
 	if len(args) == 2 {
 		req.Session = args[1]
 	}
@@ -201,14 +225,20 @@ func (l sessionList) writeText(w io.Writer) error {
 		return err
 	}
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(table, "SESSION\tSTATE\tCREATED")
+	_, _ = fmt.Fprintln(table, "SESSION\tSTATE\tCREATED\tEND REASON\tEXIT")
 	for _, row := range l.Sessions {
+		exit := "-"
+		if row.ExitCode != nil {
+			exit = strconv.Itoa(*row.ExitCode)
+		}
 		_, _ = fmt.Fprintf(
 			table,
-			"%s\t%s\t%s\n",
+			"%s\t%s\t%s\t%s\t%s\n",
 			row.ID,
 			row.State,
 			row.Created.Format(time.RFC3339),
+			cmp.Or(row.EndReason, "-"),
+			exit,
 		)
 	}
 	if err := table.Flush(); err != nil {
@@ -232,6 +262,11 @@ func (s sessionStatus) writeText(w io.Writer) error {
 		s.Updated.Format(time.RFC3339),
 	); err != nil {
 		return err
+	}
+	if !s.EndedAt.IsZero() {
+		if _, err := fmt.Fprintln(w, "Ended:", s.EndedAt.Format(time.RFC3339)); err != nil {
+			return err
+		}
 	}
 	if s.EndReason != "" {
 		if _, err := fmt.Fprintln(w, "End reason:", s.EndReason); err != nil {
