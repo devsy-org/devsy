@@ -68,7 +68,7 @@ func (c *client) logs(ctx context.Context, target [2]string, options logsOptions
 		return err
 	}
 	f.out, f.untilDone = os.Stdout, true
-	return watchFollower(ctx, f)
+	return watchFollower(ctx, f, nil)
 }
 
 func newWaitCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -85,7 +85,8 @@ func newWaitCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return c.wait(cobraCmd.Context(), [2]string{args[0], taskArg(args)}, timeout)
+			target := [2]string{args[0], taskArg(args)}
+			return c.wait(cobraCmd.Context(), target, timeout, cobraCmd.OutOrStdout())
 		},
 	}
 	cliflags.Add(cmd, cliflags.Duration(&timeout, names.Timeout, 0,
@@ -93,13 +94,25 @@ func newWaitCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	return cmd
 }
 
-func (c *client) wait(ctx context.Context, target [2]string, timeout time.Duration) error {
+func (c *client) wait(
+	ctx context.Context,
+	target [2]string,
+	timeout time.Duration,
+	out io.Writer,
+) error {
+	isJSON, err := c.jsonMode()
+	if err != nil {
+		return err
+	}
+	if !isJSON {
+		out = nil
+	}
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	err := c.watch(ctx, target[0], target[1], nil)
+	err = watchFollower(ctx, c.follower(target, nil, true), out)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("stopped waiting for the task in %s without stopping the agent: %w",
 			target[0], err)

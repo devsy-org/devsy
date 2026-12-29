@@ -80,6 +80,8 @@ commands:
     waiting-exit: int "0"
     login-exit: int "0"
   agent status: {}
+  agent wait:
+    timeout: duration "0s"
   agent answer:
     question-id: string ""
     name: string ""

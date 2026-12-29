@@ -267,19 +267,27 @@ func slug(task string) string {
 }
 
 func (c *client) watch(ctx context.Context, ws, name string, out io.Writer) error {
-	return watchFollower(ctx, c.follower([2]string{ws, name}, out, true))
+	return watchFollower(ctx, c.follower([2]string{ws, name}, out, true), nil)
 }
 
-func watchFollower(ctx context.Context, f *follower) error {
+func watchFollower(ctx context.Context, f *follower, result io.Writer) error {
 	ctx, cancel := up.WithSignals(ctx)
 	defer cancel()
 	state, err := f.run(ctx)
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) && result == nil {
 		_, _ = fmt.Fprintln(os.Stderr, "\nStopped watching. The agent keeps working.")
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if result != nil {
+		if err := printJSON(result, View{Workspace: f.workspace, State: state}); err != nil {
+			return err
+		}
+		if state.Status == agenttask.StatusDone {
+			return nil
+		}
 	}
 	return outcome(f.workspace, state)
 }

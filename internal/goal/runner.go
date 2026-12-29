@@ -271,6 +271,7 @@ func (s session) follow(ctx context.Context, name, logPath string) (result, erro
 		"wait",
 		s.workspace,
 		name,
+		"--result-format", "text",
 	)
 	if err != nil {
 		return result{}, err

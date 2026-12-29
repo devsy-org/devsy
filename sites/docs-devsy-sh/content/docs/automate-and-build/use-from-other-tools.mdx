@@ -111,6 +111,22 @@ devsy --result-format json agent keep <id> fix --branch agent/fix --source <loca
 
 The same calls are [MCP tools](./mcp-server) (`agent_start`, `agent_status`, `agent_answer`, `agent_review`, `agent_keep`) and methods of the [SDKs](./go-sdk#agent-tasks). The MCP tools pass only the built-in agents' sign-in variables to an agent.
 
+### Wait for a task
+
+```sh
+devsy --result-format json agent wait my-workspace fix --timeout 10m
+```
+
+`wait` prints one task object from the final poll. Exit 0 means `done`.
+Other task states return exit 1 **with** the object. If `status` is `waiting`,
+use its `questionId` when answering. A timeout or connection error that ends
+the wait returns a nonzero exit **without** a task object. Waiting does not
+stop the task.
+
+With `--result-format auto`, piped stdout now gets JSON. An interrupted JSON
+wait exits nonzero. Pass `--result-format text` for the previous behavior:
+no task on stdout, and interrupting the wait exits successfully.
+
 ## Verify a goal's evidence
 
 From Devsy 1.39.0, use `agent verify` with the `evidenceDir` returned by
