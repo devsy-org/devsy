@@ -8,11 +8,22 @@ import {
 import { afterEach, expect, it, vi } from "vitest"
 
 vi.mock("$lib/ipc/commands.js", () => ({
-  agentTaskAnswer: vi.fn(),
+  agentTaskAnswer: vi.fn(async () => {}),
+  agentTaskDiff: vi.fn(),
+  agentTaskDiscard: vi.fn(async () => {}),
+  agentTaskKeep: vi.fn(async () => {}),
   agentTaskRefresh: vi.fn(async () => {}),
+  agentTaskResume: vi.fn(async () => {}),
+  agentTaskStart: vi.fn(async () => {}),
+  agentTaskStop: vi.fn(async () => {}),
 }))
 
-import { agentTaskAnswer } from "$lib/ipc/commands.js"
+import {
+  agentTaskAnswer,
+  agentTaskDiff,
+  agentTaskDiscard,
+  agentTaskRefresh,
+} from "$lib/ipc/commands.js"
 import { agentTasks } from "$lib/stores/agent-tasks.js"
 import type { AgentTask } from "$shared/agent-tasks.js"
 import BackgroundAgents from "./BackgroundAgents.svelte"
@@ -20,6 +31,7 @@ import BackgroundAgents from "./BackgroundAgents.svelte"
 afterEach(() => {
   cleanup()
   agentTasks.set({ tasks: [] })
+  vi.clearAllMocks()
 })
 
 it("waits for the running task before accepting an older task's choice", async () => {
@@ -68,4 +80,193 @@ it("waits for the running task before accepting an older task's choice", async (
     "file  name",
     "question",
   )
+})
+
+const review: AgentTask = {
+  workspace: "api",
+  name: "review",
+  task: "Review work",
+  status: "done",
+  turn: 1,
+  started: "2026-01-01T00:00:00Z",
+  files: 1,
+  added: 1,
+  removed: 0,
+}
+
+it("closes old confirmations and restores controls after refresh", async () => {
+  agentTasks.set({ tasks: [review] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
+  expect(screen.getByRole("dialog")).toBeTruthy()
+  agentTasks.set({ tasks: [{ ...review, stale: true }] })
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Keep changes" })
+      .disabled,
+  ).toBe(true)
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Discard" }).disabled,
+  ).toBe(true)
+  await fireEvent.click(screen.getByRole("button", { name: "Refresh" }))
+  expect(agentTaskRefresh).toHaveBeenCalled()
+  expect(agentTaskDiscard).not.toHaveBeenCalled()
+  agentTasks.set({ tasks: [review] })
+  await vi.waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Keep changes" })
+        .disabled,
+    ).toBe(false),
+  )
+})
+
+it("closes discard when newer work takes over the folder", async () => {
+  agentTasks.set({ tasks: [review] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
+  expect(screen.getByRole("dialog")).toBeTruthy()
+  const next: AgentTask = {
+    ...review,
+    name: "later",
+    started: "2026-01-02T00:00:00Z",
+    status: "running",
+  }
+  agentTasks.set({ tasks: [review, next] })
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(agentTaskDiscard).not.toHaveBeenCalled()
+})
+
+it("drops drafts when question identity or freshness changes", async () => {
+  const waiting: AgentTask = {
+    ...review,
+    status: "waiting",
+    question: "First?",
+    questionId: "one",
+    options: ["Yes"],
+  }
+  agentTasks.set({ tasks: [waiting] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  await fireEvent.input(screen.getByLabelText("Answer for review"), {
+    target: { value: "old answer" },
+  })
+  agentTasks.set({
+    tasks: [{ ...waiting, questionId: "two", question: "Second?" }],
+  })
+  await vi.waitFor(() =>
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Answer for review").value,
+    ).toBe(""),
+  )
+  await fireEvent.input(screen.getByLabelText("Answer for review"), {
+    target: { value: "new answer" },
+  })
+  agentTasks.set({
+    tasks: [
+      { ...waiting, questionId: "two", question: "Second?", stale: true },
+    ],
+  })
+  await vi.waitFor(() =>
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Answer for review").disabled,
+    ).toBe(true),
+  )
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Yes" }).disabled,
+  ).toBe(true)
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Dismiss question" })
+      .disabled,
+  ).toBe(true)
+  agentTasks.set({
+    tasks: [{ ...waiting, questionId: "two", question: "Second?" }],
+  })
+  await vi.waitFor(() =>
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Answer for review").value,
+    ).toBe(""),
+  )
+  expect(agentTaskAnswer).not.toHaveBeenCalled()
+})
+
+it("drops late diffs when a task is replaced", async () => {
+  const deferred = Promise.withResolvers<string>()
+  vi.mocked(agentTaskDiff).mockReturnValue(deferred.promise)
+  agentTasks.set({ tasks: [review] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+  agentTasks.set({ tasks: [{ ...review, turn: 2, task: "New turn" }] })
+  await vi.waitFor(() => expect(screen.getByText("New turn")).toBeTruthy())
+  await vi.waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Review changes" })
+        .disabled,
+    ).toBe(false),
+  )
+  deferred.resolve("+old diff")
+  await vi.waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Review changes" })
+        .disabled,
+    ).toBe(false),
+  )
+  expect(screen.queryByText("+old diff")).toBeNull()
+})
+
+it("clears drafts and confirmations across workspace and context switches", async () => {
+  const waiting: AgentTask = {
+    ...review,
+    status: "waiting",
+    question: "First?",
+    questionId: "one",
+  }
+  agentTasks.set({ context: "first", tasks: [waiting] })
+  const view = render(BackgroundAgents, {
+    props: { workspaceId: "api", context: "first", running: true, agents: [] },
+  })
+  await fireEvent.input(screen.getByLabelText("Answer for review"), {
+    target: { value: "old answer" },
+  })
+  agentTasks.set({ context: "second", tasks: [waiting] })
+  await view.rerender({ context: "second" })
+  await vi.waitFor(() =>
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Answer for review").value,
+    ).toBe(""),
+  )
+  agentTasks.set({ context: "second", tasks: [review] })
+  await vi.waitFor(() =>
+    expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy(),
+  )
+  await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
+  agentTasks.set({
+    context: "second",
+    tasks: [{ ...review, workspace: "other" }],
+  })
+  await view.rerender({ workspaceId: "other" })
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  expect(agentTaskDiscard).not.toHaveBeenCalled()
+})
+
+it("drops a deferred diff after stale recovery", async () => {
+  const deferred = Promise.withResolvers<string>()
+  vi.mocked(agentTaskDiff).mockReturnValue(deferred.promise)
+  agentTasks.set({ tasks: [review] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+  agentTasks.set({ tasks: [{ ...review, stale: true }] })
+  await vi.waitFor(() =>
+    expect(screen.getByText(/last known state/)).toBeTruthy(),
+  )
+  agentTasks.set({ tasks: [review] })
+  await vi.waitFor(() =>
+    expect(screen.queryByText(/last known state/)).toBeNull(),
+  )
+  deferred.resolve("+old diff")
+  await vi.waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Review changes" })
+        .disabled,
+    ).toBe(false),
+  )
+  expect(screen.queryByText("+old diff")).toBeNull()
 })

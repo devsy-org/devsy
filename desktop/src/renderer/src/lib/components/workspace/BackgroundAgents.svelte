@@ -1,5 +1,6 @@
 <script lang="ts">
 import { Moon, Plus, Square, Trash2 } from "@lucide/svelte"
+import { untrack } from "svelte"
 import DiffView from "$lib/components/compare/DiffView.svelte"
 import StateBadge from "$lib/components/compare/StateBadge.svelte"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
@@ -84,10 +85,35 @@ let discardOpen = $state(false)
 
 let selected = $derived(choice || (choices[0]?.value ?? OWN))
 
-let shownWorkspace = $derived(workspaceId)
+let actionId = 0
+let busyIdentity = ""
+let currentKeys = $derived(
+  new Set(tasks.filter((task) => !task.stale).map(identity)),
+)
+let latestKey = $derived(tasks[0] && !tasks[0].stale ? identity(tasks[0]) : "")
+
+function identity(task: AgentTask): string {
+  return JSON.stringify([
+    context,
+    task.workspace,
+    task.name,
+    task.turn,
+    task.started,
+    task.status,
+    task.questionId,
+    task.question,
+    task.kept,
+    task.discarded,
+  ])
+}
+
+function isCurrent(task: AgentTask): boolean {
+  return !task.stale && currentKeys.has(identity(task))
+}
 
 $effect(() => {
-  shownWorkspace
+  workspaceId
+  context
   creating = false
   text = ""
   formError = ""
@@ -95,7 +121,40 @@ $effect(() => {
   diff = ""
   showAll = false
   discardOpen = false
+  discarding = undefined
+  answers = {}
+  busy = ""
+  busyIdentity = ""
+  actionId++
   agentTaskRefresh().catch(() => {})
+})
+
+function clearOldDrafts(current: ReadonlySet<string>) {
+  for (const key of Object.keys(answers)) {
+    if (!current.has(key)) delete answers[key]
+  }
+}
+
+$effect(() => {
+  const current = currentKeys
+  const latest = running ? latestKey : ""
+  const active = running
+  untrack(() => {
+    if (busyIdentity && (!active || !current.has(busyIdentity))) {
+      busy = ""
+      busyIdentity = ""
+      actionId++
+    }
+    clearOldDrafts(current)
+    if (diffTask !== latest) {
+      diffTask = ""
+      diff = ""
+    }
+    if (discarding && identity(discarding) !== latest) {
+      discardOpen = false
+      discarding = undefined
+    }
+  })
 })
 
 function changed(task: AgentTask): string {
@@ -103,14 +162,24 @@ function changed(task: AgentTask): string {
   return `, ${task.files} ${task.files === 1 ? "file" : "files"} changed, +${task.added} -${task.removed}${task.kept ? ", kept" : ""}`
 }
 
-async function act(label: string, work: () => Promise<unknown>) {
+async function act(
+  label: string,
+  work: (id: number) => Promise<unknown>,
+  task: AgentTask,
+) {
+  if (!running || busy || !isCurrent(task)) return
+  const id = ++actionId
+  busyIdentity = identity(task)
   busy = label
   try {
-    await work()
+    await work(id)
   } catch (error) {
-    toasts.error(extractErrorMessage(error))
+    if (id === actionId) toasts.error(extractErrorMessage(error))
   } finally {
-    busy = ""
+    if (id === actionId) {
+      busy = ""
+      busyIdentity = ""
+    }
   }
 }
 
@@ -127,6 +196,7 @@ async function start(event: SubmitEvent) {
     return
   }
   formError = ""
+  const id = ++actionId
   busy = "start"
   try {
     await agentTaskStart({
@@ -138,35 +208,62 @@ async function start(event: SubmitEvent) {
         tasks.map((entry) => entry.name),
       ),
     })
-    creating = false
-    text = ""
+    if (id === actionId) {
+      creating = false
+      text = ""
+    }
   } catch (error) {
-    formError = extractErrorMessage(error)
+    if (id === actionId) formError = extractErrorMessage(error)
   } finally {
-    busy = ""
+    if (id === actionId) busy = ""
   }
 }
 
 function send(event: SubmitEvent, task: AgentTask) {
   event.preventDefault()
-  const answer = (answers[task.name] ?? "").trim()
+  const key = identity(task)
+  const answer = (answers[key] ?? "").trim()
   if (!answer || continuationBlocked) return
-  act(`answer-${task.name}`, async () => {
-    await agentTaskAnswer(workspaceId, task.name, answer, task.questionId)
-    answers = { ...answers, [task.name]: "" }
-  })
+  act(
+    `answer-${task.name}`,
+    async (id) => {
+      await agentTaskAnswer(task.workspace, task.name, answer, task.questionId)
+      if (id === actionId && isCurrent(task)) delete answers[key]
+    },
+    task,
+  )
 }
 
 async function showDiff(task: AgentTask) {
-  if (diffTask === task.name) {
+  const key = identity(task)
+  if (diffTask === key) {
     diffTask = ""
+    diff = ""
     return
   }
-  await act(`diff-${task.name}`, async () => {
-    const next = await agentTaskDiff(workspaceId, task.name)
-    diffTask = task.name
-    diff = next
-  })
+  await act(
+    `diff-${task.name}`,
+    async (id) => {
+      const next = await agentTaskDiff(task.workspace, task.name)
+      if (id !== actionId || key !== latestKey || !running) return
+      diffTask = key
+      diff = next
+    },
+    task,
+  )
+}
+
+function confirmDiscard() {
+  discardOpen = false
+  const task = discarding
+  discarding = undefined
+  if (!task || identity(task) !== latestKey || task.kept || task.discarded)
+    return
+  act(
+    `discard-${task.name}`,
+    () => agentTaskDiscard(task.workspace, task.name),
+    task,
+  )
 }
 </script>
 
@@ -245,18 +342,21 @@ async function showDiff(task: AgentTask) {
           <p class="text-xs text-muted-foreground">
             {task.agent === "custom" ? "Your command" : (task.agent ?? "Agent")}, started {timeAgo(task.started).toLowerCase()}{changed(task)}{task.stale ? ", last known state" : ""}
           </p>
+          {#if task.stale}
+            <Button size="sm" variant="outline" onclick={() => agentTaskRefresh().catch(() => {})}>Refresh</Button>
+          {/if}
           {#if task.status === "waiting" && task.question}
             <p class="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm [overflow-wrap:anywhere]">{task.question}</p>
             {#if task.options?.length}
               <div class="flex flex-wrap gap-2" role="group" aria-label="Choices for {task.name}">
                 {#each task.options as option, choice (choice)}
-                  <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal break-all text-left" disabled={continuationBlocked} onclick={() => act(`answer-${task.name}`, () => agentTaskAnswer(workspaceId, task.name, option, task.questionId))}>{agentOptionLabel(option)}</Button>
+                  <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal break-all text-left" disabled={continuationBlocked || task.stale} onclick={() => act(`answer-${task.name}`, () => agentTaskAnswer(task.workspace, task.name, option, task.questionId), task)}>{agentOptionLabel(option)}</Button>
                 {/each}
               </div>
             {/if}
             <form class="flex gap-2" onsubmit={(event) => send(event, task)}>
-              <Input aria-label="Answer for {task.name}" value={answers[task.name] ?? ""} oninput={(event) => (answers = { ...answers, [task.name]: event.currentTarget.value })} placeholder="Your answer" class="h-8 text-sm" />
-              <Button type="submit" size="sm" disabled={continuationBlocked}>
+              <Input aria-label="Answer for {task.name}" disabled={task.stale} value={answers[identity(task)] ?? ""} oninput={(event) => (answers = { ...answers, [identity(task)]: event.currentTarget.value })} placeholder="Your answer" class="h-8 text-sm" />
+              <Button type="submit" size="sm" disabled={continuationBlocked || task.stale}>
                 {#if busy === `answer-${task.name}`}<Spinner />{/if}
                 Send
               </Button>
@@ -268,8 +368,8 @@ async function showDiff(task: AgentTask) {
           {/if}
           {#if task.status === "done" && index === 0 && !task.discarded}
             <form class="flex gap-2" onsubmit={(event) => send(event, task)}>
-              <Input aria-label="Follow-up for {task.name}" value={answers[task.name] ?? ""} oninput={(event) => (answers = { ...answers, [task.name]: event.currentTarget.value })} placeholder="Reply or ask for a change" class="h-8 text-sm" />
-              <Button type="submit" size="sm" variant="outline" disabled={continuationBlocked}>
+              <Input aria-label="Follow-up for {task.name}" disabled={task.stale} value={answers[identity(task)] ?? ""} oninput={(event) => (answers = { ...answers, [identity(task)]: event.currentTarget.value })} placeholder="Reply or ask for a change" class="h-8 text-sm" />
+              <Button type="submit" size="sm" variant="outline" disabled={continuationBlocked || task.stale}>
                 {#if busy === `answer-${task.name}`}<Spinner />{/if}
                 Send
               </Button>
@@ -277,41 +377,41 @@ async function showDiff(task: AgentTask) {
           {/if}
           <div class="flex flex-wrap gap-2">
             {#if task.status === "running"}
-              <Button size="sm" variant="outline" disabled={busy !== "" || !running} onclick={() => act(`stop-${task.name}`, () => agentTaskStop(workspaceId, task.name))}>
+              <Button size="sm" variant="outline" disabled={busy !== "" || !running || task.stale} onclick={() => act(`stop-${task.name}`, () => agentTaskStop(task.workspace, task.name), task)}>
                 {#if busy === `stop-${task.name}`}<Spinner />{:else}<Square class="size-4" />{/if}
                 Stop
               </Button>
             {:else}
               {#if task.status === "waiting"}
-                <Button size="sm" variant="ghost" disabled={busy !== "" || !running} onclick={() => act(`stop-${task.name}`, () => agentTaskStop(workspaceId, task.name))}>
+                <Button size="sm" variant="ghost" disabled={busy !== "" || !running || task.stale} onclick={() => act(`stop-${task.name}`, () => agentTaskStop(task.workspace, task.name), task)}>
                   {#if busy === `stop-${task.name}`}<Spinner />{/if}
                   Dismiss question
                 </Button>
               {/if}
               {#if index === 0 && task.files > 0 && !task.discarded}
-                <Button size="sm" variant="outline" aria-expanded={diffTask === task.name} disabled={busy !== "" || !running} onclick={() => showDiff(task)}>
+                <Button size="sm" variant="outline" aria-expanded={diffTask === identity(task)} disabled={busy !== "" || !running || task.stale} onclick={() => showDiff(task)}>
                   {#if busy === `diff-${task.name}`}<Spinner />{/if}
-                  {diffTask === task.name ? "Hide changes" : "Review changes"}
+                  {diffTask === identity(task) ? "Hide changes" : "Review changes"}
                 </Button>
               {/if}
               {#if index === 0 && needsReview(task)}
-                <Button size="sm" disabled={busy !== "" || !running} onclick={() => act(`keep-${task.name}`, () => agentTaskKeep(workspaceId, task.name))}>Keep changes</Button>
+                <Button size="sm" disabled={busy !== "" || !running || task.stale} onclick={() => act(`keep-${task.name}`, () => agentTaskKeep(task.workspace, task.name), task)}>Keep changes</Button>
               {/if}
               {#if index === 0 && ["interrupted", "stopped", "failed", "no_login"].includes(task.status) && !task.discarded}
-                <Button size="sm" variant="outline" disabled={continuationBlocked} onclick={() => act(`resume-${task.name}`, () => agentTaskResume(workspaceId, task.name))}>
+                <Button size="sm" variant="outline" disabled={continuationBlocked || task.stale} onclick={() => act(`resume-${task.name}`, () => agentTaskResume(task.workspace, task.name), task)}>
                   {#if busy === `resume-${task.name}`}<Spinner />{/if}
                   Run again
                 </Button>
               {/if}
               {#if index === 0 && task.files > 0 && !task.discarded && !task.kept}
-                <Button size="sm" variant="ghost" disabled={busy !== "" || !running} onclick={() => { discarding = task; discardOpen = true }}>
+                <Button size="sm" variant="ghost" disabled={busy !== "" || !running || task.stale} onclick={() => { if (isCurrent(task)) { discarding = task; discardOpen = true } }}>
                   <Trash2 class="size-4" />
                   Discard
                 </Button>
               {/if}
             {/if}
           </div>
-          {#if diffTask === task.name}
+          {#if diffTask === identity(task) && !task.stale}
             {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
           {/if}
         </li>
@@ -328,5 +428,5 @@ async function showDiff(task: AgentTask) {
   title="Discard the agent's changes"
   description="The folder goes back to how it was when this task started. Anything changed there since then is undone too, including your own edits. Devsy keeps a copy under a git ref."
   confirmLabel="Discard"
-  onconfirm={() => { discardOpen = false; const task = discarding; if (task) act(`discard-${task.name}`, () => agentTaskDiscard(workspaceId, task.name)) }}
+  onconfirm={confirmDiscard}
 />
