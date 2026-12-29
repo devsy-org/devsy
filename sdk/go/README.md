@@ -59,6 +59,11 @@ answers its question, `AgentDiff` shows what it changed and `AgentKeep` keeps th
 result, with `Branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
+`AgentTask.Turn` is the observed turn number and `AgentTask.ExitCode` is the
+agent process exit code. Both are `*int` and are `nil` when the CLI does not
+report them. Check `Status` before acting. A task can still need an answer
+when its process exits with `0`.
+
 ## Verify a goal
 
 `client.VerifyGoal(ctx, dir)` checks that the record of a `devsy agent run` still

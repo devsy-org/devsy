@@ -64,6 +64,11 @@ answers its question, `agentDiff` shows what it changed and `agentKeep` keeps th
 result, with `branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
+`AgentTask.turn` is the observed turn number and `AgentTask.exitCode` is the
+agent process exit code. Both are `undefined` when the CLI does not report them.
+Check `status` before acting. A task can still need an answer when its
+process exits with `0`.
+
 ## Verify a goal
 
 `client.verifyGoal(dir)` checks that the record of a `devsy agent run` still

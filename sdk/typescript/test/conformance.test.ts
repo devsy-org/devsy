@@ -68,10 +68,14 @@ type Operation = (
 
 function fields(task: AgentTask) {
   return {
-    name: task.name,
-    status: task.status,
+    workspace: task.workspace,
+    name: task.name ?? "",
+    status: task.status ?? "",
     branch: task.keptBranch ?? "",
     deliveredTo: task.deliveredTo ?? "",
+    ...(task.unreachable && { unreachable: task.unreachable }),
+    ...(task.turn !== undefined && { turn: task.turn }),
+    ...(task.exitCode !== undefined && { exitCode: task.exitCode }),
   }
 }
 
@@ -123,9 +127,7 @@ const operations = {
   agentStart: async (client, { name, task = "", agent = "" }) =>
     fields(await client.agentStart({ workspace: name, task, agent })),
   agentStatus: async (client, { name }) =>
-    Object.fromEntries(
-      (await client.agentStatus(name)).map((t) => [t.name, t.status]),
-    ),
+    (await client.agentStatus(name)).map(fields),
   agentAnswer: async (client, { name, answer = "" }) =>
     fields(await client.agentAnswer(name, answer)),
   agentDiff: (client, { name }) => client.agentDiff(name),

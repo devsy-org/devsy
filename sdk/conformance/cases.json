@@ -1027,7 +1027,7 @@
     },
     "replies": [
       {
-        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\"}"
+        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\", \"turn\": 1}"
       }
     ],
     "calls": [
@@ -1046,10 +1046,12 @@
       ]
     ],
     "result": {
+      "workspace": "ws",
       "name": "fix",
       "status": "running",
       "branch": "",
-      "deliveredTo": ""
+      "deliveredTo": "",
+      "turn": 1
     }
   },
   {
@@ -1194,14 +1196,14 @@
     "error": { "code": "invalid_request", "exitCode": 1 }
   },
   {
-    "name": "agent status",
+    "name": "agent status preserves turns and distinguishes missing, zero and nonzero exits",
     "operation": "agentStatus",
     "input": {
       "name": "ws"
     },
     "replies": [
       {
-        "stdout": "[{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"waiting\", \"question\": \"Which?\"}]"
+        "stdout": "[{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"waiting\", \"question\": \"Which?\", \"turn\": 1}, {\"workspace\": \"ws\", \"name\": \"build\", \"status\": \"done\", \"turn\": 2, \"exitCode\": 0}, {\"workspace\": \"ws\", \"name\": \"check\", \"status\": \"failed\", \"turn\": 3, \"exitCode\": 7}]"
       }
     ],
     "calls": [
@@ -1217,9 +1219,72 @@
         "ws"
       ]
     ],
-    "result": {
-      "fix": "waiting"
-    }
+    "result": [
+      {
+        "workspace": "ws",
+        "name": "fix",
+        "status": "waiting",
+        "branch": "",
+        "deliveredTo": "",
+        "turn": 1
+      },
+      {
+        "workspace": "ws",
+        "name": "build",
+        "status": "done",
+        "branch": "",
+        "deliveredTo": "",
+        "turn": 2,
+        "exitCode": 0
+      },
+      {
+        "workspace": "ws",
+        "name": "check",
+        "status": "failed",
+        "branch": "",
+        "deliveredTo": "",
+        "turn": 3,
+        "exitCode": 7
+      }
+    ]
+  },
+  {
+    "name": "agent status preserves partial records",
+    "operation": "agentStatus",
+    "input": { "name": "" },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\": \"ws\", \"name\": \"legacy\", \"status\": \"done\"}, {\"workspace\": \"off\", \"unreachable\": \"workspace is stopped\"}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "status"
+      ]
+    ],
+    "result": [
+      {
+        "workspace": "ws",
+        "name": "legacy",
+        "status": "done",
+        "branch": "",
+        "deliveredTo": ""
+      },
+      {
+        "workspace": "off",
+        "name": "",
+        "status": "",
+        "branch": "",
+        "deliveredTo": "",
+        "unreachable": "workspace is stopped"
+      }
+    ]
   },
   {
     "name": "agent answer that starts with a dash",
@@ -1230,7 +1295,7 @@
     },
     "replies": [
       {
-        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\"}"
+        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\", \"turn\": 2}"
       }
     ],
     "calls": [
@@ -1248,10 +1313,12 @@
       ]
     ],
     "result": {
+      "workspace": "ws",
       "name": "fix",
       "status": "running",
       "branch": "",
-      "deliveredTo": ""
+      "deliveredTo": "",
+      "turn": 2
     }
   },
   {
@@ -1290,7 +1357,7 @@
     },
     "replies": [
       {
-        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"done\", \"kept\": true, \"keptBranch\": \"agent/fix\", \"deliveredTo\": \"/repo\"}"
+        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"done\", \"kept\": true, \"keptBranch\": \"agent/fix\", \"deliveredTo\": \"/repo\", \"turn\": 2, \"exitCode\": 0}"
       }
     ],
     "calls": [
@@ -1309,10 +1376,13 @@
       ]
     ],
     "result": {
+      "workspace": "ws",
       "name": "fix",
       "status": "done",
       "branch": "agent/fix",
-      "deliveredTo": "/repo"
+      "deliveredTo": "/repo",
+      "turn": 2,
+      "exitCode": 0
     }
   },
   {
