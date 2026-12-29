@@ -128,6 +128,8 @@ export interface AgentTask {
   keptCommit?: string
   deliveredTo?: string
   unreachable?: string
+  turn?: number
+  exitCode?: number
 }
 
 export interface AgentStartOptions extends CallOptions {

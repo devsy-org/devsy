@@ -81,6 +81,8 @@ class AgentTask:
     unreachable: str = ""
     question_id: str = ""
     options: tuple[str, ...] = ()
+    turn: int | None = None
+    exit_code: int | None = None
 
 
 @dataclass(frozen=True)
@@ -751,6 +753,8 @@ def _agent_task(item: Mapping[str, Any]) -> AgentTask:
         kept_commit=item.get("keptCommit", ""),
         delivered_to=item.get("deliveredTo", ""),
         unreachable=item.get("unreachable", ""),
+        turn=item.get("turn"),
+        exit_code=item.get("exitCode"),
     )
 
 

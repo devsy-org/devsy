@@ -28,6 +28,8 @@ type AgentTask struct {
 	KeptCommit  string   `json:"keptCommit"`
 	DeliveredTo string   `json:"deliveredTo"`
 	Unreachable string   `json:"unreachable"`
+	Turn        *int     `json:"turn,omitempty"`
+	ExitCode    *int     `json:"exitCode,omitempty"`
 }
 
 type AgentStartOptions struct {

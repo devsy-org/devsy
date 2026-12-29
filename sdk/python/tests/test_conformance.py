@@ -26,13 +26,21 @@ def states(comparison: Comparison) -> dict[str, str]:
     return {item.id: item.state for item in comparison.candidates}
 
 
-def fields(task: Any) -> dict[str, str]:
-    return {
+def fields(task: AgentTask) -> dict[str, str | int]:
+    result: dict[str, str | int] = {
+        "workspace": task.workspace,
         "name": task.name,
         "status": task.status,
         "branch": task.kept_branch,
         "deliveredTo": task.delivered_to,
     }
+    if task.unreachable:
+        result["unreachable"] = task.unreachable
+    if task.turn is not None:
+        result["turn"] = task.turn
+    if task.exit_code is not None:
+        result["exitCode"] = task.exit_code
+    return result
 
 
 def pool_fields(session: PoolSession) -> dict[str, object]:
@@ -94,9 +102,7 @@ OPERATIONS: dict[str, Operation] = {
     "agentStart": lambda c, i, _: fields(
         c.agent_start(i["name"], i.get("task", ""), i.get("agent", ""))
     ),
-    "agentStatus": lambda c, i, _: {
-        each.name: each.status for each in c.agent_status(i["name"])
-    },
+    "agentStatus": lambda c, i, _: [fields(each) for each in c.agent_status(i["name"])],
     "agentAnswer": lambda c, i, _: fields(
         c.agent_answer(i["name"], i.get("answer", ""))
     ),
@@ -170,12 +176,16 @@ def test_agent_task_accepts_legacy_positional_arguments() -> None:
         "commit",
         "local",
         "offline",
+        "question-1",
+        ("yes", "no"),
     )
     assert task.last_output == "output"
     assert task.error == "error"
     assert task.unreachable == "offline"
-    assert task.question_id == ""
-    assert task.options == ()
+    assert task.question_id == "question-1"
+    assert task.options == ("yes", "no")
+    assert task.turn is None
+    assert task.exit_code is None
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")

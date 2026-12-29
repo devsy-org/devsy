@@ -202,11 +202,11 @@ func agentStatusOperation(
 	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
 ) error {
 	tasks, err := c.AgentStatus(ctx, in.Name, "")
-	states := map[string]string{}
-	for _, task := range tasks {
-		states[task.Name] = task.Status
+	fields := make([]agentTaskFields, len(tasks))
+	for i := range tasks {
+		fields[i] = taskFields(&tasks[i])
 	}
-	o.result = states
+	o.result = fields
 	return err
 }
 
@@ -226,13 +226,25 @@ func agentKeepOperation(
 	return err
 }
 
-func taskFields(task *AgentTask) any {
+type agentTaskFields struct {
+	Workspace   string `json:"workspace"`
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	Branch      string `json:"branch"`
+	DeliveredTo string `json:"deliveredTo"`
+	Unreachable string `json:"unreachable,omitempty"`
+	Turn        *int   `json:"turn,omitempty"`
+	ExitCode    *int   `json:"exitCode,omitempty"`
+}
+
+func taskFields(task *AgentTask) agentTaskFields {
 	if task == nil {
-		return nil
+		return agentTaskFields{}
 	}
-	return map[string]string{
-		nameKey: task.Name, "status": task.Status,
-		"branch": task.KeptBranch, "deliveredTo": task.DeliveredTo,
+	return agentTaskFields{
+		Workspace: task.Workspace, Name: task.Name, Status: task.Status,
+		Branch: task.KeptBranch, DeliveredTo: task.DeliveredTo,
+		Unreachable: task.Unreachable, Turn: task.Turn, ExitCode: task.ExitCode,
 	}
 }
 
