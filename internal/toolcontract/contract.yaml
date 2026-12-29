@@ -89,10 +89,12 @@ commands:
   agent keep:
     branch: string ""
     source: string ""
+  agent verify: {}
 
 exitCodes:
   success: 0
   failure: 1
+  goalEvidenceMismatch: 2
   workspaceNotRunning: 69
   workspaceNotFound: 75
   connectionLost: 76
@@ -221,3 +223,8 @@ outputs:
     keptBranch: string?
     keptCommit: string?
     deliveredTo: string?
+  agentVerify:
+    id: string
+    outcome: string
+    matches: bool
+    problems: array

@@ -151,6 +151,13 @@ type Record struct {
 	releaseSettled bool
 }
 
+type Verification struct {
+	ID       string   `json:"id"`
+	Outcome  string   `json:"outcome"`
+	Matches  bool     `json:"matches"`
+	Problems []string `json:"problems"`
+}
+
 type Plan struct {
 	Checks []Check  `json:"checks"`
 	Pages  []string `json:"pages"`

@@ -3,6 +3,8 @@ package goal
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,6 +76,73 @@ func (p project) run(ctx context.Context, f *framework.Framework, name, agent st
 	return record
 }
 
+func verify(
+	ctx context.Context,
+	f *framework.Framework,
+	record goal.Record,
+	wantExit int,
+) goal.Verification {
+	stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
+		"agent", "verify", record.EvidenceDir, "--result-format", "json", "--no-status",
+	})
+	if wantExit == 0 {
+		framework.ExpectNoError(err, "devsy agent verify: %s", stderr)
+	} else {
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		gomega.Expect(ok).To(gomega.BeTrue(), "devsy agent verify: %v (%s)", err, stderr)
+		gomega.Expect(exit.ExitCode()).To(gomega.Equal(wantExit), stderr)
+	}
+	decoder := json.NewDecoder(strings.NewReader(stdout))
+	var verdict goal.Verification
+	framework.ExpectNoError(decoder.Decode(&verdict), "devsy agent verify stdout: %s", stdout)
+	gomega.Expect(decoder.Decode(new(any))).To(gomega.MatchError(io.EOF), stdout)
+	gomega.Expect(verdict.ID).To(gomega.Equal(record.ID))
+	gomega.Expect(verdict.Outcome).To(gomega.Equal(record.Outcome))
+	return verdict
+}
+
+func copyEvidence(record goal.Record, dest *os.Root) []string {
+	source, err := os.OpenRoot(record.EvidenceDir)
+	framework.ExpectNoError(err)
+	defer func() { _ = source.Close() }()
+	copyFile := func(path string) {
+		data, err := source.ReadFile(path)
+		framework.ExpectNoError(err)
+		framework.ExpectNoError(dest.MkdirAll(filepath.Dir(path), 0o750))
+		framework.ExpectNoError(dest.WriteFile(path, data, 0o600))
+	}
+	copyFile("record.json")
+	var paths []string
+	for _, gate := range record.Gates {
+		for _, evidence := range gate.Evidence {
+			copyFile(evidence.Path)
+			if len(paths) == 0 || len(paths) == 1 && evidence.Path != paths[0] {
+				paths = append(paths, evidence.Path)
+			}
+		}
+	}
+	return paths
+}
+
+func verifyTamperedCopy(ctx context.Context, f *framework.Framework, record goal.Record) {
+	copyDir := ginkgo.GinkgoT().TempDir()
+	dest, err := os.OpenRoot(copyDir)
+	framework.ExpectNoError(err)
+	defer func() { _ = dest.Close() }()
+	paths := copyEvidence(record, dest)
+	gomega.Expect(paths).To(gomega.HaveLen(2))
+	changed, removed := paths[0], paths[1]
+	framework.ExpectNoError(dest.WriteFile(changed, []byte("changed\n"), 0o600))
+	framework.ExpectNoError(dest.Remove(removed))
+	record.EvidenceDir = copyDir
+	verdict := verify(ctx, f, record, 2)
+	gomega.Expect(verdict.Matches).To(gomega.BeFalse())
+	gomega.Expect(verdict.Problems).To(gomega.ContainElements(
+		gomega.ContainSubstring("evidence "+changed+" was changed"),
+		gomega.ContainSubstring("evidence "+removed+" is missing"),
+	))
+}
+
 var _ = ginkgo.Describe(
 	"devsy agent run test suite",
 	ginkgo.Label("goal"),
@@ -108,11 +177,10 @@ var _ = ginkgo.Describe(
 				for _, gate := range good.Gates {
 					gomega.Expect(gate.Checker).NotTo(gomega.Equal(writer), gate.Name)
 				}
-				stdout, stderr, err := f.ExecCommandCapture(
-					ctx,
-					[]string{"agent", "verify", good.EvidenceDir},
-				)
-				framework.ExpectNoError(err, "devsy agent verify printed: %s %s", stdout, stderr)
+				verdict := verify(ctx, f, good, 0)
+				gomega.Expect(verdict.Matches).To(gomega.BeTrue())
+				gomega.Expect(verdict.Problems).To(gomega.Equal([]string{}))
+				verifyTamperedCopy(ctx, f, good)
 
 				bad := p.run(
 					ctx,
@@ -122,6 +190,9 @@ var _ = ginkgo.Describe(
 				)
 				gomega.Expect(bad.Outcome).To(gomega.Equal(goal.OutcomeRejected), bad.Reason)
 				gomega.Expect(bad.Reason).To(gomega.ContainSubstring("/about.html"))
+				verdict = verify(ctx, f, bad, 0)
+				gomega.Expect(verdict.Matches).To(gomega.BeTrue())
+				gomega.Expect(verdict.Problems).To(gomega.Equal([]string{}))
 				refs := p.git(ctx, "for-each-ref", "--format=%(refname)", "refs/heads/goal/")
 				gomega.Expect(refs).To(gomega.Equal("refs/heads/goal/greeting"))
 			},

@@ -14,6 +14,7 @@ import (
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/exitcode"
+	"github.com/devsy-org/devsy/internal/goal"
 	"github.com/devsy-org/devsy/internal/toolcontract"
 	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/internal/workspacewatch"
@@ -57,6 +58,7 @@ func (s *ContractSuite) TestExitCodes() {
 	s.Equal(map[string]int{
 		"success":                exitcode.Success,
 		"failure":                exitcode.Failure,
+		"goalEvidenceMismatch":   exitcode.GoalEvidenceMismatch,
 		"workspaceNotRunning":    exitcode.WorkspaceNotRunning,
 		"workspaceNotFound":      exitcode.Retryable,
 		"connectionLost":         exitcode.ConnectionLost,
@@ -143,6 +145,7 @@ func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 			LastUsedTimestamp: types.Now(),
 		}},
 		"agentTask":        agent.View{State: &agenttask.State{}},
+		"agentVerify":      goal.Verification{Problems: []string{}},
 		"watchedWorkspace": workspacewatch.Status{},
 	}
 	for name, value := range outputs {

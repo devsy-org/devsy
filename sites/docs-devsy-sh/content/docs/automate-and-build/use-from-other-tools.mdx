@@ -111,6 +111,31 @@ devsy --result-format json agent keep <id> fix --branch agent/fix --source <loca
 
 The same calls are [MCP tools](./mcp-server) (`agent_start`, `agent_status`, `agent_answer`, `agent_review`, `agent_keep`) and methods of the [SDKs](./go-sdk#agent-tasks). The MCP tools pass only the built-in agents' sign-in variables to an agent.
 
+## Verify a goal's evidence
+
+From Devsy 1.39.0, use `agent verify` with the `evidenceDir` returned by
+[`agent run`](../coding-agents/deliver-a-goal):
+
+```sh
+devsy agent verify "$evidence_dir" --result-format json --no-status
+```
+
+Stdout contains one JSON object for a readable record:
+
+```json
+{"id":"fix","outcome":"delivered","matches":true,"problems":[]}
+```
+
+| Exit code | Result |
+| --- | --- |
+| 0 | `matches` is `true` and `problems` is `[]`. `outcome` is the recorded outcome and may be `delivered`, `rejected` or `needs_person`. |
+| 2 | `matches` is `false`. Read the strings in `problems` for what did not match. |
+| 1 | The record could not be read or parsed. The error is on stderr and there is no verdict on stdout. |
+
+Treat the change as delivered only if `matches` is `true` and `outcome` is
+`delivered`. With the default `auto` format, non-terminal stdout now gets JSON.
+Scripts that relied on the old prose can pass `--result-format text`.
+
 ## What can change
 
 The full list of supported commands, flags, JSON fields, error codes and exit codes is in [`contract.yaml`](https://github.com/devsy-org/devsy/blob/main/internal/toolcontract/contract.yaml). Devsy's CI checks the contract.

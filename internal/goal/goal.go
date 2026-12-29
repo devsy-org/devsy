@@ -492,7 +492,7 @@ func independence(record *Record) string {
 }
 
 func evidenceProblems(dir string, record *Record) []string {
-	var problems []string
+	problems := []string{}
 	for _, gate := range record.Gates {
 		for _, item := range gate.Evidence {
 			sum, err := hashFile(filepath.Join(dir, item.Path))
@@ -517,15 +517,24 @@ func evidenceProblems(dir string, record *Record) []string {
 	return problems
 }
 
-func Verify(dir string) ([]string, error) {
+func Verify(dir string) (Verification, error) {
 	record, err := readRecord(dir)
 	if err != nil {
-		return nil, err
+		return Verification{}, err
+	}
+	if record.ID == "" || record.Outcome == "" {
+		return Verification{}, errors.New("evidence record must contain an id and outcome")
 	}
 	problems := evidenceProblems(dir, record)
-	if record.Outcome != OutcomeDelivered {
-		return problems, nil
+	if record.Outcome == OutcomeDelivered {
+		problems = appendDeliveryProblems(record, problems)
 	}
+	return Verification{
+		ID: record.ID, Outcome: record.Outcome, Matches: len(problems) == 0, Problems: problems,
+	}, nil
+}
+
+func appendDeliveryProblems(record *Record, problems []string) []string {
 	if problem := independence(record); problem != "" {
 		problems = append(problems, problem)
 	}
@@ -540,7 +549,7 @@ func Verify(dir string) ([]string, error) {
 			"a delivered record lists no check with evidence for the delivered attempt",
 		)
 	}
-	return problems, nil
+	return problems
 }
 
 func attachEvidence(ctx context.Context, source, dir string, record *Record) error {
