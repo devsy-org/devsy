@@ -21,6 +21,7 @@ import (
 const (
 	builtIn      = "claude"
 	sourceBranch = "refs/heads/main"
+	taskFileName = "task.json"
 )
 
 func TestSplitAgent(t *testing.T) {
@@ -69,6 +70,29 @@ func TestTaskFromFlags(t *testing.T) {
 	if _, err := cmd.task(); err == nil {
 		t.Fatal("a check without a command was accepted")
 	}
+}
+
+func TestGoalChecksKeepTheirExecutionStage(t *testing.T) {
+	cmd := runCmd{
+		checks:     []string{"site=curl -fsS $DEVSY_URL"},
+		testChecks: []string{"file=test -s result.txt", "value=grep -q 'x=y' result.txt"},
+	}
+	task, err := cmd.task()
+	require.NoError(t, err)
+	require.Equal(t, []goal.Check{
+		{Name: "site", Run: "curl -fsS $DEVSY_URL"},
+		{Name: "file", Run: "test -s result.txt", Stage: goal.StageTest},
+		{Name: "value", Run: "grep -q 'x=y' result.txt", Stage: goal.StageTest},
+	}, task.Checks)
+	for _, entry := range []string{"missing", "=empty", "empty="} {
+		cmd.testChecks = []string{entry}
+		_, err = cmd.task()
+		require.ErrorContains(t, err, "--test-check")
+	}
+	cmd.testChecks = []string{"file=test -s result.txt"}
+	cmd.file = taskFileName
+	_, err = cmd.task()
+	require.ErrorContains(t, err, "cannot be used with --file")
 }
 
 func TestRemoteTaskFileCannotApproveRelease(t *testing.T) {
@@ -138,9 +162,6 @@ func commandGit(t *testing.T, dir string, args ...string) string {
 
 func commandTask(t *testing.T) goal.Task {
 	t.Helper()
-	browser, err := os.Executable()
-	require.NoError(t, err)
-	t.Setenv("DEVSY_BROWSER", browser)
 	devsy, err := filepath.Abs("../../internal/goal/testdata/devsy-standin.sh")
 	require.NoError(t, err)
 	return goal.Task{
@@ -158,7 +179,7 @@ func commandTaskFile(t *testing.T, dir string, task goal.Task) string {
 	t.Helper()
 	raw, err := json.Marshal(task)
 	require.NoError(t, err)
-	path := filepath.Join(dir, "task.json")
+	path := filepath.Join(dir, taskFileName)
 	require.NoError(t, os.WriteFile(path, raw, 0o600))
 	return path
 }
@@ -184,8 +205,8 @@ func runGoalCmd(t *testing.T, args ...string) (goal.Record, error) {
 
 func TestLimitFlagsAreNotIgnoredWithATaskFile(t *testing.T) {
 	for _, cmd := range []*runCmd{
-		{file: "task.json", keys: []string{"anthropic"}},
-		{file: "task.json", allowHosts: []string{"registry.npmjs.org"}},
+		{file: taskFileName, keys: []string{"anthropic"}},
+		{file: taskFileName, allowHosts: []string{"registry.npmjs.org"}},
 	} {
 		_, err := cmd.task()
 		if err == nil || !strings.Contains(err.Error(), "cannot be used with --file") {

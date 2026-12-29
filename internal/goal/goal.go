@@ -403,11 +403,6 @@ func (p prepared) checkAndRun(ctx context.Context, run *loop) error {
 	if p.recovering {
 		return p.interruptedRelease(ctx)
 	}
-	browser, err := findBrowser()
-	if err != nil {
-		return err
-	}
-	run.browser = browser
 	return run.run(ctx)
 }
 

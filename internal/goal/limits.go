@@ -246,16 +246,12 @@ func (l *loop) releaseApproved(ctx context.Context) error {
 }
 
 func (p prepared) resume(ctx context.Context, record *Record) (*Record, error) {
-	browser, err := findBrowser()
-	if err != nil {
-		return nil, err
-	}
 	if record.Deployment == nil && record.Commit == "" {
 		return nil, errors.New("the saved record names nothing to release; run again with --fresh")
 	}
 	run := &loop{
 		task: p.task, stateDir: p.stateDir, dir: p.dir, work: filepath.Join(p.dir, "work"),
-		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress, browser: browser,
+		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress,
 		wrap: p.opts.Wrap, beforeRelease: p.opts.beforeRelease, workspaces: map[string]string{},
 		resumedAt: p.startedAt, remote: p.remote, origin: p.origin, trustSource: p.trustSource,
 		trustErr: p.trustErr,

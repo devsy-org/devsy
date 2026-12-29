@@ -26,9 +26,10 @@ const long = `Run an agent task to the finish: give a goal, get a checked branch
 
 Where "devsy agent start" leaves an agent working and you judge the result,
 "devsy agent run" waits and judges it for you. Devsy has an agent write the
-change in its own workspace, then checks the result
-itself: in a clean copy, as a running version, and in pictures of every page
-before and after. Nothing the writing agent says counts as proof. The project
+change in its own workspace, then checks the result in a clean copy. Use
+--test-check for checks in the project folder. If the project builds a site,
+Devsy also checks the running version and compares pictures before and after.
+Nothing the writing agent says counts as proof. The project
 describes how it is built and checked in .devsy/delivery.json, the same file
 "devsy branch merge" uses. It is read from the base commit and may not be
 changed by the agent.
@@ -89,6 +90,7 @@ type runCmd struct {
 	planner           string
 	reviewer          string
 	checks            []string
+	testChecks        []string
 	pages             []string
 	paths             []string
 	passEnv           []string
@@ -145,7 +147,13 @@ func (cmd *runCmd) goalFlags(c *cobra.Command) {
 	f.StringVar(&cmd.reviewer, "reviewer", "",
 		"A different agent, as name=command, that approves or rejects the change")
 	f.StringArrayVar(&cmd.checks, "check", nil,
-		"Goal check as name=command; it must fail before the change and pass after")
+		"Live goal check as name=command; it must fail before the change and pass after")
+	f.StringArrayVar(
+		&cmd.testChecks,
+		"test-check",
+		nil,
+		"Goal check in the project folder as name=command; it must fail before the change and pass after",
+	)
 	f.StringArrayVar(
 		&cmd.pages,
 		"page",
@@ -207,19 +215,33 @@ func slug(text string) string {
 	return out
 }
 
-func parseChecks(entries []string) ([]goal.Check, error) {
+func (cmd *runCmd) parseChecks() ([]goal.Check, error) {
 	var checks []goal.Check
-	for _, entry := range entries {
-		name, command, found := strings.Cut(entry, "=")
-		if !found || name == "" || command == "" {
-			return nil, fmt.Errorf("--check %q must be name=command", entry)
+	for _, group := range []struct {
+		flag    string
+		stage   string
+		entries []string
+	}{
+		{"--check", "", cmd.checks},
+		{"--test-check", goal.StageTest, cmd.testChecks},
+	} {
+		for _, entry := range group.entries {
+			name, command, found := strings.Cut(entry, "=")
+			if !found || name == "" || command == "" {
+				return nil, fmt.Errorf("%s %q must be name=command", group.flag, entry)
+			}
+			checks = append(checks, goal.Check{Name: name, Run: command, Stage: group.stage})
 		}
-		checks = append(checks, goal.Check{Name: name, Run: command})
 	}
 	return checks, nil
 }
 
 func (cmd *runCmd) fromFile() (goal.Task, error) {
+	if len(cmd.testChecks) > 0 {
+		return goal.Task{}, errors.New(
+			"--test-check cannot be used with --file; set stage test in the task file",
+		)
+	}
 	task, err := goal.LoadTask(cmd.file)
 	if err == nil && cmd.answer != "" {
 		task.Answer = cmd.answer
@@ -257,7 +279,7 @@ func (cmd *runCmd) task() (goal.Task, error) {
 	task.PlannerName, task.Planner = splitAgent(cmd.planner)
 	task.ReviewerName, task.Reviewer = splitAgent(cmd.reviewer)
 	var err error
-	if task.Checks, err = parseChecks(cmd.checks); err != nil {
+	if task.Checks, err = cmd.parseChecks(); err != nil {
 		return task, err
 	}
 	if !cmd.onThisMachine {
