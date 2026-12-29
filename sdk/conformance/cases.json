@@ -2041,7 +2041,11 @@
   {
     "name": "pool wait refuses a negative timeout before invoking the CLI",
     "operation": "poolWait",
-    "input": { "name": "builds", "session": "p-builds-abcdefghij", "timeoutMs": -1 },
+    "input": {
+      "name": "builds",
+      "session": "p-builds-abcdefghij",
+      "timeoutMs": -1
+    },
     "replies": [],
     "calls": [],
     "error": { "invalid": true }
