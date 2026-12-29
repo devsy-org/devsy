@@ -7,6 +7,7 @@ import { registerCompareIpc } from "./ipc/compare.js"
 import type { IpcDependencies } from "./ipc/dependencies.js"
 import { registerExpiryIpc } from "./ipc/expiry.js"
 import { registerMachineIpc } from "./ipc/machines.js"
+import { registerPoolIpc } from "./ipc/pools.js"
 import { registerProviderIpc } from "./ipc/providers.js"
 import { registerSecretIpc } from "./ipc/secrets.js"
 import { registerTerminalIpc } from "./ipc/terminal.js"
@@ -56,6 +57,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   registerTerminalIpc(deps)
   registerAppIpc(deps, secretSession)
   registerCompareIpc(deps)
+  registerPoolIpc(deps)
   registerWslIpc(deps)
   const expiry = registerExpiryIpc(deps, workspaces.tunnelProcesses)
 

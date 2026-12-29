@@ -54,6 +54,8 @@ import {
 } from "$lib/components/update/update-toasts.js"
 
 import InboxPage from "./pages/InboxPage.svelte"
+import { showPools } from "$lib/utils/pools.js"
+import PoolsPage from "./pages/PoolsPage.svelte"
 import WorkspacesPage from "./pages/WorkspacesPage.svelte"
 import WorkspaceDetailPage from "./pages/WorkspaceDetailPage.svelte"
 import ProvidersPage from "./pages/ProvidersPage.svelte"
@@ -87,6 +89,7 @@ const routes = {
   "/settings": SettingsPage,
   "/ssh-keys": SshKeysPage,
   "/terminals": TerminalsPage,
+  ...(showPools ? { "/pools": PoolsPage } : {}),
   "/compare": ComparePage,
   "/compare/:name": CompareDetailPage,
   "*": NotFoundPage,
@@ -161,6 +164,7 @@ function screenName(path: string): string {
     "/settings": "settings",
     "/ssh-keys": "ssh_keys",
     "/terminals": "terminals",
+    "/pools": "pools",
     "/compare": "compare",
     "/compare/:name": "compare_detail",
   }

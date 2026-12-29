@@ -19,6 +19,7 @@ const LABELS: Record<string, string> = {
   secrets: "Secrets",
   env: "Environment variables",
   terminals: "Terminals",
+  pools: "Pools",
   "ssh-keys": "SSH keys",
   settings: "Settings",
   new: "New",
