@@ -101,6 +101,49 @@ With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](../co
 
 With Devsy 1.35.0 or later, all three SDKs can start an [agent that keeps working in a workspace](../coding-agents/background-agents.mdx). You can check its progress, answer its question, review its changes and keep them. In Go these are `AgentStart`, `AgentStatus`, `AgentAnswer`, `AgentDiff` and `AgentKeep`.
 
+## Check a goal before using its result
+
+Use the `evidenceDir` returned by [`devsy agent run`](../coding-agents/deliver-a-goal.mdx).
+With Devsy CLI 1.39.0 or later, the SDK checks the saved evidence without
+running the agent or the tests again.
+
+```python
+from devsy_sdk import Client
+
+
+def delivered(evidence_dir: str) -> bool:
+    verdict = Client().verify_goal(evidence_dir)
+    return verdict.matches and verdict.outcome == "delivered"
+```
+
+A rejected goal can have intact evidence. A delivered record can have a
+missing or changed file. The example returns `False` in either case. Inspect
+`verdict.problems` for mismatches. A missing or unreadable record raises an
+error instead of returning a verdict.
+
+| Language | Read the verdict | Require both |
+| --- | --- | --- |
+| Go | `v, err := client.VerifyGoal(ctx, dir)` | After checking `err`, `v.Matches && v.Outcome == "delivered"` |
+| TypeScript | `const v = await client.verifyGoal(dir)` | `v.matches && v.outcome === "delivered"` |
+| Python | `v = client.verify_goal(dir)` | `v.matches and v.outcome == "delivered"` |
+
+## Look up a pool job
+
+If the submitting tool saved a request ID, you can look up the job without
+starting it again. Run the SDK as the same user on the Linux host that runs
+the [pool](../coding-agents/agent-pools.mdx). These calls need Devsy CLI
+1.38.0 or later.
+
+| Language | Look up request `build-42` | Read the job outcome |
+| --- | --- | --- |
+| Go | `job, err := client.PoolStatusByRequest(ctx, "jobs", "build-42")` | After checking `err`, read `job.EndReason` and `job.ExitCode` |
+| TypeScript | `const job = await client.poolStatusByRequest("jobs", "build-42")` | `job.endReason` and `job.exitCode` |
+| Python | `job = client.pool_status_by_request("jobs", "build-42")` | `job.end_reason` and `job.exit_code` |
+
+A `deleted` session means the pool cleaned up the workspace. It does not tell
+you whether the job passed. An absent exit code is not zero. If a lookup
+fails, check the pool and the original caller before submitting anything else.
+
 ## Limits
 
 - By default the SDKs do not share your Git or Docker logins, GitHub CLI token, GPG agent or signing key with the workspace. `ShareHostCredentials` in Go, `shareHostCredentials` in TypeScript or `share_host_credentials` in Python turns that back on.
