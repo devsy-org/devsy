@@ -7,6 +7,7 @@ import type { TranscriptLine } from "$shared/workspace-logs.js"
 let {
   lines,
   transcript = undefined,
+  highlight = undefined,
   class: className = "",
   maxHeightClass = "max-h-96",
   follow = false,
@@ -15,6 +16,7 @@ let {
   lines: string[]
   /** Typed transcript mode: literal text, parseLogLine is never called. */
   transcript?: TranscriptLine[]
+  highlight?: RegExp
   class?: string
   maxHeightClass?: string
   follow?: boolean
@@ -87,6 +89,7 @@ $effect(() => {
 
   {#if transcript}
     {#each visibleTranscript as entry, i (entry.key)}
+      {@const match = highlight?.exec(entry.text)}
       <div
         role="row"
         aria-rowindex={hiddenCount + i + 2}
@@ -95,7 +98,7 @@ $effect(() => {
       >
         <span role="cell" class="truncate font-mono text-xs text-muted-foreground">{entry.stream === "combined" ? "out+err" : entry.stream}</span>
         <span role="cell" class="truncate font-mono text-xs text-muted-foreground" title={entry.label}>{entry.label}</span>
-        <span role="cell" class="min-w-0 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{entry.text === "" ? "\u00a0" : entry.text}</span>
+        <span role="cell" class="min-w-0 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{#if match}{entry.text.slice(0, match.index)}<mark class="rounded-sm bg-amber-300/60 text-foreground dark:bg-amber-500/40">{match[0]}</mark>{entry.text.slice(match.index + match[0].length)}{:else}{entry.text === "" ? "\u00a0" : entry.text}{/if}</span>
       </div>
     {/each}
   {:else}

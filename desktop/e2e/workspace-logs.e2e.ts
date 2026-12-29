@@ -44,6 +44,42 @@ test("opens a pinned run and invocation from a View logs link", async () => {
   await expect(history.getByLabel("Run")).toHaveValue(FAILED_RUN)
 })
 
+test("searches and filters run output from the keyboard", async () => {
+  await page.evaluate(() => {
+    window.location.hash = "#/workspaces/test-workspace?tab=logs"
+  })
+  const history = page.getByTestId("workspace-run-logs")
+  const rows = history.locator("[data-stream]")
+  const search = history.getByRole("searchbox", { name: "Search output" })
+  const stream = history.getByRole("combobox", { name: "Stream" })
+  await expect(rows).toHaveCount(2)
+
+  await search.focus()
+  await page.keyboard.type("NPM")
+  await expect(rows).toHaveCount(1)
+  await expect(history.locator("mark")).toHaveText("npm")
+  await expect(history.getByRole("status")).toHaveText("Matching lines: 1 of 2")
+
+  await page.keyboard.press("Escape")
+  await expect(search).toHaveValue("")
+  await expect(rows).toHaveCount(2)
+
+  await page.keyboard.press("Tab")
+  await expect(stream).toBeFocused()
+  await stream.selectOption("stderr")
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toHaveAttribute("data-stream", "stderr")
+
+  await search.fill("npm")
+  await expect(
+    history.getByText("No output matches these filters."),
+  ).toBeVisible()
+  await history.getByRole("button", { name: "Clear" }).press("Enter")
+  await expect(search).toBeFocused()
+  await expect(stream).toHaveValue("all")
+  await expect(rows).toHaveCount(2)
+})
+
 test("renders a removed workspace's run read-only", async () => {
   const route = `#/workspaces/deleted-project?tab=logs&context=default&run=${REMOVED_RUN}`
   await page.evaluate((hash) => {
