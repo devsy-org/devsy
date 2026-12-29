@@ -1220,9 +1220,32 @@
       ]
     ],
     "result": [
-      { "workspace": "ws", "name": "fix", "status": "waiting", "branch": "", "deliveredTo": "", "turn": 1 },
-      { "workspace": "ws", "name": "build", "status": "done", "branch": "", "deliveredTo": "", "turn": 2, "exitCode": 0 },
-      { "workspace": "ws", "name": "check", "status": "failed", "branch": "", "deliveredTo": "", "turn": 3, "exitCode": 7 }
+      {
+        "workspace": "ws",
+        "name": "fix",
+        "status": "waiting",
+        "branch": "",
+        "deliveredTo": "",
+        "turn": 1
+      },
+      {
+        "workspace": "ws",
+        "name": "build",
+        "status": "done",
+        "branch": "",
+        "deliveredTo": "",
+        "turn": 2,
+        "exitCode": 0
+      },
+      {
+        "workspace": "ws",
+        "name": "check",
+        "status": "failed",
+        "branch": "",
+        "deliveredTo": "",
+        "turn": 3,
+        "exitCode": 7
+      }
     ]
   },
   {
@@ -1246,8 +1269,21 @@
       ]
     ],
     "result": [
-      { "workspace": "ws", "name": "legacy", "status": "done", "branch": "", "deliveredTo": "" },
-      { "workspace": "off", "name": "", "status": "", "branch": "", "deliveredTo": "", "unreachable": "workspace is stopped" }
+      {
+        "workspace": "ws",
+        "name": "legacy",
+        "status": "done",
+        "branch": "",
+        "deliveredTo": ""
+      },
+      {
+        "workspace": "off",
+        "name": "",
+        "status": "",
+        "branch": "",
+        "deliveredTo": "",
+        "unreachable": "workspace is stopped"
+      }
     ]
   },
   {
