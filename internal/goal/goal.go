@@ -486,18 +486,29 @@ func independence(record *Record) string {
 	return ""
 }
 
+type fileDigest struct {
+	sum     string
+	missing bool
+}
+
 func evidenceProblems(dir string, record *Record) []string {
 	problems := []string{}
+	observed := make(map[string]fileDigest)
 	for _, gate := range record.Gates {
 		for _, item := range gate.Evidence {
-			sum, err := hashFile(filepath.Join(dir, item.Path))
+			file, found := observed[item.Path]
+			if !found {
+				sum, err := hashFile(filepath.Join(dir, item.Path))
+				file = fileDigest{sum: sum, missing: err != nil}
+				observed[item.Path] = file
+			}
 			switch {
-			case err != nil:
+			case file.missing:
 				problems = append(
 					problems,
 					fmt.Sprintf("%s: evidence %s is missing", gate.Name, item.Path),
 				)
-			case sum != item.SHA256:
+			case file.sum != item.SHA256:
 				problems = append(
 					problems,
 					fmt.Sprintf(
