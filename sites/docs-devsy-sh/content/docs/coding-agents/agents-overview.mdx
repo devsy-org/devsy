@@ -50,6 +50,12 @@ devsy agent status
 devsy agent diff my-workspace
 ```
 
+To limit how long a script waits, run `devsy agent wait my-workspace --timeout 10m`.
+The limit includes time spent reconnecting. If it expires, the command exits
+with an error and leaves the task alone. Check `devsy agent status` or wait
+again. Omit `--timeout` or use `0` to wait without a deadline. A timeout on
+`agent start` limits the agent's own running time instead.
+
 See [Background agents](./background-agents).
 
 ## Check and merge

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agenttask"
@@ -71,18 +72,39 @@ func (c *client) logs(ctx context.Context, target [2]string, options logsOptions
 }
 
 func newWaitCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return &cobra.Command{
+	var timeout time.Duration
+	cmd := &cobra.Command{
 		Use:   "wait <workspace> [task]",
 		Short: "Wait until an agent task stops; exits 0 only when it finished",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			if timeout < 0 {
+				return fmt.Errorf("%s cannot be negative", names.Flag(names.Timeout))
+			}
 			c, err := newClient(globalFlags)
 			if err != nil {
 				return err
 			}
-			return c.watch(cobraCmd.Context(), args[0], taskArg(args), nil)
+			return c.wait(cobraCmd.Context(), [2]string{args[0], taskArg(args)}, timeout)
 		},
 	}
+	cliflags.Add(cmd, cliflags.Duration(&timeout, names.Timeout, 0,
+		"Stop waiting after this duration without stopping the agent (0 means no limit)"))
+	return cmd
+}
+
+func (c *client) wait(ctx context.Context, target [2]string, timeout time.Duration) error {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	err := c.watch(ctx, target[0], target[1], nil)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("stopped waiting for the task in %s without stopping the agent: %w",
+			target[0], err)
+	}
+	return err
 }
 
 func newAnswerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
