@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/platform"
 	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,13 +79,21 @@ func TestSetupStepsWaitsForActiveProducers(t *testing.T) {
 
 func TestSetupLogsArgs(t *testing.T) {
 	args := setupLogsArgs(
-		&flags.GlobalFlags{Context: "work"},
+		&flags.GlobalFlags{Context: "work", Owner: platform.SelfOwnerFilter},
 		setupLogsInput{Name: "demo", RunID: "run-123", Hook: "postCreateCommand"}, "abc",
 	)
 
 	assert.Equal(t, []string{
-		"workspace", "logs", "demo", "--source=setup", "--result-format=json",
-		"--context=work", "--run=run-123", "--hook=postCreateCommand", "--after=abc",
+		"workspace",
+		"logs",
+		"demo",
+		"--source=setup",
+		"--result-format=json",
+		"--context=work",
+		"--owner=self",
+		"--run=run-123",
+		"--hook=postCreateCommand",
+		"--after=abc",
 	}, args)
 }
 
