@@ -42,7 +42,7 @@ jobs:
           version: "~> v2"
           args: >-
             build --id devsy-${{ steps.os.outputs.runner_os }} --snapshot
-            ${{ runner.os == 'Linux' && '--id devsy-darwin --id devsy-agent' || '' }}
+            ${{ runner.os == 'Linux' && '--id devsy-agent' || '' }}
         env:
           DEVSY_CLI_VERSION: ${{ inputs.tag || github.ref_name }}
           DEVSY_ANALYTICS_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
@@ -54,8 +54,27 @@ jobs:
             dist/devsy-${{ steps.os.outputs.runner_os }}_*/devsy-${{ steps.os.outputs.runner_os }}-*
             dist/devsy-agent_*/devsy-agent-*
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: runner.os == 'Linux'
+  build-darwin-cli:
+    name: Cross-compile macOS CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/relocate-tmp
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: build --id devsy-darwin --snapshot
+        env:
+          DEVSY_CLI_VERSION: ${{ inputs.tag || github.ref_name }}
+          DEVSY_ANALYTICS_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: unsigned-darwin-cli
           path: dist/devsy-darwin_*/devsy-darwin-*
@@ -75,18 +94,14 @@ jobs:
             go-os: linux
             go-arch: amd64
             builder-args: --linux
-          - name: macos
-            os: macos-latest
-            go-os: darwin
-            builder-args: --mac
           - name: windows-x64
             os: windows-2022
             go-os: windows
             go-arch: amd64
             builder-args: --win
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.go-os == 'darwin' && 110 || 45 }}
-    steps:
+    timeout-minutes: 45
+    steps: &desktop-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: ./.github/actions/relocate-tmp
@@ -101,17 +116,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: get operating system lowercase
-        id: os
-        shell: bash
-        run: |
-          OS=$(echo "${{ runner.os }}" | tr '[:upper:]' '[:lower:]')
-          if [ "$OS" == "macos" ]; then
-            OS="darwin"
-          fi
-          echo "runner_os=$OS" >> "$GITHUB_OUTPUT"
-
       - name: download CLI artifacts
+        if: runner.os != 'macOS'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: devsy-*
@@ -202,7 +208,7 @@ jobs:
           files: ${{ runner.temp }}/darwin-cli/*
 
       - name: stage embedded CLI binary
-        if: runner.os != 'macOS'
+        if: matrix.go-arch != ''
         shell: bash
         run: |
           go run ./hack/release_artifacts stage \
@@ -377,9 +383,25 @@ jobs:
           name: devsy-flatpak
           path: desktop/release/*.deb
 
+  build-mac-desktop:
+    name: Build Desktop App (${{ matrix.name }})
+    needs: build-darwin-cli
+    permissions:
+      contents: write
+    strategy:
+      matrix:
+        include:
+          - name: macos
+            go-os: darwin
+            go-arch: ''
+            builder-args: --mac
+    runs-on: macos-latest
+    timeout-minutes: 110
+    steps: *desktop-steps
+
   deploy-update-metadata:
     name: Deploy Electron Update Metadata
-    needs: [build-desktop]
+    needs: [build-desktop, build-mac-desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -509,14 +531,13 @@ jobs:
           files: |
             ./Devsy.flatpak
 
-  publish-homebrew:
-    name: Publish Homebrew Formula & Cask
-    needs: [build-desktop]
+  build-homebrew:
+    name: Build Homebrew CLI
     if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -525,6 +546,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+
+      - uses: ./.github/actions/relocate-tmp
 
       - name: build Homebrew-managed CLI artifacts
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
@@ -540,7 +563,6 @@ jobs:
         run: |
           mkdir -p "${{ runner.temp }}/devsy-bin"
           find dist -type f -name 'devsy-*-homebrew' -exec cp {} "${{ runner.temp }}/devsy-bin/" \;
-          go run ./hack/release_artifacts compress --dir "${{ runner.temp }}/devsy-bin"
 
       - name: verify Homebrew-managed update guidance
         run: |
@@ -550,6 +572,34 @@ jobs:
           set -e
           test "$status" -ne 0
           grep -F "brew upgrade devsy" <<<"$output"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: homebrew-cli
+          path: ${{ runner.temp }}/devsy-bin/devsy-*-homebrew
+          if-no-files-found: error
+
+  publish-homebrew:
+    name: Publish Homebrew Formula & Cask
+    needs: [build-homebrew, build-desktop, build-mac-desktop]
+    if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: homebrew-cli
+          path: ${{ runner.temp }}/devsy-bin/
+      - name: compress Homebrew-managed CLI artifacts
+        run: go run ./hack/release_artifacts compress --dir "${{ runner.temp }}/devsy-bin"
 
       - name: upload Homebrew-managed CLI release assets
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
@@ -626,10 +676,12 @@ jobs:
 
   finalize:
     name: Finalize Release
-    needs: [build-desktop, build-flatpak, deploy-update-metadata, publish-homebrew]
+    needs: [build-flatpak, deploy-update-metadata, publish-homebrew]
     if: >-
-      ${{ !cancelled() && !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled') && needs.build-flatpak.result == 'success' }}
+      ${{ !cancelled() && needs.build-flatpak.result == 'success' &&
+      needs.deploy-update-metadata.result == 'success' &&
+      (needs.publish-homebrew.result == 'success' ||
+      (contains(inputs.tag || github.ref_name, '-') && needs.publish-homebrew.result == 'skipped')) }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
