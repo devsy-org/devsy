@@ -19,11 +19,13 @@ import (
 const (
 	contract = `{"build": "mkdir -p dist && cp src/*.html dist/", "output": "dist",` +
 		` "pages": ["/index.html", "/about.html"], "viewports": ["390x844"]}`
-	devcontainer = `{"image": "mcr.microsoft.com/devcontainers/base:alpine"}`
-	home         = "<!doctype html><html><head><title>Shop</title></head><body><h1>Welcome</h1></body></html>\n"
-	about        = "<!doctype html><html><head><title>About</title></head><body><p>About us</p></body></html>\n"
-	check        = `greeting=curl -fsS "$DEVSY_URL/index.html" | grep -q "Hello there"`
-	writer       = "standin"
+	devcontainer   = `{"image": "mcr.microsoft.com/devcontainers/base:alpine"}`
+	home           = "<!doctype html><html><head><title>Shop</title></head><body><h1>Welcome</h1></body></html>\n"
+	about          = "<!doctype html><html><head><title>About</title></head><body><p>About us</p></body></html>\n"
+	check          = `greeting=curl -fsS "$DEVSY_URL/index.html" | grep -q "Hello there"`
+	writer         = "standin"
+	agentCommand   = "agent"
+	jsonResultFlag = "--result-format=json"
 )
 
 type project struct {
@@ -63,10 +65,25 @@ func newProject(ctx context.Context) project {
 
 func (p project) run(ctx context.Context, f *framework.Framework, name, agent string) goal.Record {
 	stdout, stderr, _ := f.ExecCommandCapture(ctx, []string{
-		"agent", "run", "--source", p.dir, "--name", name, "--attempts", "1", "--state", p.state,
-		"--goal", "Greet visitors with Hello there on the home page",
-		"--agent", writer + "=" + agent, "--check", check, "--page", "/index.html",
-		"--result-format", "json",
+		agentCommand,
+		"run",
+		"--source",
+		p.dir,
+		"--name",
+		name,
+		"--attempts",
+		"1",
+		"--state",
+		p.state,
+		"--goal",
+		"Greet visitors with Hello there on the home page",
+		"--agent",
+		writer + "=" + agent,
+		"--check",
+		check,
+		"--page",
+		"/index.html",
+		jsonResultFlag,
 	})
 	var record goal.Record
 	framework.ExpectNoError(
@@ -83,7 +100,7 @@ func verify(
 	wantExit int,
 ) goal.Verification {
 	stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
-		"agent", "verify", record.EvidenceDir, "--result-format", "json", "--no-status",
+		agentCommand, "verify", record.EvidenceDir, jsonResultFlag, "--no-status",
 	})
 	if wantExit == 0 {
 		framework.ExpectNoError(err, "devsy agent verify: %s", stderr)

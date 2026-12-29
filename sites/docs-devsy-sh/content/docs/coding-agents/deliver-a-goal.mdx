@@ -18,9 +18,9 @@ This command is experimental. Its flags, files and output can change between rel
 </Callout>
 
 The project needs a committed `.devsy/delivery.json` file that describes its
-checks. Install Chromium or Google Chrome on your computer, or set
-`DEVSY_BROWSER` to the browser's program. Devsy needs a browser even for a
-project with nothing to deploy.
+checks. If the project builds a running site, install Chromium or Google Chrome
+on your computer or set `DEVSY_BROWSER` to the browser's program. Projects
+with only tests need no browser.
 
 ## Describe how your project is checked
 
@@ -80,6 +80,29 @@ In the command above:
   in the contract must look the same.
 - The agent works in its own workspace. Build and tests run in a second, clean
   workspace the agent never saw.
+
+### Check a library or command-line program
+
+For a project with no running site, commit a test command in `.devsy/delivery.json`.
+For example, a Python library might use:
+
+```json
+{"test": "python -m unittest", "protected": ["tests/"]}
+```
+
+Use `--test-check` to check the new behavior in the project folder. For
+example, to add an option to a command-line program:
+
+```sh
+devsy agent run --goal 'List the available formats with --list-formats' \
+  --agent claude --pass-env ANTHROPIC_API_KEY \
+  --test-check 'formats=python -m converter --list-formats | grep -Fx json'
+```
+
+The project's own tests must already pass. Each `--test-check` must fail on
+the base and pass in a clean copy of the change. Repeat the flag for more
+checks. In a task file, set `"stage": "test"` on the check instead. Use
+`--check` for a running site, where `DEVSY_URL` names the preview.
 
 ## Keep your key out of the agent's reach
 

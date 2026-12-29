@@ -30,9 +30,6 @@ func fileAddress(path string) string {
 
 func newSourceFixture(t *testing.T) (*fixture, Task) {
 	t.Helper()
-	browser, err := os.Executable()
-	require.NoError(t, err)
-	t.Setenv("DEVSY_BROWSER", browser)
 	root := t.TempDir()
 	f := &fixture{
 		t:      t,

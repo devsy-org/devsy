@@ -380,6 +380,13 @@ func (l *loop) agentsDiffer() error {
 }
 
 func (l *loop) openTarget() error {
+	if l.deploys() {
+		browser, err := findBrowser()
+		if err != nil {
+			return err
+		}
+		l.browser = browser
+	}
 	if l.contract.Deploy != nil {
 		l.target = &commandTarget{
 			commands:  *l.contract.Deploy,
