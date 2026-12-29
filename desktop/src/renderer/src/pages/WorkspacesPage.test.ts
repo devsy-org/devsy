@@ -4,17 +4,21 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 vi.mock("$lib/ipc/commands.js", () => ({
   compareList: vi.fn(async () => []),
   workspaceLogLatestHooks: vi.fn(async () => null),
+  workspaceLogRuns: vi.fn(),
   wslDistributions: vi.fn(async () => []),
   getHostPlatform: vi.fn(async () => null),
   imagePlatforms: vi.fn(async () => []),
 }))
 
+import { workspaceLogRuns } from "$lib/ipc/commands.js"
 import { comparisonsReady } from "$lib/stores/comparisons.js"
+import { activeContext, contextsLoading } from "$lib/stores/contexts.js"
 import {
   defaultWorkspaceView,
   workspaceView,
 } from "$lib/stores/workspace-view.js"
 import { workspaces, workspacesLoading } from "$lib/stores/workspaces.js"
+import type { LogIndexResponse } from "$shared/workspace-logs.js"
 import WorkspacesPage from "./WorkspacesPage.svelte"
 
 function show() {
@@ -57,6 +61,55 @@ describe("WorkspacesPage filters", () => {
     expect(screen.queryByText("api")).toBeNull()
     expect(screen.getByText("web")).toBeTruthy()
   })
+})
+
+it("drops the old history when a context changes during a request", async () => {
+  const before = window.location.hash
+  const pending = Promise.withResolvers<LogIndexResponse>()
+  const read = vi.mocked(workspaceLogRuns)
+  read.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({
+    schemaVersion: 1,
+    runs: [],
+    hasMore: false,
+  })
+  try {
+    window.location.hash = "#/workspaces?history=true"
+    activeContext.set("local")
+    contextsLoading.set(false)
+    show()
+    await vi.waitFor(() =>
+      expect(read).toHaveBeenCalledWith(
+        expect.objectContaining({ context: "local" }),
+      ),
+    )
+    activeContext.set("staging")
+    await screen.findByText(/No retained setup runs/)
+    pending.resolve({
+      schemaVersion: 1,
+      hasMore: false,
+      runs: [
+        {
+          runId: "11111111-1111-4111-8111-111111111111",
+          context: "local",
+          workspaceUid: null,
+          workspaceIdAtStart: "old-project",
+          command: "up",
+          createdAt: "2026-12-25T10:11:12Z",
+          commandState: "failed",
+          captureState: "complete",
+        },
+      ],
+    })
+    await pending.promise
+    expect(screen.getByText("staging")).toBeTruthy()
+    expect(screen.queryByText("old-project")).toBeNull()
+  } finally {
+    cleanup()
+    window.location.hash = before
+    activeContext.set("")
+    contextsLoading.set(true)
+    read.mockReset()
+  }
 })
 
 describe("WorkspacesPage long lists", () => {

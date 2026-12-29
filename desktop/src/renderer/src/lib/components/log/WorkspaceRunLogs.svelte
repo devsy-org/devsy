@@ -38,6 +38,7 @@ let {
   workspaceId = undefined,
   workspaceUid = undefined,
   pinnedRunId = undefined,
+  indexedRun = undefined,
   pinnedInvocationId = undefined,
   operationRunId = undefined,
   readOnly = false,
@@ -47,6 +48,7 @@ let {
   /** Owner UID of the live workspace. Runs with a different UID are not listed. */
   workspaceUid?: string
   pinnedRunId?: string
+  indexedRun?: LogRunSummary
   pinnedInvocationId?: string
   /** Run of the operation in progress. It never replaces an explicit choice. */
   operationRunId?: string
@@ -106,6 +108,11 @@ $effect(() => {
   void liveWorkspaceId
   void liveWorkspaceUid
   void operationRunId
+  if (indexedRun) {
+    runs = [{ ...indexedRun }]
+    runsLoaded = true
+    return
+  }
   runsLoaded = false
   void loadRuns()
 })
@@ -124,7 +131,7 @@ $effect(() => {
 // A deep link wins on entry, then the latest run. An explicit pick is kept.
 $effect(() => {
   if (userSelected && selectedRunId) return
-  selectedRunId = pinnedRunId ?? runs[0]?.runId
+  selectedRunId = indexedRun?.runId ?? pinnedRunId ?? runs[0]?.runId
 })
 
 $effect(() => {
@@ -336,6 +343,9 @@ async function exportRun() {
     </p>
   {:else if selectedRunId}
     <div class="flex flex-wrap items-center gap-2">
+      {#if indexedRun}
+        <span class="text-sm font-medium">{indexedRun.command} · {formatTimestamp(indexedRun.createdAt)}</span>
+      {:else}
       <label class="text-xs text-muted-foreground" for="workspace-run-select">Run</label>
       <select
         id="workspace-run-select"
@@ -350,6 +360,7 @@ async function exportRun() {
           <option value={selectedRunId}>Run {selectedRunId.slice(0, 8)}</option>
         {/if}
       </select>
+      {/if}
       {#if reader.run}
         <span class={badgeVariants({ variant: reader.run.commandState === "failed" ? "destructive" : "secondary" })}>
           Command {reader.run.commandState}
