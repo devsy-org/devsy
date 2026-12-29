@@ -76,6 +76,7 @@ afterEach(() => {
   agentTasks.set({ tasks: [] })
   vi.mocked(compareList).mockResolvedValue([])
   providersLoadError.set(undefined)
+  vi.clearAllMocks()
 })
 
 describe("InboxPage first run", () => {
@@ -246,7 +247,7 @@ describe("InboxPage items", () => {
       await fireEvent.click(
         screen.getAllByRole("button", { name: "Keep a week longer" })[0],
       )
-      expect(workspaceExtend).toHaveBeenCalledWith("api", 168)
+      expect(workspaceExtend).toHaveBeenCalledExactlyOnceWith("api", 168)
     } finally {
       cleanup()
       vi.useRealTimers()
@@ -267,7 +268,7 @@ describe("InboxPage items", () => {
     screen.getByRole("button", { name: "Keep a week longer" }).click()
 
     await vi.waitFor(() => {
-      expect(workspaceExtend).toHaveBeenCalledWith("api", 168)
+      expect(workspaceExtend).toHaveBeenCalledExactlyOnceWith("api", 168)
     })
   })
 
@@ -338,8 +339,6 @@ describe("Inbox freshness", () => {
     agentTasks.set({ tasks })
     show([{ name: "docker", state: { initialized: true } }])
   }
-  afterEach(() => vi.clearAllMocks())
-
   it("warns on an empty failed refresh and retries to a confirmed empty list", async () => {
     activeContext.set("default")
     agentTasks.set({ context: "default", tasks: [], refreshFailed: true })
