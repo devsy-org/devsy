@@ -1,5 +1,13 @@
 <script lang="ts">
-import { Box, Inbox, Search, Settings, SquareTerminal } from "@lucide/svelte"
+import {
+  Box,
+  Boxes,
+  Inbox,
+  Search,
+  Settings,
+  SquareTerminal,
+} from "@lucide/svelte"
+import { showPools } from "$lib/utils/pools.js"
 import AppLogo from "$lib/components/layout/AppLogo.svelte"
 import { location } from "$lib/router.js"
 import * as Sidebar from "$lib/components/ui/sidebar/index.js"
@@ -50,6 +58,7 @@ let nav: NavItem[] = $derived([
     icon: SquareTerminal,
     badge: terminalCount,
   },
+  ...(showPools ? [{ href: "/pools", label: "Pools", icon: Boxes }] : []),
 ])
 
 function isActive(href: string): boolean {

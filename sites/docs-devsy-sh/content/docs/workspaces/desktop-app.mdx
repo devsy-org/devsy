@@ -5,7 +5,7 @@ sidebar_label: "Use Devsy Desktop"
 
 [Install Devsy Desktop](../start-here/install#install-devsy-desktop), then add a provider and create your first workspace from the app. This page describes Devsy 1.37.0 and later. Features marked 1.38.0 are in the 1.38.0 beta until that version is released.
 
-The app opens on **Inbox**. The sidebar has **Inbox**, **Workspaces** and **Terminals**, with **Settings** below them.
+The app opens on **Inbox**. The sidebar has **Inbox**, **Workspaces** and **Terminals**, with **Settings** below them. On Linux, it also has **Pools**.
 
 ## Inbox
 
@@ -34,6 +34,14 @@ Search the list by name, source, provider or IDE, and sort it by **Recent** or *
 On a workspace's page, use **Activity** for agent tasks and history, **Output** for build and setup output, and **Details** for the project, SSH command and editor settings.
 
 On Windows, you can also [show the workspaces you run inside WSL2](../where-workspaces-run/docker-provider-via-wsl#show-wsl2-workspaces-in-the-desktop-app) (experimental, 1.38.0 or later).
+
+## Pools
+
+On Linux, open **Pools** to check jobs in a running [agent pool](../coding-agents/agent-pools) on this computer. Enter the `metadata.name` from your pool file and select **Show sessions**. Run Desktop as the same user who started the pool. This experimental view is read-only.
+
+Select **Refresh** to get the latest results. **State** describes the workspace, including cleanup. **Outcome** shows why the job ended and its exit code when available. A `deleted` workspace can still have a successful job. Copy a session ID to use with `devsy pool status` or `devsy pool cancel` in a terminal.
+
+The pool returns up to 1,000 sessions, active ones first. Search applies only to the returned sessions.
 
 ## Command palette
 

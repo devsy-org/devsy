@@ -3,6 +3,7 @@ import {
   GitCompareArrows,
   LayoutDashboard,
   Box,
+  Boxes,
   Plug,
   Server,
   KeyRound,
@@ -17,6 +18,7 @@ import {
   Square,
 } from "@lucide/svelte"
 import { goto } from "$lib/router.js"
+import { showPools } from "$lib/utils/pools.js"
 import { paletteOpen } from "$lib/stores/command-palette.js"
 import { workspaceJobs, workspaces } from "$lib/stores/workspaces.js"
 import {
@@ -59,6 +61,7 @@ const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
   "nav-secrets": Lock,
   "nav-env": Braces,
   "nav-terminals": SquareTerminal,
+  "nav-pools": Boxes,
   "nav-ssh-keys": KeyRound,
   "nav-compare": GitCompareArrows,
   "nav-settings": Settings,
@@ -117,6 +120,9 @@ const PAGE_ITEMS = [
   page("dashboard", "Inbox", "What needs you", "/"),
   page("workspaces", "Workspaces", "", "/workspaces"),
   page("terminals", "Terminals", "", "/terminals"),
+  ...(showPools
+    ? [page("pools", "Pools", "Inspect local agent sessions", "/pools")]
+    : []),
   page(
     "compare",
     "Compare agents",

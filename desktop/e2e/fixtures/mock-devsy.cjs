@@ -1280,6 +1280,19 @@ if (rawArgs[0] === "gateway") {
 const cmd = rawArgs[0] || ""
 emitDiagnostics(parseArgs(rawArgs).logLevel)
 
+if (cmd === "pool" && process.env.MOCK_POOL_HOME) {
+  const binary = path.resolve(__dirname, "../../resources/bin/devsy")
+  const result = require("node:child_process").spawnSync(binary, rawArgs, {
+    env: {
+      ...process.env,
+      DEVSY_HOME: process.env.MOCK_POOL_HOME,
+      DEVSY_DISABLE_TELEMETRY: "true",
+    },
+    stdio: "inherit",
+  })
+  if (result.error) throw result.error
+  process.exit(result.status ?? 1)
+}
 if (cmd === "agent" && rawArgs[1] === "compare") {
   require("./mock-compare.cjs")(rawArgs.slice(2), out)
   return

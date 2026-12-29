@@ -31,6 +31,7 @@ import type {
   LinuxDesktopIntegrationStatus,
 } from "$shared/linux-desktop-integration.js"
 import type { MachineDiagnosticsCache } from "$shared/machine-diagnostics-types.js"
+import type { PoolList } from "$shared/pools.js"
 import type {
   ProviderIconReply,
   ProviderIconRequest,
@@ -887,6 +888,10 @@ export async function workspaceExtend(
   hours: number,
 ): Promise<void> {
   return invoke<void>("workspace_extend", { workspaceId, hours })
+}
+
+export function poolSessions(pool: string): Promise<PoolList> {
+  return invoke<PoolList>("pool_list", { pool })
 }
 
 export async function wslSupported(): Promise<boolean> {
