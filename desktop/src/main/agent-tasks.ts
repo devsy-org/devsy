@@ -52,7 +52,10 @@ export class AgentTaskMonitor {
     try {
       const saved = JSON.parse(readFileSync(deps.file, "utf8")) as AgentTaskList
       if (typeof saved.context === "string" && Array.isArray(saved.tasks))
-        this.list = saved
+        this.list = {
+          ...saved,
+          tasks: saved.tasks.map((task) => ({ ...task, stale: true })),
+        }
     } catch {
       return
     }
@@ -135,7 +138,16 @@ export class AgentTaskMonitor {
       if (revision === this.contextRevision)
         this.acceptPoll(reported ?? [], updates)
     } catch {
-      this.publish(this.list)
+      if (revision === this.contextRevision)
+        this.publish({
+          ...this.list,
+          refreshFailed: true,
+          tasks: this.list.tasks.map((task) =>
+            updates.touched.has(task.workspace)
+              ? task
+              : { ...task, stale: true },
+          ),
+        })
     } finally {
       this.pollUpdates = undefined
       if (!this.stopped && !this.followed) {
@@ -159,16 +171,19 @@ export class AgentTaskMonitor {
       ({ workspace }) =>
         !touched.has(workspace) && (!listed || listed.has(workspace)),
     )
-    this.accept([...current, ...mergeTasks(this.list.tasks, eligible)])
+    this.accept([...current, ...mergeTasks(this.list.tasks, eligible)], false)
   }
 
-  private accept(tasks: AgentTask[]): void {
+  private accept(
+    tasks: AgentTask[],
+    refreshFailed = this.list.refreshFailed,
+  ): void {
     const notices = agentTaskNotices(
       this.list.tasks,
       tasks,
       this.deps.getLevel(),
     )
-    this.publish({ ...this.list, tasks })
+    this.publish({ ...this.list, tasks, refreshFailed })
     if (!this.deps.isAppFocused())
       for (const notice of notices)
         this.deps.notify(notice.workspace, notice.body)

@@ -4,10 +4,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ElectronApplication, Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
-import { launchApp, resetMockState } from "./electron-app.js"
+import {
+  launchApp,
+  resetAgentTaskCache,
+  resetMockState,
+} from "./electron-app.js"
 
 const STATE = join(tmpdir(), "devsy-mock-agent.json")
 const UNREACHABLE = join(tmpdir(), "devsy-mock-agent-unreachable.json")
+const FAILED = join(tmpdir(), "devsy-mock-agent-failed")
 
 function reset(): void {
   try {
@@ -15,6 +20,9 @@ function reset(): void {
   } catch {}
   try {
     unlinkSync(UNREACHABLE)
+  } catch {}
+  try {
+    unlinkSync(FAILED)
   } catch {}
 }
 
@@ -70,13 +78,33 @@ test.describe("Background agents", () => {
       ]),
     )
     await start()
-    const row = page
+    let row = page
+      .locator('[data-slot="inbox-item"]')
+      .filter({ hasText: "Review cached work" })
+    await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await app?.close()
+    app = undefined
+    writeFileSync(FAILED, "")
+    await start()
+    row = page
       .locator('[data-slot="inbox-item"]')
       .filter({ hasText: "Review cached work" })
     const healthy = page
       .locator('[data-slot="inbox-item"]')
       .filter({ hasText: "Healthy work" })
+    await expect(page.getByText("Could not refresh agent tasks")).toBeVisible()
+    await expect(row.getByText("Last known state")).toBeVisible()
+    await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
+    await page.screenshot({
+      path: testInfo.outputPath("inbox-cached-failed.png"),
+    })
+    unlinkSync(FAILED)
+    await page.getByRole("button", { name: "Retry" }).click()
+    await expect(page.getByText("Could not refresh agent tasks")).toHaveCount(0)
     await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await page.screenshot({
+      path: testInfo.outputPath("inbox-cached-recovered.png"),
+    })
     await row.getByRole("button", { name: "Discard" }).click()
     await expect(
       page.getByRole("button", { name: "Discard changes" }),
@@ -101,6 +129,41 @@ test.describe("Background agents", () => {
     await expect(row.getByText("Last known state")).toHaveCount(0)
     await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
     await page.screenshot({ path: testInfo.outputPath("inbox-recovered.png") })
+    await row.getByRole("button", { name: "Discard" }).click()
+    writeFileSync(FAILED, "")
+    await page.evaluate(() => window.electronAPI.invoke("agent_task_refresh"))
+    await expect(page.getByText("Could not refresh agent tasks")).toBeVisible()
+    await expect(row.getByText("Last known state")).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "Discard changes" }),
+    ).toHaveCount(0)
+    await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
+    expect(JSON.parse(readFileSync(STATE, "utf8"))[0].discarded).toBeUndefined()
+    unlinkSync(FAILED)
+    await page.getByRole("button", { name: "Retry" }).click()
+    await expect(page.getByText("Could not refresh agent tasks")).toHaveCount(0)
+    await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
+  })
+
+  test("warns when the whole refresh fails and clears on an empty retry", async () => {
+    resetAgentTaskCache()
+    writeFileSync(FAILED, "")
+    await start()
+    await expect(page.getByText("Could not refresh agent tasks")).toBeVisible()
+    await expect(page.getByText("Nothing needs you")).toHaveCount(0)
+    await page.screenshot({
+      path: test.info().outputPath("inbox-refresh-failed.png"),
+    })
+    unlinkSync(FAILED)
+    await page.getByRole("button", { name: "Retry" }).click()
+    await expect(page.getByText("Could not refresh agent tasks")).toHaveCount(0)
+    const list = await page.evaluate(() =>
+      window.electronAPI.invoke("agent_task_list"),
+    )
+    expect(list).toMatchObject({ tasks: [], refreshFailed: false })
+    await page.screenshot({
+      path: test.info().outputPath("inbox-refresh-recovered.png"),
+    })
   })
 
   test("starts a task, answers it, reviews and keeps the change", async () => {
@@ -157,7 +220,9 @@ test.describe("Background agents", () => {
       .locator('[data-slot="inbox-item"]')
       .filter({ hasText: "Which greeting should it use?" })
     await expect(item.getByRole("button", { name: "Howdy" })).toBeVisible()
-    await page.screenshot({ path: "/tmp/inbox-question.png" })
+    await page.screenshot({
+      path: test.info().outputPath("inbox-question.png"),
+    })
     await item.getByRole("button", { name: "Howdy" }).click()
     await expect(item).toHaveCount(0)
   })

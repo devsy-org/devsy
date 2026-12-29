@@ -90,6 +90,12 @@ export async function openSettingsSection(
   await page.click(`nav[aria-label="Settings"] a[href="${href}"]`)
 }
 
+export function resetAgentTaskCache(): void {
+  try {
+    unlinkSync(join(isolatedHome(), "user-data", "agent-tasks.json"))
+  } catch {}
+}
+
 export function resetMockState(): void {
   try {
     unlinkSync(join(tmpdir(), "devsy-mock-state.json"))

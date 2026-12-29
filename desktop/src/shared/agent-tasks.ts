@@ -37,6 +37,7 @@ export interface AgentTask {
 export interface AgentTaskList {
   context?: string
   tasks: AgentTask[]
+  refreshFailed?: boolean
 }
 
 export interface AgentTaskStartRequest {

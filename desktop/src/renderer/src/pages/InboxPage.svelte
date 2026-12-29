@@ -10,6 +10,7 @@ import {
   userWorkspaces as workspaces,
 } from "$lib/stores/comparisons.js"
 import { activeContext, contexts } from "$lib/stores/contexts.js"
+import { agentTasks, retryAgentTasks } from "$lib/stores/agent-tasks.js"
 import { type InboxGroup, inboxItems } from "$lib/stores/inbox.js"
 import {
   providers,
@@ -37,6 +38,10 @@ let searchInput = $state<HTMLInputElement | null>(null)
 
 let loading = $derived(
   $workspacesLoading || $providersLoading || !$comparisonsReady,
+)
+let refreshFailed = $derived(
+  $agentTasks.refreshFailed &&
+    (!$agentTasks.context || $agentTasks.context === $activeContext),
 )
 let needsProvider = $derived(
   !($providersLoadError && $providers.length === 0) &&
@@ -110,6 +115,14 @@ onMount(() => {
     {/if}
   </div>
 
+  {#if refreshFailed}
+    <div role="alert" class="rounded-lg border p-4">
+      <p class="font-medium">Could not refresh agent tasks</p>
+      <p class="text-sm text-muted-foreground">Last known tasks may be out of date.</p>
+      <Button variant="outline" size="sm" class="mt-2" onclick={retryAgentTasks}>Retry</Button>
+    </div>
+  {/if}
+
   {#if $workspacesLoadError}
     <LoadError title="Could not load workspaces" message={$workspacesLoadError} />
   {/if}
@@ -178,7 +191,7 @@ onMount(() => {
     {/each}
 
     {#if $inboxItems.length === 0}
-      {#if !needsProvider && !$workspacesLoadError}
+      {#if !needsProvider && !$workspacesLoadError && !refreshFailed}
         <div class="rounded-lg border border-dashed p-8 text-center">
           <p class="text-sm font-medium">Nothing needs you</p>
           <p class="mt-1 text-sm text-muted-foreground">Questions, changes to review and failures show up here.</p>
