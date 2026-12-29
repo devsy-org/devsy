@@ -29,6 +29,7 @@ func NewTaskCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	}
 	taskCmd.AddCommand(newTaskListCmd(globalFlags))
 	taskCmd.AddCommand(newTaskGetCmd(globalFlags))
+	taskCmd.AddCommand(newTaskWaitCmd(globalFlags))
 	taskCmd.AddCommand(newTaskLogsCmd(globalFlags))
 	taskCmd.AddCommand(newTaskCancelCmd(globalFlags))
 	taskCmd.AddCommand(newTaskRmCmd(globalFlags))
@@ -196,37 +197,19 @@ type taskFollowerStore interface {
 
 func followTask(ctx context.Context, store taskFollowerStore, opts followTaskOptions) error {
 	var last *task.State
-	var lastReconcileError error
-	ticker := time.NewTicker(opts.interval)
-	defer ticker.Stop()
-
 	tailer := newFollowTailer(opts)
-	defer tailer.flush(os.Stderr)
-
-	for {
+	state, err := waitForTask(ctx, store, opts, func(current *task.State) {
 		tailer.poll(os.Stderr)
-
-		state, err := readTaskForFollower(ctx, store, opts.id, &lastReconcileError)
-		if err != nil {
-			return err
-		}
 		if !opts.suppressStatus {
-			emitTaskTransition(last, state, opts.emitJSON)
+			emitTaskTransition(last, current, opts.emitJSON)
 		}
-		last = state
-
-		if state.Status.Terminal() {
-			// Drain completion events before the result ends the consumer's stream.
-			tailer.flush(os.Stderr)
-			return reportTaskState(state, opts.emitJSON)
-		}
-
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
+		last = current
+	})
+	tailer.flush(os.Stderr)
+	if err != nil {
+		return err
 	}
+	return reportTaskState(state, opts.emitJSON)
 }
 
 func newFollowTailer(opts followTaskOptions) *logTailer {

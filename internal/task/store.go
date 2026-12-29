@@ -98,13 +98,7 @@ func (s *Store) Delete(id string, force bool) error {
 }
 
 func (s *Store) Get(id string) (*State, error) {
-	var state *State
-	err := s.withLock(id, func() error {
-		var err error
-		state, err = s.readState(id)
-		return err
-	})
-	return state, err
+	return s.get(context.Background(), id)
 }
 
 // Abandoned reports whether a non-terminal task's worker is gone.
@@ -126,7 +120,7 @@ func (s *Store) ReconcileTask(ctx context.Context, id string) (*State, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	current, err := s.Get(id)
+	current, err := s.get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -330,6 +324,16 @@ func (s *Store) WaitForWorkerObservation(
 	}
 }
 
+func (s *Store) get(ctx context.Context, id string) (*State, error) {
+	var state *State
+	err := s.withLockContext(ctx, id, func() error {
+		var err error
+		state, err = s.readState(id)
+		return err
+	})
+	return state, err
+}
+
 // The caller must hold the state lock: Windows replacement can briefly make
 // the path unavailable, and lock-owning callbacks cannot acquire it again.
 func (s *Store) readState(id string) (*State, error) {
@@ -445,7 +449,7 @@ func (s *Store) workerObservation(id string) (WorkerObservation, bool, error) {
 }
 
 func (s *Store) reconcileClaimedTask(ctx context.Context, id string) (*State, error) {
-	current, err := s.Get(id)
+	current, err := s.get(ctx, id)
 	if err != nil || !current.NeedsReconciliation() {
 		return current, err
 	}
@@ -641,6 +645,10 @@ func (s *Store) updateIf(id string, mutate func(*State) bool) error {
 // read-modify-write from another process (or another Store instance in this
 // one) can't interleave with it.
 func (s *Store) withLock(id string, fn func() error) error {
+	return s.withLockContext(context.Background(), id, fn)
+}
+
+func (s *Store) withLockContext(ctx context.Context, id string, fn func() error) error {
 	path, err := s.path(id)
 	if err != nil {
 		return err
@@ -662,7 +670,7 @@ func (s *Store) withLock(id string, fn func() error) error {
 	if timeout == 0 {
 		timeout = lockTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	locked, err = lock.TryLockContext(ctx, 20*time.Millisecond)
 	if err != nil {
