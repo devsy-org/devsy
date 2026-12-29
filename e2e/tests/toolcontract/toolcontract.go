@@ -266,7 +266,12 @@ func (t *tool) startAgent(ctx context.Context) {
 		"--task", "write a file", "--name", "stand-in",
 		"--agent", "stand-in=echo done > result.txt"))
 	t.expectOutput("agentTask", started)
-	t.expectDone(ctx, "stand-in")
+	waited := decode[map[string]any](
+		t.succeed(ctx, "agent", "wait", t.workspace, "stand-in", "--timeout", "1m"),
+	)
+	t.expectOutput("agentTask", waited)
+	gomega.Expect(waited["name"]).To(gomega.Equal("stand-in"))
+	gomega.Expect(waited["status"]).To(gomega.Equal("done"))
 }
 
 const (
@@ -300,7 +305,13 @@ func (t *tool) startBuiltInAgent(ctx context.Context) {
 }
 
 func (t *tool) replyToBuiltInAgent(ctx context.Context) {
-	asked, ok := t.agentTask(ctx, "built-in")["questionId"].(string)
+	result := t.run(ctx, "agent", "wait", t.workspace, "built-in", "--timeout", "1m")
+	gomega.Expect(result.exit).To(gomega.Equal(1), result.stderr)
+	waiting := decode[map[string]any](result.stdout)
+	t.expectOutput("agentTask", waiting)
+	gomega.Expect(waiting["status"]).To(gomega.Equal("waiting"))
+	gomega.Expect(waiting["question"]).To(gomega.Equal("Which?"))
+	asked, ok := waiting["questionId"].(string)
 	gomega.Expect(ok).To(gomega.BeTrue())
 	t.succeed(ctx, "agent", "answer", t.workspace, "now the tests",
 		"--name", "built-in", "--question-id", asked)
