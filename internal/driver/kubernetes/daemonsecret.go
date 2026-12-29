@@ -41,13 +41,6 @@ func (k *KubernetesDriver) EnsureDaemonConfigSecret(
 	return nil
 }
 
-func (k *KubernetesDriver) DeleteDaemonConfigSecret(
-	ctx context.Context,
-	secretName string,
-) error {
-	return k.deleteSecret(ctx, secretName, "delete daemon config secret")
-}
-
 func (k *KubernetesDriver) shouldRecreateDaemonConfigSecret(
 	ctx context.Context,
 	newData string,

@@ -361,19 +361,7 @@ func resolveWorkspace(
 		return reuseWorkspace(devsyConfig, workspaceID, params)
 	}
 
-	if hasWorkspaceRecord(devsyConfig.DefaultContext, workspaceID) {
-		return resolvedWorkspace{}, fmt.Errorf(
-			"workspace %s exists but could not be loaded, so it was left untouched. "+
-				"Run 'devsy workspace delete %s --force' to remove it",
-			workspaceID, workspaceID,
-		)
-	}
-
-	if params.Source == nil && !isLocalPath && looksLikeLocalPath(params.Args[0]) {
-		return resolvedWorkspace{}, localFolderError(params.Args[0])
-	}
-
-	resolved, err := createWorkspace(ctx, devsyConfig, createWorkspaceParams{
+	return resolveNewWorkspace(ctx, devsyConfig, createWorkspaceParams{
 		workspaceID:          workspaceID,
 		name:                 name,
 		desiredMachine:       params.DesiredMachine,
@@ -385,14 +373,36 @@ func resolveWorkspace(
 		uid:                  params.UID,
 		machineProfile:       params.MachineProfile,
 		expiry:               params.Expiry,
-	})
+	}, params.Args[0])
+}
+
+func resolveNewWorkspace(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	params createWorkspaceParams,
+	sourceArg string,
+) (resolvedWorkspace, error) {
+	workspaceID := params.workspaceID
+	if hasWorkspaceRecord(devsyConfig.DefaultContext, workspaceID) {
+		return resolvedWorkspace{}, fmt.Errorf(
+			"workspace %s exists but could not be loaded, so it was left untouched. "+
+				"Run 'devsy workspace delete %s --force' to remove it",
+			workspaceID, workspaceID,
+		)
+	}
+
+	if params.source == nil && !params.isLocalPath && looksLikeLocalPath(sourceArg) {
+		return resolvedWorkspace{}, localFolderError(sourceArg)
+	}
+
+	resolved, err := createWorkspace(ctx, devsyConfig, params)
 	if err != nil {
 		_ = clientimplementation.DeleteWorkspaceFolder(
 			clientimplementation.DeleteWorkspaceFolderParams{
 				Context:              devsyConfig.DefaultContext,
 				WorkspaceID:          workspaceID,
-				SSHConfigPath:        params.SSHConfigPath,
-				SSHConfigIncludePath: params.SSHConfigIncludePath,
+				SSHConfigPath:        params.sshConfigPath,
+				SSHConfigIncludePath: params.sshConfigIncludePath,
 			},
 		)
 		return resolvedWorkspace{}, err

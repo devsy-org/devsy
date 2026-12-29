@@ -76,15 +76,6 @@ func (c *Client) Config() *rest.Config {
 	return c.config
 }
 
-func (c *Client) FullLogs(ctx context.Context, namespace, pod, container string) ([]byte, error) {
-	logs, err := c.Logs(ctx, logsTarget{namespace: namespace, pod: pod, container: container}, true)
-	if err != nil {
-		return nil, err
-	}
-
-	return io.ReadAll(logs)
-}
-
 // logsTarget selects the container whose logs are read.
 type logsTarget struct {
 	namespace, pod, container string
