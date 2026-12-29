@@ -2,38 +2,91 @@ package toolcontract
 
 import (
 	"context"
-	"path/filepath"
+	"errors"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/task"
-	"github.com/devsy-org/devsy/pkg/config"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )
 
 var _ = ginkgo.Describe("waiting for a workspace operation", ginkgo.Label("tool-contract"), func() {
 	ginkgo.It("can time out and wait again for the same run", func(ctx context.Context) {
-		t := ginkgo.GinkgoT()
-		t.Setenv(config.EnvHome, t.TempDir())
-		t.Setenv(config.EnvUI, "")
-		config.ResetPathManager()
-		ginkgo.DeferCleanup(config.ResetPathManager)
-		store, err := task.NewStore()
-		framework.ExpectNoError(err)
-		worker, err := store.Create(task.CreateOptions{Command: "up", RunID: "build-42"})
-		framework.ExpectNoError(err)
+		fixture := newOperationFixture()
+		opts := task.CreateOptions{
+			Command:     "up",
+			WorkspaceID: operationWorkspace,
+			RunID:       "run-success",
+		}
+		worker := fixture.create(opts)
 		framework.ExpectNoError(worker.HoldWorkerLock())
 		ginkgo.DeferCleanup(worker.ReleaseWorkerLock)
-		f := framework.NewDefaultFramework("bin")
-		caller := tool{binary: filepath.Join(f.DevsyBinDir, f.DevsyBinName)}
-		args := []string{"workspace", "operation", "wait", worker.ID()}
-		got := caller.run(ctx, append(args, "--timeout=100ms")...)
+		got := fixture.run(
+			ctx,
+			workspaceCommand,
+			operationCommand,
+			waitVerb,
+			worker.ID(),
+			"--timeout=100ms",
+		)
 		gomega.Expect(got.exit).To(gomega.Equal(1), got.stderr)
 		gomega.Expect(got.stdout).To(gomega.BeEmpty())
 		gomega.Expect(lastObject(got.stderr)["code"]).To(gomega.Equal("deadline_exceeded"))
-		framework.ExpectNoError(worker.Succeed(nil))
-		result := decode[map[string]any](caller.succeed(ctx, args...))
-		gomega.Expect(result["kind"]).To(gomega.Equal("result"))
-		gomega.Expect(result["runId"]).To(gomega.Equal("build-42"))
+
+		const containerID = "retained-container"
+		framework.ExpectNoError(worker.Succeed(&devcconfig.Result{
+			ContainerDetails: &devcconfig.ContainerDetails{ID: containerID},
+		}))
+		for _, verb := range []string{waitVerb, statusVerb} {
+			result := decode[map[string]any](
+				fixture.succeed(ctx, workspaceCommand, operationCommand, verb, worker.ID()),
+			)
+			fixture.expectOutput("upResult", result)
+			gomega.Expect(result["kind"]).To(gomega.Equal("result"))
+			gomega.Expect(result["outcome"]).To(gomega.Equal("success"))
+			gomega.Expect(result[operationRunID]).To(gomega.Equal(opts.RunID))
+			gomega.Expect(result["containerId"]).To(gomega.Equal(containerID))
+		}
+		fixture.expectOnlyOperation(
+			fixture.succeed(ctx, workspaceCommand, operationCommand, listVerb),
+			task.State{
+				ID: worker.ID(), WorkspaceID: opts.WorkspaceID, Command: opts.Command,
+				Status: task.StatusSucceeded, RunID: opts.RunID,
+			},
+		)
 	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+
+	ginkgo.It(
+		"reports a retained failure through status and wait without resubmitting",
+		func(ctx context.Context) {
+			fixture := newOperationFixture()
+			opts := task.CreateOptions{
+				Command:     "up",
+				WorkspaceID: operationWorkspace,
+				RunID:       "run-failure",
+			}
+			worker := fixture.create(opts)
+			framework.ExpectNoError(
+				worker.Fail(clierr.Recoverable(errors.New("fixture build failed"))),
+			)
+
+			for _, verb := range []string{statusVerb, waitVerb} {
+				got := fixture.run(ctx, workspaceCommand, operationCommand, verb, worker.ID())
+				fixture.expectFailure(got, "BUILD_FAILED_RECOVERABLE")
+				gomega.Expect(got.stdout).To(gomega.BeEmpty())
+				gomega.Expect(lastObject(got.stderr)["context"]).
+					To(gomega.HaveKeyWithValue(operationRunID, opts.RunID))
+			}
+			fixture.expectOnlyOperation(
+				fixture.succeed(ctx, workspaceCommand, operationCommand, listVerb),
+				task.State{
+					ID: worker.ID(), WorkspaceID: opts.WorkspaceID, Command: opts.Command,
+					Status: task.StatusFailed, RunID: opts.RunID,
+				},
+			)
+		},
+		ginkgo.SpecTimeout(framework.TimeoutShort()),
+	)
 })
