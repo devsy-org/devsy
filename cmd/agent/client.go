@@ -270,7 +270,9 @@ func (f *follower) step(ctx context.Context) (*agenttask.State, error) {
 	f.delay, f.warned = retryFirst, false
 	poll := reply.Poll
 	f.name, f.offset = poll.State.Name, poll.Offset
-	if f.out != nil {
+	if f.out == nil {
+		f.offset = poll.State.OutputBytes
+	} else {
 		_, _ = f.out.Write(poll.Data)
 	}
 	if poll.State.OutputBytes > f.offset || (f.untilDone && poll.State.Active()) {

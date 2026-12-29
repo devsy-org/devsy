@@ -74,6 +74,7 @@ var _ = ginkgo.Describe(
 			caller.create(ctx, project)
 			caller.startAgent(ctx)
 			caller.reviewAndKeep(ctx)
+			caller.waitWithLongLog(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
 		ginkgo.It("stops waiting without stopping the agent", func(ctx context.Context) {
@@ -234,6 +235,27 @@ func (t *tool) delete(ctx context.Context) {
 		t.expectFailure(t.run(ctx, "workspace", verb, t.workspace), "workspace_not_found")
 	}
 	t.succeed(ctx, "workspace", "delete", t.workspace, "--ignore-not-found")
+}
+
+func (t *tool) waitWithLongLog(ctx context.Context) {
+	const task = "long-log"
+	t.succeed(
+		ctx,
+		"agent",
+		"start",
+		t.workspace,
+		"--name",
+		task,
+		"--task",
+		"write a log",
+		"--agent",
+		`logger=echo first; yes 12345678901234567890123456789012 | head -n 9000; echo last`,
+	)
+	t.succeed(ctx, "agent", "wait", t.workspace, task)
+	log := t.succeed(ctx, "agent", "logs", t.workspace, task)
+	gomega.Expect(log).To(gomega.HavePrefix("first\n"))
+	gomega.Expect(strings.Count(log, "\n")).To(gomega.Equal(9002))
+	gomega.Expect(log).To(gomega.HaveSuffix("last\n"))
 }
 
 func (t *tool) startAgent(ctx context.Context) {
