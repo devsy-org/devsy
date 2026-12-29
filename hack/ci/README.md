@@ -187,6 +187,19 @@ Include direct compile dependencies in native host job filters.
 when the manifest names a label that no longer exists. New tests need no
 workflow edits.
 
+## Release retries
+
+A tag build started by Publish Release asks the default branch to check a failed
+attempt. The check waits for the build to finish. It shares the same retry rules
+and per-commit limit with the automatic check for completed workflows. If another
+attempt has started, the old request cannot retry it.
+
+To see what the check would do without starting any jobs:
+
+```sh
+go run ./hack/ci rerun-no-runner --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT" --dry-run
+```
+
 ## Commands
 
 | Command | Purpose |
@@ -199,7 +212,7 @@ workflow edits.
 | `ci setup podman-linux ...` | Download, verify, and install the pinned static Podman build. |
 | `ci cancel-stale --sha SHA` | Cancel the unfinished pull request runs of a commit whose pull request closed. |
 | `ci success --always-run JOBS` | Fold the `needs` results into the required `CI Success` check. |
-| `ci rerun-no-runner --run-id ID [--ignore JOBS] [--dry-run]` | Rerun the failed jobs of a run's first attempt once when every failure is a macOS job GitHub cancelled before assigning a runner, or a Windows job whose log shows a Go runtime fatal error (`fatal error:` or `0xc0000005`) and `XTILEDATA=True`. |
+| `ci rerun-no-runner --run-id ID [--attempt N] [--ignore JOBS] [--dry-run]` | Retry failed jobs only when every failure matches a known runner problem. Missing macOS runners have a budget of five retries per workflow and commit. A Windows Go runtime crash on an AMX host qualifies only on the first attempt. |
 | `ci lint-report [--report FILE] [--summary FILE]` | Run golangci-lint over the whole tree without only-new-issues, write the full JSON report, and append per-linter and per-file counts to the job summary. Findings do not fail it. A run that does not finish (config or build error, timeout, missing binary) does. Used by `.github/workflows/lint-report.yml`, which runs weekly and on manual dispatch. |
 | `ci cache-prune [--week YYYY-Www] [--dry-run]` | Delete the caches of closed pull requests, and main's `go-unit` caches from earlier weeks once a compatible cache exists for the current week: same OS, architecture, Go version and GitHub cache version. |
 
