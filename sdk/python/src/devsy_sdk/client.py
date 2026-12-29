@@ -35,6 +35,25 @@ class Summary:
 
 
 @dataclass(frozen=True)
+class PoolSession:
+    id: str
+    pool: str
+    state: str
+    created: datetime
+    updated: datetime
+    reason: str | None = None
+    end_reason: str | None = None
+    ended_at: datetime | None = None
+    exit_code: int | None = None
+
+
+@dataclass(frozen=True)
+class PoolSessionList:
+    sessions: list[PoolSession]
+    truncated: bool
+
+
+@dataclass(frozen=True)
 class AgentTask:
     workspace: str
     name: str
@@ -222,6 +241,19 @@ class Client:
         _check_name(name)
         flags = ["--force"] if force else []
         self._call(["workspace", "delete", name, *flags], timeout)
+
+    def pool_list(self, pool: str, *, timeout: float | None = None) -> PoolSessionList:
+        result = json.loads(self._call(["pool", "list", "--", pool], timeout))
+        return PoolSessionList(
+            sessions=[_pool_session(item) for item in result["sessions"]],
+            truncated=result["truncated"],
+        )
+
+    def pool_status(
+        self, pool: str, session: str, *, timeout: float | None = None
+    ) -> PoolSession:
+        out = self._call(["pool", "status", "--", pool, session], timeout)
+        return _pool_session(json.loads(out))
 
     def agent_start(
         self,
@@ -634,6 +666,20 @@ def _check_task(workspace: str, name: str | None) -> None:
 
 def _task_target(workspace: str, name: str | None) -> list[str]:
     return ["--", workspace, *([name] if name else [])]
+
+
+def _pool_session(item: Mapping[str, Any]) -> PoolSession:
+    return PoolSession(
+        id=item["id"],
+        pool=item["pool"],
+        state=item["state"],
+        created=_time(item["created"]),
+        updated=_time(item["updated"]),
+        reason=item.get("reason"),
+        end_reason=item.get("end_reason"),
+        ended_at=_time(item["ended_at"]) if item.get("ended_at") else None,
+        exit_code=item.get("exit_code"),
+    )
 
 
 def _agent_task(item: Mapping[str, Any]) -> AgentTask:

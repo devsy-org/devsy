@@ -56,6 +56,16 @@ answers its question, `agent_diff` shows what it changed and `agent_keep` keeps 
 result, with `branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
+## Inspect a local pool
+
+`client.pool_list("builds")` returns `sessions` in CLI order and a `truncated`
+flag. Pass a session's `id` to `client.pool_status("builds", id)`. Check
+`end_reason` and `exit_code` for the job outcome. A code of `None` means none
+was recorded. `state` tracks workspace cleanup separately.
+
+These read-only calls require Devsy 1.38.0 or later and a running experimental
+pool on the same Linux host, under the same user.
+
 ## Security
 
 The defaults and limits are the same as in the

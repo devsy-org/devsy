@@ -11,10 +11,12 @@ import {
   type Comparison,
   DevsyError,
   ExitError,
+  type PoolSession,
 } from "../src/index.ts"
 
 interface Input {
   name: string
+  session?: string
   source?: string
   provider?: string
   devcontainer?: string
@@ -71,6 +73,22 @@ function fields(task: AgentTask) {
   }
 }
 
+function poolFields(session: PoolSession) {
+  return {
+    id: session.id,
+    pool: session.pool,
+    state: session.state,
+    created: session.created.toISOString().replace(".000Z", "Z"),
+    updated: session.updated.toISOString().replace(".000Z", "Z"),
+    ...(session.reason && { reason: session.reason }),
+    ...(session.endReason && { end_reason: session.endReason }),
+    ...(session.endedAt && {
+      ended_at: session.endedAt.toISOString().replace(".000Z", "Z"),
+    }),
+    ...(session.exitCode !== undefined && { exit_code: session.exitCode }),
+  }
+}
+
 function states(comparison: Comparison) {
   return Object.fromEntries(
     comparison.candidates.map(({ id, state }) => [id, state]),
@@ -92,6 +110,12 @@ const operations = {
       env,
       stderr: (chunk) => stderr.push(chunk),
     }),
+  poolList: async (client, { name }) => {
+    const { sessions, truncated } = await client.poolList(name)
+    return { sessions: sessions.map(poolFields), truncated }
+  },
+  poolStatus: async (client, { name, session = "" }) =>
+    poolFields(await client.poolStatus(name, session)),
   agentStart: async (client, { name, task = "", agent = "" }) =>
     fields(await client.agentStart({ workspace: name, task, agent })),
   agentStatus: async (client, { name }) =>

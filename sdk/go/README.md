@@ -59,6 +59,16 @@ answers its question, `AgentDiff` shows what it changed and `AgentKeep` keeps th
 result, with `Branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
+## Inspect a local pool
+
+`client.PoolList(ctx, "builds")` returns `Sessions` in CLI order and a `Truncated`
+flag. Pass a session's `ID` to `client.PoolStatus(ctx, "builds", id)`. Check
+`EndReason` and `ExitCode` for the job outcome. A nil code means none was
+recorded. `State` tracks workspace cleanup separately.
+
+These read-only calls require Devsy 1.38.0 or later and a running experimental
+pool on the same Linux host, under the same user.
+
 ## Security
 
 By default the SDK asks the CLI not to share your git or registry logins, GitHub
