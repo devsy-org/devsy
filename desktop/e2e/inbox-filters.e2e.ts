@@ -1,11 +1,9 @@
-import { rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ElectronApplication, Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
-import { launchApp, resetMockState } from "./electron-app.js"
-
-const STATE = join(tmpdir(), "devsy-mock-agent.json")
+import { launchApp } from "./electron-app.js"
 
 function task(workspace: string, name: string, fields: object) {
   return {
@@ -42,19 +40,34 @@ const failure = task("dev-env", "upgrade", {
 test.describe("Inbox filters", () => {
   let app: ElectronApplication | undefined
   let page: Page
+  let directory: string
 
   test.beforeEach(async () => {
-    resetMockState()
-    writeFileSync(STATE, JSON.stringify([question, review, failure]))
-    const launched = await launchApp()
-    app = launched.app
-    page = launched.page
+    directory = mkdtempSync(join(tmpdir(), "inbox-"))
+    writeFileSync(
+      join(directory, "devsy-mock-agent.json"),
+      JSON.stringify([question, review, failure]),
+    )
+    const tempKey = process.platform === "win32" ? "TEMP" : "TMPDIR"
+    const previous = process.env[tempKey]
+    process.env[tempKey] = directory
+    try {
+      const launched = await launchApp()
+      app = launched.app
+      page = launched.page
+    } finally {
+      if (previous === undefined) delete process.env[tempKey]
+      else process.env[tempKey] = previous
+    }
   })
 
   test.afterEach(async () => {
-    await app?.close()
-    app = undefined
-    rmSync(STATE, { force: true })
+    try {
+      await app?.close()
+    } finally {
+      app = undefined
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   test("searches and filters live items from the keyboard", async () => {
