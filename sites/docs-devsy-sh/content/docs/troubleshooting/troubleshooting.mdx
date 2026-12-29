@@ -68,7 +68,13 @@ Devsy keeps four kinds of logs. Pick one by the question you have.
 | What state changes did the workspace go through? | Status events | `devsy workspace events` |
 | How is a background task doing? | Task status | `devsy workspace operation logs TASK_ID` |
 
-A background task is one you start with `devsy workspace up --detach`. List task IDs with `devsy workspace operation list`.
+A background task is one you start with `devsy workspace up --detach`. If you lost its ID, list operations for that workspace:
+
+```sh
+devsy workspace operation list --workspace my-workspace
+```
+
+Use the workspace ID, not its display name. The newest operation comes first. The list can include older starts under the same ID, even after removing the workspace. Check the command and start time with `--result-format json` before choosing a task. Omit `--workspace` to list all operations.
 
 Reading logs never reruns lifecycle commands or starts, unpauses, rebuilds or installs anything. Stored history shows without a running workspace.
 
