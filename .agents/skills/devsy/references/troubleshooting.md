@@ -53,6 +53,6 @@ Do not say that tool calls were made. If shell access exists, check
 `devsy version` and use the CLI in the same scope. If Devsy is
 missing, or the installed version lacks `mcp serve`, report that prerequisite.
 MCP setup depends on the client. See
-[Devsy MCP setup](https://devsy.sh/docs/developing-in-workspaces/mcp-server).
+[Devsy MCP setup](https://devsy.sh/docs/automate-and-build/mcp-server).
 Installing the skill does not configure MCP, install Devsy, or set up a
 provider.

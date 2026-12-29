@@ -17,7 +17,7 @@ the matching global flags so the context, provider, and owner stay the same.
 | `workspace_delete` | `devsy workspace delete <name>` |
 | `workspace_exec` | `devsy workspace exec <name> -- <cmd> [args...]` |
 | `provider_list` | `devsy provider list --result-format json` |
-| `provider_add` | `devsy provider add <source>` |
+| `provider_add` | `devsy provider add <source> --use=false` for installation only. Use `--use=true` only to initialize and change the default. |
 | `provider_use` | `devsy provider use <name>` |
 | `provider_delete` | `devsy provider delete <name>` |
 
@@ -79,10 +79,11 @@ target first. Neither is routine recovery.
 
 ## Providers and errors
 
-`provider add` makes the new provider the default unless you pass `--use=false`.
-With `--use=false`, the provider is installed but not initialized. Before you
-use it, run `devsy provider init <configured-name>` with the required repeatable
-`--option KEY=VALUE` settings. Init does not change the default. Check the
+CLI `provider add` makes the new provider the default unless you pass `--use=false`.
+With `--use=false`, the provider is installed but not initialized. Current
+versions save the supplied options. Before using the provider, run
+`devsy provider init <configured-name>` with any remaining required settings.
+Init does not change the default. Check the
 provider status and the default before you create a workspace. If the user asked
 only for installation, report that initialization is pending. Take option values
 from provider docs or metadata.

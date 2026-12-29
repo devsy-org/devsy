@@ -16,8 +16,8 @@ and live state with `workspace_status`.
    with `workspace_create`. Otherwise resume the selected workspace. For an extra
    isolated environment from the same source, use a distinct explicit name. A
    host-local source path must be reachable from the host running Devsy.
-4. If the user requested work, run it with argv after creation or resume
-   succeeds. Find the project's build and test commands.
+4. Confirm `Running` and check any required setup hooks with `workspace_setup_logs`.
+   Find the project's build and test commands and run the requested work with argv.
 5. Report the workspace identity, the command result, and any incomplete result.
 
 ## Resume and execute

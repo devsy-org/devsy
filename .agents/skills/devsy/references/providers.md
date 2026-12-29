@@ -18,11 +18,13 @@ registry name, a GitHub release URL, or a local provider config path. Take
 options from provider docs or metadata. Do not guess flag names or repeat
 sensitive options in the conversation.
 
-Check the current default before you add. The MCP adapter forwards `--use` only
-for `use=true`, and CLI add defaults to true, so a false or omitted MCP `use`
-can change the default. To keep the default, run
-`devsy provider add <source> --use=false` in the CLI. That installs the provider
-without initializing it. Options given to add do not carry over to init.
+Check the current default before you add. With Devsy 1.38.0 or newer, pass
+`use: false` to `provider_add` to install without changing the default. Omitting
+`use` has the same effect. Older servers can change the default even with
+`use: false`. If the server is old or its version is unknown, use
+`devsy provider add <source> --use=false` instead. If the CLI is unavailable,
+stop before changing the default. Installation alone does not initialize the
+provider. Current versions save the supplied options for initialization.
 
 To use the provider, find the installed name and run
 `devsy provider init <configured-name>`. For sensitive options, use the

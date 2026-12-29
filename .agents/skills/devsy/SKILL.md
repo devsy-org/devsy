@@ -22,7 +22,7 @@ connected.
 Use the Devsy CLI for operations MCP does not expose, or when MCP is
 unavailable and shell access exists. If neither interface is available, report
 the missing prerequisite and link to
-[Devsy MCP setup](https://devsy.sh/docs/developing-in-workspaces/mcp-server).
+[Devsy MCP setup](https://devsy.sh/docs/automate-and-build/mcp-server).
 Installing this skill does not install Devsy or configure MCP.
 
 Keep the same Devsy context, provider, and owner when you switch interfaces.
@@ -37,10 +37,11 @@ user's authority and a reason that Devsy diagnostics are not enough.
   workspace fits.
 - Reuse an existing workspace when it fits the request. A request for another
   isolated workspace gets a distinct name.
-- `workspace_status` returns saved configuration, not live running state. When
-  running state matters, run `devsy workspace status <name> --result-format json`
-  or `workspace describe` through the CLI. A workspace can exist without its
-  container running.
+- Check `state` in `workspace_status`. A saved configuration alone does not
+  mean the workspace is running. If you get `state_error`, report what failed.
+  For older servers without `state`, use
+  `devsy workspace status <name> --result-format json` in the same context.
+  Check `workspace_setup_logs` before relying on tools installed by a hook.
 - Resolve multiple matching candidates before you change one.
 
 ## Create and resume
@@ -53,10 +54,15 @@ necessarily the agent's remote filesystem.
 
 If the provider matters, call `provider_list` and use the configured name.
 Otherwise, let the context's default provider apply. Add a provider only when
-setup is part of the request. Do not change the global default to pick a
-provider for one workspace. Creating a workspace starts it. Use the returned
-configuration and identity for later work. Use `workspace_start` to resume an
-existing workspace.
+setup is part of the request. Always check `provider_list` before and after an
+add. Follow [Provider workflows](references/providers.md) to preserve the
+current default, especially with an older or unknown MCP server.
+
+Creating a workspace starts it. Use the returned identity for later work.
+Use `workspace_start` to resume a stopped workspace. After either operation,
+confirm `Running` with `workspace_status`. If work depends on setup hooks,
+wait for `workspace_setup_logs` to show `done` with no failed or incomplete
+steps before you run the command.
 
 ### Create timeout recovery
 
