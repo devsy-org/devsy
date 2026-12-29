@@ -76,6 +76,28 @@ var _ = ginkgo.Describe(
 			caller.reviewAndKeep(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
+		ginkgo.It("stops waiting without stopping the agent", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.succeed(ctx, "agent", "start", caller.workspace, "--name", "gated",
+				"--task", "wait for a file", "--timeout", "2m",
+				"--agent", "gated=until test -e /tmp/release-agent; do sleep 1; done")
+			got := caller.run(ctx, "agent", "wait", caller.workspace, "gated", "--timeout", "500ms")
+			gomega.Expect(got.exit).To(gomega.Equal(1), got.stderr)
+			gomega.Expect(got.stdout).To(gomega.BeEmpty())
+			gomega.Expect(lastObject(got.stderr)["code"]).To(gomega.Equal("deadline_exceeded"))
+			gomega.Expect(caller.agentTask(ctx, "gated")["status"]).To(gomega.Equal("running"))
+			caller.succeed(
+				ctx,
+				"workspace",
+				"ssh",
+				caller.workspace,
+				"--command",
+				"touch /tmp/release-agent",
+			)
+			caller.succeed(ctx, "agent", "wait", caller.workspace, "gated", "--timeout", "1m")
+			caller.expectDone(ctx, "gated")
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
 		ginkgo.It("replies to a built-in agent in its own session", func(ctx context.Context) {
 			caller.create(ctx, project)
 			caller.startBuiltInAgent(ctx)
