@@ -18,13 +18,17 @@ import (
 )
 
 const (
-	waitSession = "p-jobs-abcdefghij"
-	waitRequest = `{"v":1,"op":"status","session":"` + waitSession + `"}`
+	waitSession     = "p-jobs-abcdefghij"
+	waitKeySelector = "--request-id=build-42"
+	waitRequest     = `{"v":1,"op":"status","session":"` + waitSession + `"}`
+	waitKeyRequest  = `{"v":1,"op":"status","request_id":"build-42"}`
+	waitQueued      = `{"v":1,"id":"` + waitSession + `","pool":"jobs","state":"queued",` +
+		`"created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:00Z"}`
 	waitRunning = `{"v":1,"id":"` + waitSession + `","pool":"jobs","state":"busy",` +
 		`"created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:01Z"}`
 	waitFinished = `{"v":1,"id":"` + waitSession + `","pool":"jobs","state":"reclaiming",` +
 		`"created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:02:00Z",` +
-		`"end_reason":"failed","ended_at":"2026-01-01T00:02:00Z","exit_code":7}`
+		`"end_reason":"completed","ended_at":"2026-01-01T00:02:00Z","exit_code":7}`
 )
 
 type poolWait struct {
@@ -40,41 +44,56 @@ var _ = ginkgo.Describe("waiting for a pool session", ginkgo.Label("tool-contrac
 		}
 	})
 
-	ginkgo.It("reports a failed job once and succeeds", func(ctx context.Context) {
-		wait := startPoolWait(ctx, nil, waitStatus(waitRunning), waitStatus(waitFinished))
+	ginkgo.It(
+		"reports one failed job by request ID and exits successfully",
+		func(ctx context.Context) {
+			wait := startPoolWait(ctx, []string{waitKeySelector},
+				waitStatus(waitQueued), waitStatus(waitRunning), waitStatus(waitFinished))
+			gomega.Expect(wait.command.Wait()).To(gomega.Succeed(), wait.stderr.String())
+			gomega.Expect(wait.stdout.String()).To(gomega.MatchJSON(waitFinished))
+			wait.expectRequests(waitKeyRequest, waitRequest, waitRequest)
+
+			bySession := startPoolWait(ctx, []string{waitSession}, waitStatus(waitFinished))
+			gomega.Expect(bySession.command.Wait()).To(gomega.Succeed(), bySession.stderr.String())
+			gomega.Expect(wait.stdout.String()).To(gomega.Equal(bySession.stdout.String()))
+			bySession.expectRequests(waitRequest)
+		},
+		ginkgo.SpecTimeout(20*time.Second),
+	)
+
+	ginkgo.It("returns a terminal first lookup by request ID", func(ctx context.Context) {
+		wait := startPoolWait(ctx, []string{waitKeySelector}, waitStatus(waitFinished))
 		gomega.Expect(wait.command.Wait()).To(gomega.Succeed(), wait.stderr.String())
 		gomega.Expect(wait.stdout.String()).To(gomega.MatchJSON(waitFinished))
-		gomega.Expect(wait.requests).To(gomega.HaveLen(2))
-		for range 2 {
-			gomega.Expect(<-wait.requests).To(gomega.MatchJSON(waitRequest))
-		}
+		wait.expectRequests(waitKeyRequest)
 	}, ginkgo.SpecTimeout(20*time.Second))
 
 	ginkgo.It("times out with only status requests", func(ctx context.Context) {
-		wait := startPoolWait(ctx, []string{"--timeout", "1500ms"}, waitStatus(waitRunning))
+		wait := startPoolWait(
+			ctx,
+			[]string{waitKeySelector, "--timeout", "1500ms"},
+			waitStatus(waitRunning),
+		)
 		wait.expectFailure("deadline_exceeded")
-		gomega.Expect(wait.requests).NotTo(gomega.BeEmpty())
-		for len(wait.requests) > 0 {
-			gomega.Expect(<-wait.requests).To(gomega.MatchJSON(waitRequest))
-		}
+		gomega.Expect(wait.requests).To(gomega.Receive(gomega.MatchJSON(waitKeyRequest)))
+		wait.expectRemainingSessionRequests()
 	}, ginkgo.SpecTimeout(20*time.Second))
 
 	ginkgo.It("stops on interrupt without cancelling the job", func(ctx context.Context) {
-		wait := startPoolWait(ctx, nil, waitStatus(waitRunning))
+		wait := startPoolWait(ctx, []string{waitKeySelector}, waitStatus(waitRunning))
+		gomega.Eventually(ctx, wait.requests).
+			Should(gomega.Receive(gomega.MatchJSON(waitKeyRequest)))
 		gomega.Eventually(ctx, wait.requests).Should(gomega.Receive(gomega.MatchJSON(waitRequest)))
 		framework.ExpectNoError(wait.command.Process.Signal(os.Interrupt))
 		wait.expectFailure("canceled")
-		for len(wait.requests) > 0 {
-			gomega.Expect(<-wait.requests).To(gomega.MatchJSON(waitRequest))
-		}
+		wait.expectRemainingSessionRequests()
 	}, ginkgo.SpecTimeout(20*time.Second))
 
-	ginkgo.It("fails when the status request fails", func(ctx context.Context) {
-		wait := startPoolWait(ctx, nil,
+	ginkgo.It("fails for an unknown request ID", func(ctx context.Context) {
+		wait := startPoolWait(ctx, []string{waitKeySelector},
 			`{"type":"error","code":"invalid_request","message":"session is unavailable"}`)
 		wait.expectFailure("invalid_request")
-		gomega.Expect(wait.requests).To(gomega.HaveLen(1))
-		gomega.Expect(<-wait.requests).To(gomega.MatchJSON(waitRequest))
+		wait.expectRequests(waitKeyRequest)
 	}, ginkgo.SpecTimeout(20*time.Second))
 })
 
@@ -89,7 +108,20 @@ func (w *poolWait) expectFailure(code string) {
 	gomega.ExpectWithOffset(1, lastObject(w.stderr.String())["code"]).To(gomega.Equal(code))
 }
 
-func startPoolWait(ctx context.Context, flags []string, replies ...string) *poolWait {
+func (w *poolWait) expectRequests(want ...string) {
+	gomega.ExpectWithOffset(1, w.requests).To(gomega.HaveLen(len(want)))
+	for _, request := range want {
+		gomega.ExpectWithOffset(1, <-w.requests).To(gomega.MatchJSON(request))
+	}
+}
+
+func (w *poolWait) expectRemainingSessionRequests() {
+	for len(w.requests) > 0 {
+		gomega.ExpectWithOffset(1, <-w.requests).To(gomega.MatchJSON(waitRequest))
+	}
+}
+
+func startPoolWait(ctx context.Context, selectorsAndFlags []string, replies ...string) *poolWait {
 	home, err := os.MkdirTemp("", "pool-")
 	framework.ExpectNoError(err)
 	ginkgo.DeferCleanup(os.RemoveAll, home)
@@ -101,8 +133,8 @@ func startPoolWait(ctx context.Context, flags []string, replies ...string) *pool
 
 	binary := framework.NewDefaultFramework("bin")
 	args := append(
-		[]string{"pool", "wait", "jobs", waitSession, "--result-format", "json"},
-		flags...)
+		[]string{"pool", "wait", "jobs", "--result-format", "json"},
+		selectorsAndFlags...)
 	//nolint:gosec // the binary under test
 	command := exec.CommandContext(
 		ctx,

@@ -144,6 +144,17 @@ example for a job that another terminal or process started:
 devsy pool wait my-agents <session-id> --timeout 30m
 ```
 
+With Devsy 1.39.0 or later, you can use the request ID passed to `pool run`
+instead of the session ID:
+
+```sh
+devsy pool wait my-agents --request-id build-42 --timeout 30m
+```
+
+The request ID must identify a job the pool has already accepted. If the ID is
+unknown or has expired, `pool wait` fails just like `pool status`. Once it finds
+the session, it waits for that same session even if the request ID is reused.
+
 It checks the session's status once a second and prints one status record, in
 the same formats as `pool status`. Without `--timeout` it has no time limit.
 Waiting only reads the record: timing out or pressing Ctrl+C leaves the job

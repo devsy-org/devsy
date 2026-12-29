@@ -73,22 +73,25 @@ func addSessionCommands(parent *cobra.Command, resultFormat *string) {
 		{"status <pool> [<session>]", "Show a pool session's status", sessionStatusOp, statusArgs},
 		{"cancel <pool> <session>", "Cancel a pool session", cancelSessionOp, cobra.ExactArgs(2)},
 	} {
-		var requestID string
 		command := &cobra.Command{
 			Use:          c.use,
 			Short:        c.short,
 			Args:         c.args,
 			SilenceUsage: true,
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return c.run(cmd, args, *resultFormat, requestID)
+				return c.run(cmd, args, *resultFormat)
 			},
 		}
 		if c.op == sessionStatusOp {
-			command.Flags().StringVar(&requestID, requestIDFlag, "",
-				"Look up the request ID passed to pool run instead of a session ID")
+			addRequestIDFlag(command)
 		}
 		parent.AddCommand(command)
 	}
+}
+
+func addRequestIDFlag(cmd *cobra.Command) {
+	cmd.Flags().String(requestIDFlag, "",
+		"Look up the request ID passed to pool run instead of a session ID")
 }
 
 func statusArgs(cmd *cobra.Command, args []string) error {
@@ -104,15 +107,22 @@ func statusArgs(cmd *cobra.Command, args []string) error {
 	return cobra.ExactArgs(1)(cmd, args)
 }
 
-func (c sessionCommand) run(cmd *cobra.Command, args []string, format, requestID string) error {
+func requestForSession(cmd *cobra.Command, args []string, op string) sessionRequest {
+	req := sessionRequest{Version: 1, Op: op}
+	if len(args) == 2 {
+		req.Session = args[1]
+	} else if op == sessionStatusOp {
+		req.RequestID = cmd.Flags().Lookup(requestIDFlag).Value.String()
+	}
+	return req
+}
+
+func (c sessionCommand) run(cmd *cobra.Command, args []string, format string) error {
 	mode, err := output.ResolveMode(format)
 	if err != nil {
 		return err
 	}
-	req := sessionRequest{Version: 1, Op: c.op, RequestID: requestID}
-	if len(args) == 2 {
-		req.Session = args[1]
-	}
+	req := requestForSession(cmd, args, c.op)
 	reply, err := queryPoolSession(cmd.Context(), args[0], req)
 	if err != nil {
 		return err
