@@ -6,12 +6,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/compose"
+	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -83,6 +87,47 @@ func newTestRunner(d driver.Driver) *runner {
 			},
 		},
 	}
+}
+
+type composeStopTestDriver struct {
+	mockDriver
+	helper *compose.ComposeHelper
+}
+
+func (d *composeStopTestDriver) ComposeHelper() (*compose.ComposeHelper, error) {
+	return d.helper, nil
+}
+
+func TestStopComposeStopsSidecarsAfterDevContainerExits(t *testing.T) {
+	if runtime.GOOS == goosWindows {
+		t.Skip("requires a POSIX shell")
+	}
+	dir := t.TempDir()
+	sidecar := filepath.Join(dir, "db.running")
+	writeFile(t, sidecar, "running")
+	t.Setenv("DEVSY_TEST_COMPOSE_SIDECAR", sidecar)
+	invocation := composeInvocation{
+		Version: 1, Directory: dir, Args: []string{"-f", filepath.Join(dir, "compose.yaml")},
+	}
+	details := &config.ContainerDetails{
+		ID:    testContainerID,
+		State: config.ContainerDetailsState{Status: config.ContainerStatusExited},
+		Config: config.ContainerDetailsConfig{Labels: map[string]string{
+			pkgconfig.ComposeProjectLabel: composeTestProject,
+			composeInvocationLabel:        marshalConfigValue(t, invocation),
+		}},
+	}
+	d := &composeStopTestDriver{
+		helper: composeScript(t, `case "$*" in
+  "--project-name `+composeTestProject+` "*" stop") rm "$DEVSY_TEST_COMPOSE_SIDECAR" ;;
+  version) echo 'Docker Compose version v2.30.0' ;;
+  *) exit 48 ;;
+esac`),
+	}
+	d.findResult = details
+	r := newTestRunner(d)
+	require.NoError(t, r.Stop(t.Context()))
+	require.NoFileExists(t, sidecar, "the database service should no longer be running")
 }
 
 func TestDelete_NilContainer_ReturnsNil(t *testing.T) {

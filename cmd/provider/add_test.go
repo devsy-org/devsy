@@ -14,6 +14,7 @@ import (
 	devsyhttp "github.com/devsy-org/devsy/internal/http"
 	"github.com/devsy-org/devsy/pkg/config"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -179,6 +180,76 @@ func (s *addDeprecationSuite) TestAliasDownloadFailureDoesNotInstallOrChangeDefa
 	s.Require().Equal(before, after)
 	_, err = providerpkg.LoadProviderConfig(config.DefaultContext, providerpkg.MicrosandboxDriver)
 	s.Require().Error(err)
+}
+
+func TestAddWithoutUseSavesOptionsForInit(t *testing.T) {
+	cfg := setupAddWithoutUse(t)
+	manifest := writeAddOptionsManifest(t)
+	cmd := NewAddCmd(&flags.GlobalFlags{})
+	cmd.SetArgs([]string{manifest, "--use=false", "--single-machine", "-o", "foo_region=west=2"})
+	require.NoError(t, cmd.ExecuteContext(t.Context()))
+	assertDeferredAdd(t, cfg.DefaultContext)
+
+	initCmd := NewInitCmd(&flags.GlobalFlags{})
+	initCmd.SetArgs([]string{testProviderFoo})
+	require.NoError(t, initCmd.ExecuteContext(t.Context()))
+	stored, err := config.LoadConfig(cfg.DefaultContext, "")
+	require.NoError(t, err)
+	state := stored.Current().Providers[testProviderFoo]
+	require.True(t, state.Initialized)
+	require.True(t, state.SingleMachine)
+	require.Equal(t, "west=2", state.Options["FOO_REGION"].Value)
+	require.Equal(t, testProviderBar, stored.Current().DefaultProvider)
+}
+
+func TestAddWithoutUseRejectsMalformedOption(t *testing.T) {
+	cfg := setupAddWithoutUse(t)
+	cmd := NewAddCmd(&flags.GlobalFlags{})
+	cmd.SetArgs([]string{writeAddOptionsManifest(t), "--use=false", "-o", "FOO_REGION"})
+	require.ErrorContains(t, cmd.ExecuteContext(t.Context()), "expected format KEY=VALUE")
+	stored, err := config.LoadConfig(cfg.DefaultContext, "")
+	require.NoError(t, err)
+	require.NotContains(t, stored.Current().Providers, testProviderFoo)
+	require.Equal(t, testProviderBar, stored.Current().DefaultProvider)
+	dir, err := providerpkg.GetProviderDir(cfg.DefaultContext, testProviderFoo)
+	require.NoError(t, err)
+	require.NoDirExists(t, dir)
+}
+
+func setupAddWithoutUse(t *testing.T) *config.Config {
+	t.Helper()
+	cfg := setupProviderOperationTest(t)
+	cfg.Current().DefaultProvider = testProviderBar
+	require.NoError(t, config.SaveConfig(cfg))
+	return cfg
+}
+
+func writeAddOptionsManifest(t *testing.T) string {
+	t.Helper()
+	manifest := filepath.Join(t.TempDir(), "provider.yaml")
+	const contents = `name: foo
+exec:
+  command: ['true']
+options:
+  FOO_REGION:
+    description: Region
+    required: true
+`
+	require.NoError(t, os.WriteFile(manifest, []byte(contents), 0o600))
+	return manifest
+}
+
+func assertDeferredAdd(t *testing.T, contextName string) {
+	t.Helper()
+	stored, err := config.LoadConfig(contextName, "")
+	require.NoError(t, err)
+	state := stored.Current().Providers[testProviderFoo]
+	require.NotNil(t, state)
+	require.Equal(t, "west=2", state.Options["FOO_REGION"].Value)
+	require.True(t, state.Options["FOO_REGION"].UserProvided)
+	require.True(t, state.SingleMachine)
+	require.False(t, state.InitAttempted)
+	require.Equal(t, testProviderBar, stored.Current().DefaultProvider)
 }
 
 func providerAddResponse(req *http.Request, body string) *http.Response {

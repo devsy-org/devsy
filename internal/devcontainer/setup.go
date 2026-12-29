@@ -585,6 +585,13 @@ func (r *runner) addDotfilesFlags(args *[]string) {
 			shellescape.Quote(cli.DotfilesScript),
 		)
 	}
+	if cli.DotfilesTargetPath != "" {
+		*args = append(
+			*args,
+			names.Flag(names.DotfilesTargetPath),
+			shellescape.Quote(cli.DotfilesTargetPath),
+		)
+	}
 }
 
 func (r *runner) addPrebuildFlag(args *[]string) {

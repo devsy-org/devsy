@@ -26,7 +26,7 @@ func UseProvider(contextOverride, providerOverride, name string) error {
 	var resolved string
 	err = config.UpdateConfig(
 		initial.DefaultContext,
-		providerOverride,
+		"",
 		func(devsyConfig *config.Config) error {
 			p, err := workspace.FindProvider(devsyConfig, name)
 			if err != nil {

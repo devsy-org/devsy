@@ -55,24 +55,22 @@ func (r *runner) stopContainer(
 	ctx context.Context,
 	containerDetails *config.ContainerDetails,
 ) error {
-	if containerDetails == nil || containerDetails.State.Status != config.ContainerStatusRunning {
+	if containerDetails == nil {
 		return nil
 	}
 
 	isCompose, projectName := getDockerComposeProject(containerDetails)
 	action := r.getShutdownAction(isCompose)
-
-	switch action {
-	case config.ShutdownActionNone:
+	if action == config.ShutdownActionNone {
 		return nil
-	case config.ShutdownActionStopCompose:
-		if isCompose {
-			return r.stopDockerCompose(ctx, projectName)
-		}
-		return r.driver.StopDevContainer(ctx, r.id)
-	default:
-		return r.driver.StopDevContainer(ctx, r.id)
 	}
+	if isCompose && action == config.ShutdownActionStopCompose {
+		return r.stopDockerCompose(ctx, projectName)
+	}
+	if containerDetails.State.Status != config.ContainerStatusRunning {
+		return nil
+	}
+	return r.driver.StopDevContainer(ctx, r.id)
 }
 
 func (r *runner) getShutdownAction(isCompose bool) string {

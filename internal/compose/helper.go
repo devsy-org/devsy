@@ -43,12 +43,15 @@ var (
 	composeVersionPattern    = regexp.MustCompile(`(\d+\.\d+\.\d+)`)
 )
 
-func LoadDockerComposeProjectWithEnv(
-	ctx context.Context,
-	paths, envFiles []string,
-	candidates map[string]string,
-) (*composetypes.Project, error) {
-	if candidates != nil {
+type ProjectLoadOptions struct {
+	Files        []string
+	EnvFiles     []string
+	WSLgEnv      map[string]string
+	FallbackName string
+}
+
+func LoadProject(ctx context.Context, options ProjectLoadOptions) (*composetypes.Project, error) {
+	if options.WSLgEnv != nil {
 		if err := wslg.CheckCollisions(
 			"process environment",
 			os.Environ(),
@@ -57,16 +60,17 @@ func LoadDockerComposeProjectWithEnv(
 			return nil, err
 		}
 	}
-	if err := wslg.ValidateEnvironment(candidates); err != nil {
+	if err := wslg.ValidateEnvironment(options.WSLgEnv); err != nil {
 		return nil, err
 	}
 	projectOptions, err := composecli.NewProjectOptions(
-		paths,
+		options.Files,
 		composecli.WithOsEnv,
-		composecli.WithEnv(wslg.Pairs(candidates)),
-		composecli.WithEnvFiles(envFiles...),
-		checkWSLgEnvFiles(candidates),
+		composecli.WithEnv(wslg.Pairs(options.WSLgEnv)),
+		composecli.WithEnvFiles(options.EnvFiles...),
+		checkWSLgEnvFiles(options.WSLgEnv),
 		composecli.WithDotEnv,
+		withFallbackProjectName(options.FallbackName),
 		composecli.WithDefaultProfiles(),
 	)
 	if err != nil {

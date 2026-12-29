@@ -3,6 +3,7 @@ package provider
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -123,10 +124,9 @@ func (cmd *AddCmd) Run(ctx context.Context, devsyConfig *config.Config, args []s
 	}
 
 	log.Infof("installed provider: providerName=%s", providerConfig.Name)
+	installed := installedProvider{config: providerConfig, options: options}
 	if !cmd.Use {
-		log.Infof("to initialize the provider, run: devsy provider init %s", providerConfig.Name)
-		// No PhaseReady: installed but not initialized.
-		return nil
+		return cmd.finishInactiveInstall(devsyConfig, installed)
 	}
 
 	return status.Run(
@@ -134,12 +134,7 @@ func (cmd *AddCmd) Run(ctx context.Context, devsyConfig *config.Config, args []s
 		reporter,
 		status.Operation{Phase: status.PhaseReady, Step: providerConfig.Name},
 		func(ctx context.Context) error {
-			return cmd.useProvider(
-				ctx,
-				devsyConfig,
-				installedProvider{config: providerConfig, options: options},
-				reporter,
-			)
+			return cmd.useProvider(ctx, devsyConfig, installed, reporter)
 		},
 	)
 }
@@ -269,6 +264,44 @@ func (cmd *AddCmd) resolveProviderConfig(
 type installedProvider struct {
 	config  *provider.ProviderConfig
 	options []string
+}
+
+func (cmd *AddCmd) finishInactiveInstall(
+	devsyConfig *config.Config,
+	installed installedProvider,
+) error {
+	name := installed.config.Name
+	if err := cmd.saveInactiveOptions(devsyConfig.DefaultContext, installed); err != nil {
+		return errors.Join(err, DeleteProviderConfig(devsyConfig, name, true))
+	}
+	log.Infof("to initialize the provider, run: devsy provider init %s", name)
+	return nil
+}
+
+func (cmd *AddCmd) saveInactiveOptions(contextName string, installed installedProvider) error {
+	if len(installed.options) == 0 && !cmd.SingleMachine {
+		return nil
+	}
+	options, err := provider.ParseOptions(installed.options)
+	if err != nil {
+		return fmt.Errorf("parse options: %w", err)
+	}
+	options, err = provider.ResolveOptionNames(installed.config, options)
+	if err != nil {
+		return err
+	}
+
+	return config.UpdateConfig(contextName, "", func(c *config.Config) error {
+		state := c.Current().Providers[installed.config.Name]
+		state.SingleMachine = cmd.SingleMachine
+		if len(options) > 0 {
+			state.Options = make(map[string]config.OptionValue, len(options))
+			for name, value := range options {
+				state.Options[name] = config.OptionValue{Value: value, UserProvided: true}
+			}
+		}
+		return nil
+	})
 }
 
 func (cmd *AddCmd) useProvider(

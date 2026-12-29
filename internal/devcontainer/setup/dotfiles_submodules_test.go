@@ -11,6 +11,64 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestDotfilesTargetDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for input, want := range map[string]string{
+		"":              filepath.Join(home, "dotfiles"),
+		"~/my dotfiles": filepath.Join(home, "my dotfiles"),
+		"relative":      filepath.Join(home, "relative"),
+		"/custom/path":  "/custom/path",
+	} {
+		got, err := dotfilesTargetDir("", input)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+}
+
+func TestRunDotfilesTargetPath(t *testing.T) {
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	root := t.TempDir()
+	run := func(dir string, cmd *exec.Cmd) {
+		t.Helper()
+		cmd.Dir = dir
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+	}
+	repo := initDotfilesRepo(t, root, run, "dotfiles")
+	require.NoError(t, os.WriteFile(
+		filepath.Join(repo, "install.sh"),
+		[]byte("#!/bin/sh\nprintf installed > installed\n"),
+		0o600,
+	))
+	run(repo, exec.Command("git", "add", "install.sh"))
+	run(repo, exec.Command("git", "commit", "-m", "add installer"))
+	t.Chdir(root)
+	target := filepath.Join(root, "custom target")
+	require.NoError(t, os.Mkdir(target, 0o700))
+	require.NoError(t, RunDotfiles(context.Background(), DotfilesConfig{
+		Repository: "file://" + repo,
+		TargetPath: target,
+	}))
+	require.FileExists(t, filepath.Join(target, "installed"))
+}
+
+func TestCheckCustomDotfilesTarget(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	require.ErrorContains(t, checkCustomDotfilesTarget("", home), "home directory")
+
+	other := t.TempDir()
+	require.NoError(t, checkCustomDotfilesTarget("", other))
+	require.NoError(t, checkCustomDotfilesTarget("", filepath.Join(other, "missing")))
+
+	require.NoError(t, os.WriteFile(filepath.Join(other, ".bashrc"), nil, 0o600))
+	require.ErrorContains(t, checkCustomDotfilesTarget("", other), "not a git checkout")
+
+	require.NoError(t, os.Mkdir(filepath.Join(other, ".git"), 0o700))
+	require.NoError(t, checkCustomDotfilesTarget("", other))
+}
+
 func TestCloneDotfilesSubmodules(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	root := t.TempDir()
