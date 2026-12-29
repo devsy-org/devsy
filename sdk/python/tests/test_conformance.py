@@ -98,6 +98,7 @@ OPERATIONS: dict[str, Operation] = {
         c.agent_answer(i["name"], i.get("answer", ""))
     ),
     "agentDiff": lambda c, i, _: c.agent_diff(i["name"]),
+    "verifyGoal": lambda c, i, _: asdict(c.verify_goal(i["directory"])),
     "agentKeep": lambda c, i, _: fields(
         c.agent_keep(i["name"], branch=i.get("branch"), source=i.get("source"))
     ),
@@ -138,7 +139,7 @@ def fake(folder: Path) -> str:
 
 def check(failure: BaseException, want: dict[str, Any]) -> None:
     if want.get("invalid"):
-        assert not isinstance(failure, DevsyError | ExitError), failure
+        assert isinstance(failure, ValueError | RuntimeError), failure
     elif want.get("commandExit"):
         assert isinstance(failure, ExitError), failure
         assert failure.code == want["commandExit"]

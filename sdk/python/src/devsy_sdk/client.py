@@ -35,6 +35,14 @@ class Summary:
 
 
 @dataclass(frozen=True)
+class GoalVerification:
+    id: str
+    outcome: str
+    matches: bool
+    problems: list[str]
+
+
+@dataclass(frozen=True)
 class PoolSession:
     id: str
     pool: str
@@ -125,6 +133,7 @@ _Summaries = list[Summary]
 _AgentTasks = list[AgentTask]
 _Args = list[str]
 
+_EVIDENCE_MISMATCH = 2
 _WORKSPACE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TYPED_SOURCE = re.compile(r"(git|image|local|container|snapshot):")
@@ -241,6 +250,33 @@ class Client:
         _check_name(name)
         flags = ["--force"] if force else []
         self._call(["workspace", "delete", name, *flags], timeout)
+
+    def verify_goal(
+        self,
+        evidence_dir: str | os.PathLike[str],
+        *,
+        timeout: float | None = None,
+    ) -> GoalVerification:
+        path = os.fspath(evidence_dir)
+        if not path:
+            raise ValueError("an evidence folder is required")
+        args = ["agent", "verify", "--", path]
+        outcome = self._invoke(Invocation(args, timeout))
+        error = outcome.error
+        mismatch = (
+            isinstance(error, DevsyError) and error.exit_code == _EVIDENCE_MISMATCH
+        )
+        if error and not mismatch:
+            raise error
+        verdict = _parse_verification(outcome.stdout)
+        if verdict and verdict.matches != mismatch:
+            return verdict
+        if error:
+            raise error
+        raise RuntimeError(
+            "devsy: read the verification (needs devsy 1.39.0 or later): "
+            f"unexpected output {outcome.stdout!r}"
+        )
 
     def pool_list(self, pool: str, *, timeout: float | None = None) -> PoolSessionList:
         result = json.loads(self._call(["pool", "list", "--", pool], timeout))
@@ -767,6 +803,28 @@ def _time(value: str) -> datetime:
     value = re.sub(r"(\.\d{6})\d+", r"\1", value.replace("Z", "+00:00"))
     value = re.sub(r"\.(\d{1,5})(?=[+-])", lambda m: f".{m[1]:0<6}", value)
     return datetime.fromisoformat(value)
+
+
+def _parse_verification(out: bytes) -> GoalVerification | None:
+    try:
+        parsed = json.loads(out)
+        verdict = GoalVerification(
+            id=parsed["id"],
+            outcome=parsed["outcome"],
+            matches=parsed["matches"],
+            problems=parsed["problems"],
+        )
+    except (ValueError, KeyError, TypeError):
+        return None
+    valid = (
+        isinstance(verdict.id, str)
+        and verdict.id != ""
+        and isinstance(verdict.outcome, str)
+        and isinstance(verdict.matches, bool)
+        and isinstance(verdict.problems, list)
+        and all(isinstance(problem, str) for problem in verdict.problems)
+    )
+    return verdict if valid else None
 
 
 def _parse_comparison(out: bytes) -> Comparison | None:

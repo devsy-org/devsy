@@ -73,6 +73,13 @@ export type State =
   | "Provisioning"
   | "Failed"
 
+export interface GoalVerification {
+  id: string
+  outcome: string
+  matches: boolean
+  problems: string[]
+}
+
 export interface PoolSession {
   id: string
   pool: string
@@ -216,6 +223,7 @@ interface ListEntry {
   lastUsed: string
 }
 
+const exitEvidenceMismatch = 2
 const workspaceName = /^[a-z0-9][a-z0-9-]*$/
 const envName = /^[A-Za-z_][A-Za-z0-9_]*$/
 const typedSource = /^(git|image|local|container|snapshot):/
@@ -304,6 +312,33 @@ export class Client {
       args: ["workspace", "delete", name, ...force],
       signal: options.signal,
     })
+  }
+
+  async verifyGoal(
+    evidenceDir: string,
+    call: CallOptions = {},
+  ): Promise<GoalVerification> {
+    if (!evidenceDir) throw new Error("an evidence folder is required")
+    let out = ""
+    let failure: unknown
+    try {
+      await this.invoke({
+        args: ["agent", "verify", "--", evidenceDir],
+        signal: call.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      failure = error
+    }
+    const mismatch =
+      failure instanceof DevsyError && failure.exitCode === exitEvidenceMismatch
+    if (failure && !mismatch) throw failure
+    const verdict = parseVerification(out)
+    if (verdict && verdict.matches !== mismatch) return verdict
+    if (failure) throw failure
+    throw new Error(
+      `devsy: read the verification (needs devsy 1.39.0 or later): unexpected output ${JSON.stringify(out)}`,
+    )
   }
 
   async poolList(
@@ -825,6 +860,22 @@ function compareFlags(options: CompareOptions): string[] {
     ...(options.includeUncommitted ? ["--include-uncommitted"] : []),
     ...(options.trustSource ? ["--trust-repository"] : []),
   ]
+}
+
+function parseVerification(out: string): GoalVerification | undefined {
+  try {
+    const { id, outcome, matches, problems } = JSON.parse(out)
+    const valid =
+      typeof id === "string" &&
+      id !== "" &&
+      typeof outcome === "string" &&
+      typeof matches === "boolean" &&
+      Array.isArray(problems) &&
+      problems.every((problem) => typeof problem === "string")
+    return valid ? { id, outcome, matches, problems } : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function parseComparison(out: string): Comparison | undefined {

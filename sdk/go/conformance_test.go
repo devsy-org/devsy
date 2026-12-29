@@ -48,6 +48,7 @@ type conformanceInput struct {
 	Branch              string            `json:"branch"`
 	Agent               string            `json:"agent"`
 	Answer              string            `json:"answer"`
+	Directory           string            `json:"directory"`
 }
 
 type conformanceClient struct {
@@ -164,6 +165,11 @@ var operations = map[string]operation{
 		return err
 	},
 	"agentKeep": agentKeepOperation,
+	"verifyGoal": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		verdict, err := c.VerifyGoal(ctx, in.Directory)
+		o.result = verdict
+		return err
+	},
 	"start": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		workspace, err := c.Start(ctx, in.Name, StartOptions{TrustSource: in.TrustSource})
 		o.result = workspaceFields(workspace)

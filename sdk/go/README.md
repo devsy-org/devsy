@@ -59,6 +59,13 @@ answers its question, `AgentDiff` shows what it changed and `AgentKeep` keeps th
 result, with `Branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
+## Verify a goal
+
+`client.VerifyGoal(ctx, dir)` checks that the record of a `devsy agent run` still
+matches the evidence in `dir` (experimental, Devsy 1.39.0 or later). A mismatch is
+a result, not an error. Treat a change as delivered only if `Matches` is true and
+`Outcome` is `delivered`.
+
 ## Inspect a local pool
 
 `client.PoolList(ctx, "builds")` returns `Sessions` in CLI order and a `Truncated`
