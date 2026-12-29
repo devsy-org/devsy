@@ -75,7 +75,29 @@ func (r *runner) generateDockerComposeUpProject(params *composeUpParams) *compos
 		SecurityOpt: mergedConfig.SecurityOpt,
 		Labels:      r.buildServiceLabels(params.additionalLabels),
 	}
+	r.applyComposeServiceOverrides(params, overrideService, userCommand)
 
+	project := &composetypes.Project{
+		Volumes: namedVolumesFromMounts(mergedConfig.Mounts),
+	}
+	if params.userNamespace != "" && composeService.UserNSMode == "" {
+		overrideService.UserNSMode = params.userNamespace
+		project.Extensions = composetypes.Extensions{
+			"x-podman": map[string]bool{"in_pod": false},
+		}
+	}
+	project.Services = map[string]composetypes.ServiceConfig{
+		overrideService.Name: *overrideService,
+	}
+	return project
+}
+
+func (r *runner) applyComposeServiceOverrides(
+	params *composeUpParams,
+	overrideService *composetypes.ServiceConfig,
+	userCommand []string,
+) {
+	mergedConfig := params.mergedConfig
 	if params.originalImageName != params.overrideImageName {
 		overrideService.Image = params.overrideImageName
 	}
@@ -83,7 +105,7 @@ func (r *runner) generateDockerComposeUpProject(params *composeUpParams) *compos
 		overrideService.PullPolicy = composetypes.PullPolicyNever
 	}
 
-	if !reflect.DeepEqual(userCommand, composeService.Command) {
+	if !reflect.DeepEqual(userCommand, params.composeService.Command) {
 		overrideService.Command = userCommand
 	}
 
@@ -104,20 +126,6 @@ func (r *runner) generateDockerComposeUpProject(params *composeUpParams) *compos
 			mountToServiceVolumeConfig(mount),
 		)
 	}
-
-	project := &composetypes.Project{
-		Volumes: namedVolumesFromMounts(mergedConfig.Mounts),
-	}
-	if params.userNamespace != "" && composeService.UserNSMode == "" {
-		overrideService.UserNSMode = params.userNamespace
-		project.Extensions = composetypes.Extensions{
-			"x-podman": map[string]bool{"in_pod": false},
-		}
-	}
-	project.Services = map[string]composetypes.ServiceConfig{
-		overrideService.Name: *overrideService,
-	}
-	return project
 }
 
 func composeContainerUser(
