@@ -288,7 +288,20 @@ class Client:
     def pool_status(
         self, pool: str, session: str, *, timeout: float | None = None
     ) -> PoolSession:
-        out = self._call(["pool", "status", "--", pool, session], timeout)
+        return self._read_pool_session(["--", pool, session], timeout)
+
+    def pool_status_by_request(
+        self, pool: str, request_id: str, *, timeout: float | None = None
+    ) -> PoolSession:
+        if not request_id:
+            raise ValueError("a request ID is required")
+        selector = [f"--request-id={request_id}", "--", pool]
+        return self._read_pool_session(selector, timeout)
+
+    def _read_pool_session(
+        self, selector: Sequence[str], timeout: float | None
+    ) -> PoolSession:
+        out = self._call(["pool", "status", *selector], timeout)
         return _pool_session(json.loads(out))
 
     def agent_start(

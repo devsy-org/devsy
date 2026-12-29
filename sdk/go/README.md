@@ -73,6 +73,10 @@ flag. Pass a session's `ID` to `client.PoolStatus(ctx, "builds", id)`. Check
 `EndReason` and `ExitCode` for the job outcome. A nil code means none was
 recorded. `State` tracks workspace cleanup separately.
 
+If you stored only the request key you submitted with, use
+`client.PoolStatusByRequest(ctx, "builds", key)`. It reads status and never
+submits work.
+
 These read-only calls require Devsy 1.38.0 or later and a running experimental
 pool on the same Linux host, under the same user.
 

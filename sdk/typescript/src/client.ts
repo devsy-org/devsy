@@ -361,8 +361,24 @@ export class Client {
     session: string,
     call: CallOptions = {},
   ): Promise<PoolSession> {
+    return this.readPoolSession(["--", pool, session], call)
+  }
+
+  async poolStatusByRequest(
+    pool: string,
+    requestId: string,
+    call: CallOptions = {},
+  ): Promise<PoolSession> {
+    if (!requestId) throw new Error("a request ID is required")
+    return this.readPoolSession([`--request-id=${requestId}`, "--", pool], call)
+  }
+
+  private async readPoolSession(
+    selector: string[],
+    call: CallOptions,
+  ): Promise<PoolSession> {
     const out = await this.invoke({
-      args: ["pool", "status", "--", pool, session],
+      args: ["pool", "status", ...selector],
       signal: call.signal,
     })
     return poolSession(JSON.parse(out))

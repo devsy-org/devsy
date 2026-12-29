@@ -49,6 +49,7 @@ type conformanceInput struct {
 	Agent               string            `json:"agent"`
 	Answer              string            `json:"answer"`
 	Directory           string            `json:"directory"`
+	RequestID           string            `json:"requestId"`
 }
 
 type conformanceClient struct {
@@ -152,6 +153,11 @@ var operations = map[string]operation{
 	},
 	"poolStatus": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		record, err := c.PoolStatus(ctx, in.Name, in.Session)
+		o.result = record
+		return err
+	},
+	"poolStatusByRequest": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		record, err := c.PoolStatusByRequest(ctx, in.Name, in.RequestID)
 		o.result = record
 		return err
 	},

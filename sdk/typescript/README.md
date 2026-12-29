@@ -81,6 +81,10 @@ was recorded. `state` tracks workspace cleanup separately.
 These read-only calls require Devsy 1.38.0 or later and a running experimental
 pool on the same Linux host, under the same user.
 
+If you stored only the request key you submitted with, use
+`client.poolStatusByRequest("builds", key)`. It reads status and never submits
+work.
+
 ## Security
 
 The defaults and limits are the same as in the

@@ -13,6 +13,7 @@ import (
 
 const (
 	cmdAgent   = "agent"
+	cmdPool    = "pool"
 	cmdCompare = "compare"
 	cmdStatus  = "status"
 )

@@ -26,7 +26,7 @@ type PoolSessionList struct {
 }
 
 func (c *Client) PoolList(ctx context.Context, pool string) (*PoolSessionList, error) {
-	out, err := c.run(ctx, invocation{args: []string{"pool", "list", "--", pool}})
+	out, err := c.run(ctx, invocation{args: []string{cmdPool, "list", "--", pool}})
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +41,20 @@ func (c *Client) PoolList(ctx context.Context, pool string) (*PoolSessionList, e
 }
 
 func (c *Client) PoolStatus(ctx context.Context, pool, session string) (*PoolSession, error) {
-	out, err := c.run(ctx, invocation{args: []string{"pool", cmdStatus, "--", pool, session}})
+	return c.poolStatus(ctx, []string{cmdPool, cmdStatus, "--", pool, session})
+}
+
+func (c *Client) PoolStatusByRequest(
+	ctx context.Context, pool, requestID string,
+) (*PoolSession, error) {
+	if requestID == "" {
+		return nil, errors.New("a request ID is required")
+	}
+	return c.poolStatus(ctx, []string{cmdPool, cmdStatus, "--request-id=" + requestID, "--", pool})
+}
+
+func (c *Client) poolStatus(ctx context.Context, args []string) (*PoolSession, error) {
+	out, err := c.run(ctx, invocation{args: args})
 	if err != nil {
 		return nil, err
 	}

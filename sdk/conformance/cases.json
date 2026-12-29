@@ -1653,5 +1653,155 @@
     "error": {
       "invalid": true
     }
+  },
+  {
+    "name": "pool status by request forwards the key",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "build-42"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"busy\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--request-id=build-42",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "busy",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z"
+    }
+  },
+  {
+    "name": "pool status by request keeps a key that begins with a dash",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "--help"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"busy\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--request-id=--help",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "busy",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z"
+    }
+  },
+  {
+    "name": "pool status by request reports a failed deleted job",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "build-42"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"deleted\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\",\"end_reason\":\"exit\",\"ended_at\":\"2026-12-27T14:00:00Z\",\"exit_code\":7}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--request-id=build-42",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "deleted",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z",
+      "end_reason": "exit",
+      "ended_at": "2026-12-27T14:00:00Z",
+      "exit_code": 7
+    }
+  },
+  {
+    "name": "pool status by request reports an unknown or expired key",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "gone"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"invalid_request\",\"message\":\"session is unavailable\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--request-id=gone",
+        "--",
+        "builds"
+      ]
+    ],
+    "error": {
+      "code": "invalid_request",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "pool status by request refuses an empty key",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": ""
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
   }
 ]
