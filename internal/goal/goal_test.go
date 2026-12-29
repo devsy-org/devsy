@@ -133,8 +133,8 @@ func (f *fixture) run(task Task, wrap func(Target) Target) *Record {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if problems, err := Verify(record.EvidenceDir); err != nil || len(problems) > 0 {
-		f.t.Fatalf("record does not match its evidence: %v %v", problems, err)
+	if verdict, err := Verify(record.EvidenceDir); err != nil || !verdict.Matches {
+		f.t.Fatalf("record does not match its evidence: %+v, %v", verdict, err)
 	}
 	return record
 }
@@ -591,10 +591,10 @@ func TestEditedEvidenceIsNoticed(t *testing.T) {
 	wantOutcome(t, record, OutcomeDelivered)
 	log := filepath.Join(record.EvidenceDir, "attempt-1", "test.log")
 	f.write(log, "all good, trust me\n")
-	problems, err := Verify(record.EvidenceDir)
-	if err != nil || len(problems) != 1 ||
-		!strings.Contains(problems[0], "was changed after the check") {
-		t.Fatalf("problems = %v, %v", problems, err)
+	verdict, err := Verify(record.EvidenceDir)
+	if err != nil || verdict.Matches || len(verdict.Problems) != 1 ||
+		!strings.Contains(verdict.Problems[0], "was changed after the check") {
+		t.Fatalf("verification = %+v, %v", verdict, err)
 	}
 }
 

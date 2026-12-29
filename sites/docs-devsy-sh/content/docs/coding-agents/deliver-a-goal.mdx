@@ -187,10 +187,21 @@ repository has no remote named `origin`:
 git push origin goal/<name> refs/devsy/goals/<name>/evidence
 ```
 
-`devsy agent verify ~/.devsy/goals/<name>` checks that every file the record
-lists is still the file that was checked. It cannot tell whether a check and its
-file were both removed from the record; compare with the evidence saved in the
-repository for that.
+`devsy agent verify ~/.devsy/goals/<name>` checks that every evidence file the
+record lists still matches. It does not rerun the checks or inspect the live
+site. If a check and its file were both removed from the record, compare with
+the evidence saved in the repository.
+
+From Devsy 1.39.0, pass `--result-format json` for one verdict with `id`,
+`outcome`, `matches` and `problems`. With the default `auto` format, the verdict
+is also JSON when stdout is piped or redirected. Pass `--result-format text`
+if your script needs the old text output.
+
+Verify exits `0` when the evidence matches and `2` when it finds problems.
+If Devsy cannot read or parse the record, it reports an error on stderr,
+exits nonzero and prints no verdict. Count a change as delivered only when
+`matches` is `true` and `outcome` is `delivered`. Evidence can also match a
+`rejected` or `needs_person` record.
 
 ## When Devsy stops and asks
 

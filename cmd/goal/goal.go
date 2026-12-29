@@ -15,6 +15,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/exitcode"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/goal"
 	"github.com/devsy-org/devsy/internal/output"
@@ -399,24 +400,50 @@ func printRecord(out io.Writer, record *goal.Record) {
 	_, _ = fmt.Fprintf(out, "Evidence: %s in the repository\n", record.EvidenceRef)
 }
 
-func NewVerifyCmd() *cobra.Command {
+func NewVerifyCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "verify <evidence folder>",
 		Short: "Check that the record of an agent run still matches its evidence",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			problems, err := goal.Verify(args[0])
-			if err != nil {
-				return err
-			}
-			if len(problems) == 0 {
-				_, _ = fmt.Fprintln(c.OutOrStdout(), "The record matches its evidence.")
-				return nil
-			}
-			for _, problem := range problems {
-				_, _ = fmt.Fprintln(c.OutOrStdout(), problem)
-			}
-			return &clierr.CommandExitError{Code: exitRejected}
+			return verify(
+				args[0],
+				resultOutput{out: c.OutOrStdout(), format: globalFlags.ResultFormat},
+			)
 		},
 	}
+}
+
+func verify(dir string, result resultOutput) error {
+	mode, err := output.ResolveMode(result.format)
+	if err != nil {
+		return err
+	}
+	verdict, err := goal.Verify(dir)
+	if err != nil {
+		return err
+	}
+	if err := showVerification(result.out, verdict, mode); err != nil {
+		return err
+	}
+	if !verdict.Matches {
+		return &clierr.CommandExitError{Code: exitcode.GoalEvidenceMismatch}
+	}
+	return nil
+}
+
+func showVerification(out io.Writer, verdict goal.Verification, mode string) error {
+	if mode == output.ModeJSON {
+		return json.NewEncoder(out).Encode(verdict)
+	}
+	if verdict.Matches {
+		_, err := fmt.Fprintln(out, "The record matches its evidence.")
+		return err
+	}
+	for _, problem := range verdict.Problems {
+		if _, err := fmt.Fprintln(out, problem); err != nil {
+			return err
+		}
+	}
+	return nil
 }
