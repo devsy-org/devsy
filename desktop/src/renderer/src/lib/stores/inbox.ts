@@ -122,7 +122,16 @@ function taskItems(ws: Workspace, task: AgentTask): InboxItem[] {
   return [
     {
       ...content,
-      key: `task-${ws.id}-${task.name}-${task.started}-${task.turn}`,
+      key: JSON.stringify([
+        "task",
+        ws.id,
+        task.name,
+        task.started,
+        task.turn,
+        task.questionId,
+        task.question,
+        !!task.stale,
+      ]),
       title: workspaceLabel(ws),
       href: `/workspaces/${ws.id}`,
       action: "Open",

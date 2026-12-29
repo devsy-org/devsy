@@ -4,6 +4,7 @@ const os = require("node:os")
 const path = require("node:path")
 
 const FILE = path.join(os.tmpdir(), "devsy-mock-agent.json")
+const UNREACHABLE = path.join(os.tmpdir(), "devsy-mock-agent-unreachable.json")
 
 function load() {
   try {
@@ -39,7 +40,12 @@ const finished = { status: "done", files: 1, added: 1, removed: 1 }
 module.exports = (args, out) => {
   const [verb, workspace, ...rest] = args
   if (verb === "status") {
-    out(load())
+    let unreachable = []
+    try {
+      unreachable = JSON.parse(fs.readFileSync(UNREACHABLE, "utf8"))
+    } catch {}
+    const tasks = load().filter((task) => !unreachable.includes(task.workspace))
+    out([...tasks, ...unreachable.map((workspace) => ({ workspace, unreachable: "offline" }))])
   } else if (verb === "start") {
     const agent = flag(args, "--agent")
     save([

@@ -1,4 +1,5 @@
-import { unlinkSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ElectronApplication, Page } from "@playwright/test"
@@ -6,10 +7,14 @@ import { expect, test } from "@playwright/test"
 import { launchApp, resetMockState } from "./electron-app.js"
 
 const STATE = join(tmpdir(), "devsy-mock-agent.json")
+const UNREACHABLE = join(tmpdir(), "devsy-mock-agent-unreachable.json")
 
 function reset(): void {
   try {
     unlinkSync(STATE)
+  } catch {}
+  try {
+    unlinkSync(UNREACHABLE)
   } catch {}
 }
 
@@ -17,13 +22,16 @@ test.describe("Background agents", () => {
   let app: ElectronApplication | undefined
   let page: Page
 
-  test.beforeEach(async () => {
+  test.beforeEach(() => {
     resetMockState()
     reset()
+  })
+
+  async function start() {
     const launched = await launchApp()
     app = launched.app
     page = launched.page
-  })
+  }
 
   test.afterEach(async () => {
     await app?.close()
@@ -31,7 +39,72 @@ test.describe("Background agents", () => {
     reset()
   })
 
+  test("keeps unreachable tasks safe until refresh recovers them", async () => {
+    const testInfo = test.info()
+    execFileSync(process.execPath, [
+      join(import.meta.dirname, "fixtures", "mock-devsy.cjs"),
+      "workspace",
+      "up",
+      "dev-env",
+    ])
+    const task = {
+      name: "review",
+      task: "Review cached work",
+      status: "done",
+      turn: 1,
+      started: "2026-01-01T00:00:00Z",
+      files: 1,
+      added: 1,
+      removed: 0,
+    }
+    writeFileSync(
+      STATE,
+      JSON.stringify([
+        { ...task, workspace: "test-workspace" },
+        {
+          ...task,
+          workspace: "dev-env",
+          name: "healthy",
+          task: "Healthy work",
+        },
+      ]),
+    )
+    await start()
+    const row = page
+      .locator('[data-slot="inbox-item"]')
+      .filter({ hasText: "Review cached work" })
+    const healthy = page
+      .locator('[data-slot="inbox-item"]')
+      .filter({ hasText: "Healthy work" })
+    await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await row.getByRole("button", { name: "Discard" }).click()
+    await expect(
+      page.getByRole("button", { name: "Discard changes" }),
+    ).toBeVisible()
+    writeFileSync(UNREACHABLE, JSON.stringify(["test-workspace"]))
+    await page.evaluate(() => window.electronAPI.invoke("agent_task_refresh"))
+    await expect(row.getByText("Last known state")).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "Discard changes" }),
+    ).toHaveCount(0)
+    await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
+    await expect(row.getByRole("button", { name: "Discard" })).toBeDisabled()
+    await expect(healthy.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await page.screenshot({ path: testInfo.outputPath("inbox-stale.png") })
+    await row.getByRole("button", { name: "Refresh" }).click()
+    await expect(row.getByRole("button", { name: "Refresh" })).toBeEnabled()
+    await expect(row.getByText("Last known state")).toBeVisible()
+    await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
+    expect(JSON.parse(readFileSync(STATE, "utf8"))[0].discarded).toBeUndefined()
+    unlinkSync(UNREACHABLE)
+    await row.getByRole("button", { name: "Refresh" }).click()
+    await expect(row.getByText("Last known state")).toHaveCount(0)
+    await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await page.screenshot({ path: testInfo.outputPath("inbox-recovered.png") })
+  })
+
   test("starts a task, answers it, reviews and keeps the change", async () => {
+    await start()
     await page.evaluate(() => {
       location.hash = "/workspaces/test-workspace"
     })
@@ -61,6 +134,7 @@ test.describe("Background agents", () => {
   })
 
   test("answers a question from the Inbox with one of its choices", async () => {
+    await start()
     await page.evaluate(() => {
       location.hash = "/workspaces/test-workspace"
     })
@@ -89,6 +163,7 @@ test.describe("Background agents", () => {
   })
 
   test("drops a question from the Inbox without answering it", async () => {
+    await start()
     await page.evaluate(() => {
       location.hash = "/workspaces/test-workspace"
     })

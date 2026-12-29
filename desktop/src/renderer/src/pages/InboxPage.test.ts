@@ -9,13 +9,29 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
 vi.mock("$lib/ipc/commands.js", () => ({
+  agentTaskAnswer: vi.fn(async () => {}),
+  agentTaskDiff: vi.fn(async () => "diff --git a/file b/file\n+new"),
+  agentTaskDiscard: vi.fn(async () => {}),
+  agentTaskKeep: vi.fn(async () => {}),
+  agentTaskOutput: vi.fn(async () => "output"),
+  agentTaskRefresh: vi.fn(async () => {}),
+  agentTaskStop: vi.fn(async () => {}),
   workspaceStop: vi.fn(),
   workspaceExtend: vi.fn(async () => {}),
   compareList: vi.fn(async () => []),
   workspaceLogLatestHooks: vi.fn(async () => null),
 }))
 
-import { compareList, workspaceExtend } from "$lib/ipc/commands.js"
+import {
+  agentTaskAnswer,
+  agentTaskDiff,
+  agentTaskDiscard,
+  agentTaskKeep,
+  agentTaskRefresh,
+  agentTaskStop,
+  compareList,
+  workspaceExtend,
+} from "$lib/ipc/commands.js"
 import { agentTasks } from "$lib/stores/agent-tasks.js"
 import { comparisons } from "$lib/stores/comparisons.js"
 import { activeContext } from "$lib/stores/contexts.js"
@@ -227,6 +243,164 @@ describe("InboxPage items", () => {
     >[0])
     show([{ name: "docker", state: { initialized: true } }])
     expect(screen.queryByText("Waiting on you")).toBeNull()
+  })
+})
+
+describe("Inbox freshness", () => {
+  const question: AgentTask = {
+    workspace: "api",
+    name: "question",
+    task: "Choose",
+    status: "waiting",
+    turn: 1,
+    started: "2026-01-01T00:00:00Z",
+    question: "Which?",
+    questionId: "q1",
+    options: ["Yes"],
+    files: 0,
+    added: 0,
+    removed: 0,
+  }
+  const healthy = {
+    ...question,
+    workspace: "web",
+    name: "healthy",
+    question: "Healthy?",
+  }
+  const setup = (tasks: AgentTask[]) => {
+    workspaces.set([
+      { id: "api", status: "Running" },
+      { id: "web", status: "Running" },
+    ] as Parameters<typeof workspaces.set>[0])
+    agentTasks.set({ tasks })
+    show([{ name: "docker", state: { initialized: true } }])
+  }
+  afterEach(() => vi.clearAllMocks())
+
+  it("blocks cached questions, retries without enabling them, and clears an obsolete answer", async () => {
+    setup([question, healthy])
+    const input = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Answer for api",
+    })
+    await fireEvent.input(input, { target: { value: "old answer" } })
+    agentTasks.set({ tasks: [{ ...question, stale: true }, healthy] })
+    const row = (await screen.findByText("Last known state")).closest("li")
+    const other = screen.getByText("Healthy?").closest("li")
+    if (!row || !other) throw new Error("Expected both Inbox rows")
+    expect(within(row).getByRole<HTMLInputElement>("textbox").disabled).toBe(
+      true,
+    )
+    for (const name of ["Send", "Yes", "Dismiss the question from api"])
+      expect(
+        within(row).getByRole<HTMLButtonElement>("button", { name }).disabled,
+      ).toBe(true)
+    expect(
+      within(other).getByRole<HTMLButtonElement>("button", { name: "Send" })
+        .disabled,
+    ).toBe(false)
+    await fireEvent.click(within(row).getByRole("button", { name: "Yes" }))
+    await fireEvent.click(within(row).getByRole("button", { name: /Dismiss/ }))
+    await fireEvent.click(within(row).getByRole("button", { name: "Refresh" }))
+    expect(
+      within(row).getByRole<HTMLButtonElement>("button", { name: "Send" })
+        .disabled,
+    ).toBe(true)
+    expect(agentTaskRefresh).toHaveBeenCalledOnce()
+    expect(agentTaskAnswer).not.toHaveBeenCalled()
+    expect(agentTaskStop).not.toHaveBeenCalled()
+    agentTasks.set({
+      tasks: [
+        { ...question, questionId: "q2", question: "New question?" },
+        healthy,
+      ],
+    })
+    await vi.waitFor(() =>
+      expect(screen.getByText("New question?")).toBeTruthy(),
+    )
+    expect(
+      screen.getByRole<HTMLInputElement>("textbox", { name: "Answer for api" })
+        .value,
+    ).toBe("")
+  })
+
+  it("preserves a draft through unrelated updates but never sends it to a replacement question", async () => {
+    setup([question, healthy])
+    const input = () =>
+      screen.getByRole<HTMLInputElement>("textbox", { name: "Answer for api" })
+    await fireEvent.input(input(), { target: { value: "old draft" } })
+    agentTasks.set({ tasks: [{ ...question }, { ...healthy, stale: true }] })
+    await screen.findByText("Last known state")
+    expect(input().value).toBe("old draft")
+    agentTasks.set({ tasks: [{ ...question, questionId: "q2" }] })
+    await vi.waitFor(() => expect(input().value).toBe(""))
+    await fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(agentTaskAnswer).not.toHaveBeenCalled()
+    await fireEvent.input(input(), { target: { value: "new draft" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(agentTaskAnswer).toHaveBeenCalledWith(
+      "api",
+      "question",
+      "new draft",
+      "q2",
+    )
+  })
+
+  it("drops output on a new turn and blocks stopping stale work", async () => {
+    const running: AgentTask = { ...question, status: "running" }
+    setup([running])
+    await fireEvent.click(screen.getByRole("button", { name: "Watch output" }))
+    await screen.findByText("output")
+    agentTasks.set({ tasks: [{ ...running, turn: 2 }] })
+    await screen.findByRole("button", { name: "Watch output" })
+    expect(screen.queryByText("output")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Watch output" }))
+    await screen.findByText("output")
+    agentTasks.set({ tasks: [{ ...running, turn: 2, stale: true }] })
+    await screen.findByText("Last known state")
+    expect(screen.queryByText("output")).toBeNull()
+    const stop = screen.getByRole<HTMLButtonElement>("button", { name: "Stop" })
+    expect(stop.disabled).toBe(true)
+    await fireEvent.click(stop)
+    expect(agentTaskStop).not.toHaveBeenCalled()
+  })
+
+  it("closes a prior discard confirmation and clears a loaded diff on loss of freshness", async () => {
+    const done: AgentTask = { ...question, status: "done", files: 1 }
+    setup([done, healthy])
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Review changes" }),
+    )
+    await vi.waitFor(() => expect(agentTaskDiff).toHaveBeenCalledOnce())
+    await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
+    const confirm = await screen.findByRole("button", {
+      name: "Discard changes",
+    })
+    expect(screen.getByText("+new")).toBeTruthy()
+    agentTasks.set({ tasks: [{ ...done, stale: true }, healthy] })
+    confirm.click()
+    await vi.waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Discard changes" }),
+      ).toBeNull(),
+    )
+    expect(screen.queryByText("+new")).toBeNull()
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Keep" }).disabled,
+    ).toBe(true)
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Discard" })
+        .disabled,
+    ).toBe(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Keep" }))
+    expect(agentTaskKeep).not.toHaveBeenCalled()
+    expect(agentTaskDiscard).not.toHaveBeenCalled()
+    agentTasks.set({ tasks: [done, healthy] })
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Keep" })
+          .disabled,
+      ).toBe(false),
+    )
   })
 })
 
