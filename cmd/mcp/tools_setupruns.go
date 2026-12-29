@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/internal/core"
+	"github.com/devsy-org/devsy/internal/platform"
 	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/workspace"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -39,7 +41,7 @@ func registerSetupRunsTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 		Name:        "workspace_setup_runs",
 		Annotations: readOnlyTool(),
 		Description: "List retained setup runs in this context, newest first, including removed " +
-			"workspaces. Pass 'name' to select a current workspace by identity. " +
+			"workspaces. Pass 'name' to select a locally saved workspace by identity. " +
 			"Use 'limit' (default 20, maximum 100) and pass 'next_cursor' as 'after' for older runs. " +
 			"A successful command does not mean every setup hook passed.",
 	}, safeHandler(func(
@@ -58,7 +60,10 @@ func handleSetupRuns(
 	g *flags.GlobalFlags,
 	in setupRunsInput,
 ) (setupRunsOutput, error) {
-	request, err := setupRunSelection(ctx, g, in)
+	if err := ctx.Err(); err != nil {
+		return setupRunsOutput{}, err
+	}
+	request, err := setupRunSelection(g, in)
 	if err != nil {
 		return setupRunsOutput{}, err
 	}
@@ -74,11 +79,14 @@ func handleSetupRuns(
 }
 
 func setupRunSelection(
-	ctx context.Context,
 	g *flags.GlobalFlags,
 	in setupRunsInput,
 ) (workspacelogs.IndexRequest, error) {
-	cfg, err := config.LoadConfig(g.Context, g.Provider)
+	cfg, err := config.LoadConfigWithPathManager(
+		config.NewReadOnlyPathManager(),
+		g.Context,
+		g.Provider,
+	)
 	if err != nil {
 		return workspacelogs.IndexRequest{}, err
 	}
@@ -93,16 +101,25 @@ func setupRunSelection(
 		}
 		return request, nil
 	}
-	ws, err := core.Open(ctx, cfg, in.Name, g.Owner)
+	request.WorkspaceUID, err = savedSetupUID(cfg.DefaultContext, in.Name, g.Owner)
+	return request, err
+}
+
+func savedSetupUID(contextName, name string, owner platform.OwnerFilter) (string, error) {
+	id := workspace.ResolveID(name)
+	ws, err := provider.LoadWorkspaceConfig(contextName, id)
 	if err != nil {
-		return request, err
+		return "", err
 	}
-	workspace := ws.WorkspaceConfig()
-	if workspace == nil || workspace.UID == "" {
-		return request, errors.New("workspace has no identity for setup history")
+	if ws.ID != id || ws.UID == "" {
+		return "", errors.New("workspace has no identity for setup history")
 	}
-	request.Context, request.WorkspaceUID = ws.Context(), workspace.UID
-	return request, nil
+	if ws.IsPlatform() && owner == platform.SelfOwnerFilter {
+		return "", errors.New(
+			"cannot confirm the platform workspace owner from local setup history",
+		)
+	}
+	return ws.UID, nil
 }
 
 func summarizeSetupRuns(page *workspacelogs.IndexResponse) setupRunsOutput {

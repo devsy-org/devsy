@@ -64,8 +64,11 @@ These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default
 ## Find a previous setup run
 
 Call `workspace_setup_runs` with `{"name":"api","limit":5}` to find recent
-starts of the current `api` workspace. Omit `name` to include older, removed
-workspaces in this context. A server with an owner filter requires `name`.
+starts of the locally saved `api` workspace. This reads the saved workspace
+ID and setup history without contacting the provider or machine. Omit `name`
+to include removed workspaces in this context. A server with an owner filter
+requires `name`. With `--owner self`, Devsy cannot confirm ownership of a
+platform workspace from local history, so it refuses that lookup.
 The default page size is 20 and the maximum is 100. When `has_more` is true,
 pass `next_cursor` as `after` and keep the same workspace selection.
 

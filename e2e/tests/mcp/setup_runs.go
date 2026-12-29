@@ -6,6 +6,7 @@ import (
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )
@@ -51,5 +52,38 @@ var _ = ginkgo.Describe("MCP retained setup history", ginkgo.Label("mcp"), func(
 			args["after"] = out["next_cursor"]
 		}
 		gomega.Expect(ids[0]).NotTo(gomega.Equal(ids[1]))
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+
+	ginkgo.It("finds setup history when the provider is gone", func(ctx context.Context) {
+		t := ginkgo.GinkgoT()
+		t.Setenv(config.EnvHome, t.TempDir())
+		t.Setenv(config.EnvConfig, "")
+		t.Setenv("DEVSY_CONTEXT", config.DefaultContext)
+		config.ResetPathManager()
+		ginkgo.DeferCleanup(config.ResetPathManager)
+		ws := &provider.Workspace{
+			ID: "saved-api", UID: "saved-identity", Context: config.DefaultContext,
+			Provider: provider.WorkspaceProviderConfig{Name: "removed-provider"},
+			Machine:  provider.WorkspaceMachineConfig{ID: "removed-machine"},
+		}
+		framework.ExpectNoError(provider.SaveWorkspaceConfig(ws))
+		store, err := workspacelogs.OpenDefault()
+		framework.ExpectNoError(err)
+		_, err = store.CreateRun(workspacelogs.RunSpec{
+			Context: ws.Context, Command: "up", WorkspaceUID: ws.UID, WorkspaceIDAtStart: "old-api",
+		})
+		framework.ExpectNoError(err)
+		client, err := framework.NewDefaultFramework("bin").StartMCPServer(ctx)
+		framework.ExpectNoError(err)
+		defer func() { _ = client.Close() }()
+		out, failed, err := client.CallTool(
+			ctx,
+			"workspace_setup_runs",
+			map[string]any{argName: ws.ID},
+		)
+		framework.ExpectNoError(err)
+		gomega.Expect(failed).To(gomega.BeFalse())
+		gomega.Expect(out["runs"]).
+			To(gomega.ContainElement(gomega.HaveKeyWithValue("workspace_at_start", "old-api")))
 	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 })
