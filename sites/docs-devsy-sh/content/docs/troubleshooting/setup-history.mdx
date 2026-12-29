@@ -72,6 +72,10 @@ That live output is not redacted. A secret the hook prints is visible on screen.
 
 ## Desktop
 
+To find a run after a workspace was deleted or failed to start, open **Workspaces > Setup history**. This lists retained runs in the active context, newest first. Search the loaded runs by workspace name, command or run ID. Select **Load older runs** to search further back. **Failed commands** checks the command result. A hook that ran later can fail even when the command succeeded.
+
+Open a run to read the saved output without starting a workspace. **Back to runs** keeps your search. A run can be missing if Devsy never recorded it or its retention period ended.
+
 Open the workspace and select **Output**. Under **Setup and build history**, use **Run** to pick a run. You can also select **Activity** and use **View output** on a run under **History**.
 
 The run selector opens the latest run. If you pick an older one, it stays selected when a new operation starts. Each build and lifecycle step shows its name, duration, and outcome:

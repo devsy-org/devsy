@@ -1,4 +1,10 @@
 <script lang="ts">
+import SetupHistory from "$lib/components/log/SetupHistory.svelte"
+import {
+  activeContext,
+  contextsLoading,
+  contextsLoadError,
+} from "$lib/stores/contexts.js"
 import WorkspaceSignals from "$lib/components/workspace/WorkspaceSignals.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
 import WslWorkspaces from "$lib/components/workspace/WslWorkspaces.svelte"
@@ -21,6 +27,7 @@ import {
   Clock,
   ChevronsUpDown,
   Ellipsis,
+  History,
   Monitor,
   Play,
   SearchX,
@@ -163,10 +170,24 @@ async function handleDelete() {
 }
 </script>
 
+{#if new URLSearchParams($querystring).get("history") === "true"}
+  {#if $contextsLoading}
+    <p role="status">Loading context…</p>
+  {:else if !$activeContext}
+    <LoadError title="Could not open setup history" message={$contextsLoadError || "No active context."} />
+  {:else}
+    {#key $activeContext}
+      <SetupHistory context={$activeContext} />
+    {/key}
+  {/if}
+{:else}
 <div class="space-y-6">
-  <div class="flex items-center justify-between">
+  <div class="flex flex-wrap items-center justify-between gap-2">
     <h1 class="text-2xl font-bold">Workspaces</h1>
-    <Button onclick={() => (createSheetOpen = true)}>Create workspace</Button>
+    <div class="flex items-center gap-2">
+      <Button href="#/workspaces?history=true" variant="outline"><History /> Setup history</Button>
+      <Button onclick={() => (createSheetOpen = true)}>Create workspace</Button>
+    </div>
   </div>
 
   <div class="flex gap-2">
@@ -353,6 +374,7 @@ async function handleDelete() {
 
   <WslWorkspaces {search} />
 </div>
+{/if}
 
 <ConfirmDialog
   bind:open={confirmDeleteOpen}
