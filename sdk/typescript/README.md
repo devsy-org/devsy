@@ -64,6 +64,15 @@ answers its question, `agentDiff` shows what it changed and `agentKeep` keeps th
 result, with `branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
+`await client.agentWait(workspace, name, { signal })` waits for a specific task.
+Both IDs are required. It returns the final `AgentTask`, including `question`
+and `questionId` when the task is waiting. Pass `questionId` to `agentAnswer`
+to answer that exact question. Failed, stopped, interrupted, and sign-in-required
+tasks are results as well; check `status` before acting. If the CLI cannot report
+a matching final task, the call throws. This needs a CLI that supports JSON
+output from `devsy agent wait`. Aborting `signal` stops the wait without stopping
+the agent.
+
 ## Verify a goal
 
 `client.verifyGoal(dir)` checks that the record of a `devsy agent run` still

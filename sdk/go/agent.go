@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 )
 
@@ -107,6 +108,57 @@ func (c *Client) AgentStatus(ctx context.Context, workspace, name string) ([]Age
 		return nil, fmt.Errorf("devsy: read the agent tasks: %w", err)
 	}
 	return tasks, nil
+}
+
+func (c *Client) AgentWait(ctx context.Context, workspace, name string) (*AgentTask, error) {
+	if err := checkNames(workspace, name); err != nil {
+		return nil, err
+	}
+	out, err := c.run(ctx, invocation{args: []string{cmdAgent, "wait", "--", workspace, name}})
+	var reported *Error
+	if err != nil && (!errors.As(err, &reported) || reported.ExitCode != 1) {
+		return nil, err
+	}
+	if task := readWaitTask(
+		out,
+		workspace,
+		name,
+	); task != nil &&
+		waitStatusMatches(task.Status, err) {
+		return task, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return nil, errors.New("devsy: no matching final task; use a CLI that supports JSON agent wait")
+}
+
+func readWaitTask(out []byte, workspace, name string) *AgentTask {
+	var reply struct {
+		AgentTask
+		Options []*string `json:"options"`
+	}
+	if json.Unmarshal(out, &reply) != nil || reply.Workspace != workspace || reply.Name != name {
+		return nil
+	}
+	if reply.Unreachable != "" || slices.Contains(reply.Options, nil) {
+		return nil
+	}
+	for _, option := range reply.Options {
+		reply.AgentTask.Options = append(reply.AgentTask.Options, *option)
+	}
+	return &reply.AgentTask
+}
+
+func waitStatusMatches(status string, err error) bool {
+	switch status {
+	case "done":
+		return err == nil
+	case "waiting", "failed", "no_login", "stopped", "interrupted":
+		return err != nil
+	default:
+		return false
+	}
 }
 
 func (c *Client) AgentAnswer(

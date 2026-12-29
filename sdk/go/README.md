@@ -59,6 +59,14 @@ answers its question, `AgentDiff` shows what it changed and `AgentKeep` keeps th
 result, with `Branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
+`client.AgentWait(ctx, workspace, name)` waits for a specific task. Both IDs are
+required. It returns the final `AgentTask`, including `Question` and `QuestionID`
+when the task is waiting. Pass `QuestionID` to `AgentAnswer` to answer that exact
+question. Failed, stopped, interrupted, and sign-in-required tasks are results
+as well; check `Status` before acting. If the CLI cannot report a matching final
+task, the call returns an error. This needs a CLI that supports JSON output from
+`devsy agent wait`. Canceling `ctx` stops the wait without stopping the agent.
+
 ## Verify a goal
 
 `client.VerifyGoal(ctx, dir)` checks that the record of a `devsy agent run` still

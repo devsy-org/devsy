@@ -29,6 +29,7 @@ interface Input {
   args?: string[]
   cwd?: string
   task?: string
+  taskName?: string
   agents?: string[]
   tries?: number
   testCommand?: string
@@ -132,6 +133,18 @@ const operations = {
   verifyGoal: (client, { directory = "" }) => client.verifyGoal(directory),
   agentKeep: async (client, { name, branch, source }) =>
     fields(await client.agentKeep(name, { branch, source })),
+  agentWait: async (client, { name, taskName = "" }) => {
+    const task = await client.agentWait(name, taskName)
+    return {
+      workspace: task.workspace,
+      name: task.name,
+      status: task.status,
+      question: task.question ?? "",
+      questionId: task.questionId ?? "",
+      options: task.options ?? [],
+      error: task.error ?? "",
+    }
+  },
   compare: async (client, { source = "", task = "", agents = [], ...input }) =>
     states(await client.compare({ ...input, source, task, agents })),
   compareStatus: async (client, { name }) =>
@@ -151,6 +164,17 @@ const cases: Case[] = JSON.parse(
     "utf8",
   ),
 )
+
+test("agent wait preserves cancellation", async () => {
+  const controller = new AbortController()
+  const reason = new Error("stop waiting")
+  controller.abort(reason)
+  const client = new Client({ binary })
+  await assert.rejects(
+    client.agentWait("ws", "fix", { signal: controller.signal }),
+    (error) => error === reason,
+  )
+})
 
 function matches(error: unknown, want: Expected): boolean {
   if (want.invalid) {

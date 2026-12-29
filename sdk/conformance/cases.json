@@ -828,6 +828,606 @@
     }
   },
   {
+    "name": "agent wait returns the done task",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\",\"turn\":2,\"exitCode\":0}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "done",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait returns the observed question on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"waiting\",\"question\":\"Which?\",\"questionId\":\"fix-2-abc\",\"options\":[\"A\",\"B\"]}\n",
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"Task fix: waiting: Which? [A / B]\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "waiting",
+      "question": "Which?",
+      "questionId": "fix-2-abc",
+      "options": ["A", "B"],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait returns the failed task on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"failed\",\"error\":\"the agent exited with code 3\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "failed",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": "the agent exited with code 3"
+    }
+  },
+  {
+    "name": "agent wait returns the stopped task on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"stopped\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "stopped",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait returns the interrupted task on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"interrupted\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "interrupted",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait returns the sign-in-required task on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"no_login\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "no_login",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait requires the workspace",
+    "operation": "agentWait",
+    "input": { "name": "", "taskName": "fix" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait requires the task name",
+    "operation": "agentWait",
+    "input": { "name": "ws" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects an invalid task name",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "--help" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects missing workspace in the result",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [{ "stdout": "{\"name\":\"fix\",\"status\":\"done\"}\n" }],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects the wrong workspace",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"other\",\"name\":\"fix\",\"status\":\"done\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait preserves exit one for a different task",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"other\",\"status\":\"waiting\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait rejects running even on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"running\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait rejects an unknown state on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"unknown\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait rejects malformed JSON",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\"\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects a task list instead of a task",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\"}]\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait preserves the error for malformed question options",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"waiting\",\"options\":[\"A\",null]}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait rejects typed fields with invalid values",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\",\"files\":\"two\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects waiting on exit zero",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"waiting\",\"question\":\"Which?\",\"questionId\":\"fix-2-abc\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait preserves exit one when the result says done",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait preserves other nonzero exits even with a final task",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"failed\"}\n",
+        "exit": 2
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 2 }
+  },
+  {
+    "name": "agent wait rejects successful exit without JSON from an older CLI",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [{ "stderr": "Task fix: done\n" }],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait preserves the error from an older CLI without wait",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      { "stderr": "unknown command \"wait\" for \"devsy agent\"\n", "exit": 1 }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait preserves a structured operational failure",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"deadline_exceeded\",\"message\":\"Operation timed out.\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "deadline_exceeded", "exitCode": 1 }
+  },
+  {
     "name": "compare",
     "operation": "compare",
     "input": {

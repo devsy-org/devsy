@@ -419,6 +419,37 @@ export class Client {
     return JSON.parse(out) as AgentTask[]
   }
 
+  async agentWait(
+    workspace: string,
+    name: string,
+    call: CallOptions = {},
+  ): Promise<AgentTask> {
+    if (typeof workspace !== "string" || typeof name !== "string") {
+      throw new Error("a workspace and a task name are required")
+    }
+    checkName(workspace)
+    checkName(name)
+    let out = ""
+    let failure: unknown
+    try {
+      await this.invoke({
+        args: ["agent", "wait", "--", workspace, name],
+        signal: call.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      failure = error
+    }
+    const notDone = failure instanceof DevsyError && failure.exitCode === 1
+    if (failure !== undefined && !notDone) throw failure
+    const task = readWaitTask(out, workspace, name, notDone)
+    if (task) return task
+    if (failure !== undefined) throw failure
+    throw new Error(
+      "devsy: agent wait returned no matching final task; use a CLI that supports JSON agent wait",
+    )
+  }
+
   async agentAnswer(
     workspace: string,
     answer: string,
@@ -876,6 +907,62 @@ function compareFlags(options: CompareOptions): string[] {
     ...(options.includeUncommitted ? ["--include-uncommitted"] : []),
     ...(options.trustSource ? ["--trust-repository"] : []),
   ]
+}
+
+const nonDoneWaitStates = [
+  "waiting",
+  "failed",
+  "no_login",
+  "stopped",
+  "interrupted",
+]
+
+function readWaitTask(
+  out: string,
+  workspace: string,
+  name: string,
+  notDone: boolean,
+): AgentTask | undefined {
+  let task: AgentTask | null
+  try {
+    task = JSON.parse(out)
+  } catch {
+    return undefined
+  }
+  if (task?.workspace !== workspace || task.name !== name || task.unreachable) {
+    return undefined
+  }
+  const matches = notDone
+    ? nonDoneWaitStates.includes(task.status)
+    : task.status === "done"
+  return matches && validWaitFields(task) ? task : undefined
+}
+
+function validWaitFields(task: AgentTask): boolean {
+  const strings = [
+    task.agent,
+    task.task,
+    task.question,
+    task.questionId,
+    task.lastOutput,
+    task.error,
+    task.keptBranch,
+    task.keptCommit,
+    task.deliveredTo,
+    task.unreachable,
+  ]
+  return (
+    strings.every(
+      (value) => value === undefined || typeof value === "string",
+    ) &&
+    [task.files, task.added, task.removed].every(
+      (value) => value === undefined || Number.isSafeInteger(value),
+    ) &&
+    (task.kept === undefined || typeof task.kept === "boolean") &&
+    (task.options === undefined ||
+      (Array.isArray(task.options) &&
+        task.options.every((option) => typeof option === "string")))
+  )
 }
 
 function parseVerification(out: string): GoalVerification | undefined {
