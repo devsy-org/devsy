@@ -79,8 +79,12 @@ func releaseDigests(assets []releaseAsset) (map[string]string, error) {
 		if !assetNamePattern.MatchString(asset.Name) || digests[asset.Name] != "" {
 			return nil, fmt.Errorf("invalid or duplicate release filename %q", asset.Name)
 		}
-		if asset.State != "uploaded" || asset.Size <= 0 || !sha256Pattern.MatchString(asset.Digest) {
-			return nil, fmt.Errorf("incomplete release upload or missing SHA-256 for %s", asset.Name)
+		if asset.State != "uploaded" || asset.Size <= 0 ||
+			!sha256Pattern.MatchString(asset.Digest) {
+			return nil, fmt.Errorf(
+				"incomplete release upload or missing SHA-256 for %s",
+				asset.Name,
+			)
 		}
 		digests[asset.Name] = strings.TrimPrefix(asset.Digest, "sha256:")
 	}
