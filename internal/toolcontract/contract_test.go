@@ -59,6 +59,7 @@ func (s *ContractSuite) TestExitCodes() {
 		"success":                exitcode.Success,
 		"failure":                exitcode.Failure,
 		"goalEvidenceMismatch":   exitcode.GoalEvidenceMismatch,
+		"goalNotDelivered":       exitcode.GoalNotDelivered,
 		"workspaceNotRunning":    exitcode.WorkspaceNotRunning,
 		"workspaceNotFound":      exitcode.Retryable,
 		"connectionLost":         exitcode.ConnectionLost,

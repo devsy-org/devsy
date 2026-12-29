@@ -136,6 +136,17 @@ Treat the change as delivered only if `matches` is `true` and `outcome` is
 `delivered`. With the default `auto` format, non-terminal stdout now gets JSON.
 Scripts that relied on the old prose can pass `--result-format text`.
 
+For a shell check that requires delivery, use:
+
+```sh
+devsy agent verify "$evidence_dir" --require-delivered --result-format json --no-status
+```
+
+This flag keeps the same JSON verdict. Exit `0` requires both matching evidence
+and a `delivered` outcome. Exit `3` means the evidence matches but the recorded
+outcome is not `delivered`. Evidence problems still take precedence (exit `2`),
+and record errors still exit `1` without a verdict.
+
 ## Read a pool job
 
 On the Linux host running the [pool](../coding-agents/agent-pools), use

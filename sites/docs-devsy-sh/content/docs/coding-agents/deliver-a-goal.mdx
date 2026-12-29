@@ -203,6 +203,10 @@ exits nonzero and prints no verdict. Count a change as delivered only when
 `matches` is `true` and `outcome` is `delivered`. Evidence can also match a
 `rejected` or `needs_person` record.
 
+Use `devsy agent verify <folder> --require-delivered` when your script should
+continue only for a delivered change with matching evidence. It exits `3` for
+matching evidence of any other outcome. It does not deploy or recheck the site.
+
 ## When Devsy stops and asks
 
 - Nothing could show that the goal was met, or every goal check already passes. A planner's check that already passes is kept as a guard instead.

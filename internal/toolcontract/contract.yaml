@@ -89,7 +89,8 @@ commands:
   agent keep:
     branch: string ""
     source: string ""
-  agent verify: {}
+  agent verify:
+    require-delivered: bool "false"
   pool list: {}
   pool status:
     request-id: string ""
@@ -101,6 +102,7 @@ exitCodes:
   success: 0
   failure: 1
   goalEvidenceMismatch: 2
+  goalNotDelivered: 3
   workspaceNotRunning: 69
   workspaceNotFound: 75
   connectionLost: 76

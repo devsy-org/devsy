@@ -20,11 +20,12 @@ import (
 )
 
 const (
-	verifyChild = "agent-verify-test-child"
-	recordName  = "record.json"
-	recordID    = "check-evidence"
-	changedFile = "check.log"
-	removedFile = "report.txt"
+	verifyChild     = "agent-verify-test-child"
+	requireDelivery = "--require-delivered"
+	recordName      = "record.json"
+	recordID        = "check-evidence"
+	changedFile     = "check.log"
+	removedFile     = "report.txt"
 )
 
 func TestMain(m *testing.M) {
@@ -41,10 +42,11 @@ type verifyOutput struct {
 	exit   int
 }
 
-func runVerify(t *testing.T, dir, format string) verifyOutput {
+func runVerify(t *testing.T, dir, format string, flags ...string) verifyOutput {
 	t.Helper()
 	home := t.TempDir()
 	args := []string{verifyChild, "agent", "verify", dir, "--no-status"}
+	args = append(args, flags...)
 	if format != "" {
 		args = append(args, "--result-format", format)
 	}
@@ -117,6 +119,31 @@ func TestAgentVerifyMatchingEvidence(t *testing.T) {
 	}
 }
 
+func TestAgentVerifyRequiresDeliveryOnlyOnRequest(t *testing.T) {
+	for _, outcome := range []string{goal.OutcomeDelivered, goal.OutcomeRejected, goal.OutcomeNeedsPerson, "new_outcome"} {
+		t.Run(outcome, func(t *testing.T) {
+			dir := writeVerificationFixture(t, outcome)
+			plain := runVerify(t, dir, "json")
+			require.Zero(t, plain.exit)
+			gated := runVerify(t, dir, "json", requireDelivery)
+			require.JSONEq(t, plain.stdout, gated.stdout)
+			text := runVerify(t, dir, "text", requireDelivery)
+			require.Equal(t, gated.exit, text.exit)
+			if outcome == goal.OutcomeDelivered {
+				require.Zero(t, gated.exit)
+				require.Equal(t, "The record matches its evidence.\n", text.stdout)
+			} else {
+				require.Equal(t, 3, gated.exit)
+				require.Contains(t, text.stdout, "not delivered ("+outcome+")")
+			}
+			require.NoError(t, os.Remove(filepath.Join(dir, removedFile)))
+			mismatch := runVerify(t, dir, "", requireDelivery)
+			require.Equal(t, 2, mismatch.exit)
+			require.False(t, decodeVerification(t, mismatch.stdout).Matches)
+		})
+	}
+}
+
 func TestAgentVerifyReportsAllMismatches(t *testing.T) {
 	dir := writeVerificationFixture(t, goal.OutcomeDelivered)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, changedFile), []byte("changed"), 0o600))
@@ -166,10 +193,12 @@ func TestAgentVerifyRecordErrors(t *testing.T) {
 					os.WriteFile(filepath.Join(dir, recordName), []byte(tc.raw), 0o600),
 				)
 			}
-			got := runVerify(t, dir, "json")
-			assert.Equal(t, 1, got.exit, "%s", got.stderr)
-			assert.Empty(t, got.stdout)
-			assert.Contains(t, got.stderr, tc.want)
+			for _, flags := range [][]string{nil, {requireDelivery}} {
+				got := runVerify(t, dir, "json", flags...)
+				assert.Equal(t, 1, got.exit, "%s", got.stderr)
+				assert.Empty(t, got.stdout)
+				assert.Contains(t, got.stderr, tc.want)
+			}
 		})
 	}
 }
