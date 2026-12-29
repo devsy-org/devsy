@@ -134,11 +134,15 @@ result=$(devsy pool wait my-agents <session-id> --result-format json) &&
   printf '%s' "$result" | jq -e '.end_reason == "completed" and .exit_code == 0'
 ```
 
-`end_reason` is the job's outcome. `state` describes the workspace, which can
-still be `reclaiming` or `orphaned` while cleanup is pending, so `pool wait`
-does not wait for `deleted`. Some older records show an ended session without an
-`end_reason`. `pool wait` returns those immediately too; treat their outcome as
-unknown.
+`completed` means the program exited, even if it exited with an error. Check
+`exit_code` for success. If a job was interrupted or timed out, its record can
+have `end_reason` set to `interrupted` or `job_timeout` without an `exit_code`.
+The `pool run` command reports 130 or 124 in those cases.
+
+`state` describes the workspace. It can still be `reclaiming` or `orphaned`
+while cleanup is pending, so `pool wait` does not wait for `deleted`. Some
+older records show an ended session without an `end_reason`. `pool wait`
+returns those immediately too. Treat their outcome as unknown.
 
 ## Give an agent an API key
 
