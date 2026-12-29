@@ -1,0 +1,21 @@
+{
+  "id": "sdk-evidence-example",
+  "outcome": "delivered",
+  "writer": "fixture-writer",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "attempts": 1,
+  "gates": [
+    {
+      "attempt": 1,
+      "name": "local check",
+      "checker": "host",
+      "passed": true,
+      "evidence": [
+        {
+          "path": "check output.txt",
+          "sha256": "c6b9ef18c4dcb1476b486467d448ef6967aa414837cfa1c6c512598965191045"
+        }
+      ]
+    }
+  ]
+}

@@ -11,3 +11,25 @@ to one SDK's behavior fails until the case and the other SDKs match it.
 | `replies` | What the fake CLI prints and how it exits, one per run |
 | `calls` | The arguments of each run, in order |
 | `result`, `error`, `stderr` | What the caller must see |
+
+## Verify evidence with the real CLI
+
+These opt-in tests call `devsy agent verify` on a copy of the shared
+[`goal-evidence`](testdata/goal-evidence/) fixture in a temporary path with spaces.
+They check delivery, matching non-delivery, changed and missing evidence, and
+unreadable records. They do not need a workspace, Docker, a registry, a provider
+or credentials.
+
+With the SDK test dependencies installed, run these commands from the repository
+root. Point `DEVSY_SDK_E2E_BINARY` at the absolute path to a built Devsy CLI
+(1.39.0 or later):
+
+```sh
+export DEVSY_SDK_E2E_BINARY=/absolute/path/to/devsy
+(cd sdk/go && go test -count=1 -run '^TestVerifyGoalCLI' .)
+(cd sdk/typescript && node --test test/verify-goal-cli.test.ts)
+(cd sdk/python && uv run pytest tests/test_verify_goal_cli.py)
+```
+
+These commands run only the evidence tests. Unset `DEVSY_SDK_E2E_BINARY`
+to check that they skip.
