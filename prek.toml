@@ -101,7 +101,7 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/commitizen-tools/commitizen"
-rev = "v4.19.2"
+rev = "v4.20.1"
 hooks = [
   {
     id = "commitizen",
