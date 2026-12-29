@@ -137,7 +137,11 @@ func (c rerunCommand) run(ctx context.Context, opts rerunOptions) error {
 	if err != nil {
 		return err
 	}
-	c.report(run, plan, opts.dryRun)
+	action := "rerunning"
+	if opts.dryRun {
+		action = "dry run: would rerun"
+	}
+	c.report(run, plan, action)
 	if !plan.rerun || opts.dryRun {
 		return nil
 	}
@@ -334,16 +338,18 @@ func (c rerunCommand) skipSuperseded(
 	return plan, nil
 }
 
-func (c rerunCommand) report(run ghRun, plan rerunPlan, dryRun bool) {
+func (c rerunCommand) report(run ghRun, plan rerunPlan, action string) {
 	if !plan.rerun {
 		_, _ = fmt.Fprintf(c.stdout, "run %d: no rerun: %s\n", run.ID, plan.reason)
 		return
 	}
-	action := "rerunning"
-	if dryRun {
-		action = "dry run: would rerun"
-	}
-	_, _ = fmt.Fprintf(c.stdout, "::notice::run %d: %s failed jobs: %s\n", run.ID, action, plan.reason)
+	_, _ = fmt.Fprintf(
+		c.stdout,
+		"::notice::run %d: %s failed jobs: %s\n",
+		run.ID,
+		action,
+		plan.reason,
+	)
 	for _, job := range plan.jobs {
 		_, _ = fmt.Fprintf(c.stdout, "  %s\n", logSafe(job))
 	}
