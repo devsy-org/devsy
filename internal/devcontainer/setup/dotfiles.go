@@ -90,6 +90,10 @@ func checkCustomDotfilesTarget(remoteUser, targetDir string) error {
 	if homeInfo, err := os.Stat(home); err == nil && os.SameFile(target, homeInfo) {
 		return fmt.Errorf("dotfiles target %s is the home directory", targetDir)
 	}
+	return checkDotfilesContents(targetDir)
+}
+
+func checkDotfilesContents(targetDir string) error {
 	entries, err := os.ReadDir(targetDir)
 	if err != nil {
 		return fmt.Errorf("read dotfiles target: %w", err)
