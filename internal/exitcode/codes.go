@@ -6,6 +6,7 @@ const (
 	Failure = 1
 
 	GoalEvidenceMismatch = 2
+	GoalNotDelivered     = 3
 
 	// Retryable marks a transient failure the caller may retry (sysexits EX_TEMPFAIL).
 	Retryable = 75

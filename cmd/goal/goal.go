@@ -400,21 +400,29 @@ func printRecord(out io.Writer, record *goal.Record) {
 	_, _ = fmt.Fprintf(out, "Evidence: %s in the repository\n", record.EvidenceRef)
 }
 
+type verifyCmd struct {
+	requireDelivered bool
+}
+
 func NewVerifyCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return &cobra.Command{
+	var cmd verifyCmd
+	c := &cobra.Command{
 		Use:   "verify <evidence folder>",
 		Short: "Check that the record of an agent run still matches its evidence",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			return verify(
+			return cmd.run(
 				args[0],
 				resultOutput{out: c.OutOrStdout(), format: globalFlags.ResultFormat},
 			)
 		},
 	}
+	c.Flags().BoolVar(&cmd.requireDelivered, "require-delivered", false,
+		"Exit 3 if the evidence matches but the goal was not delivered")
+	return c
 }
 
-func verify(dir string, result resultOutput) error {
+func (cmd verifyCmd) run(dir string, result resultOutput) error {
 	mode, err := output.ResolveMode(result.format)
 	if err != nil {
 		return err
@@ -423,20 +431,31 @@ func verify(dir string, result resultOutput) error {
 	if err != nil {
 		return err
 	}
-	if err := showVerification(result.out, verdict, mode); err != nil {
+	if err := cmd.showVerification(result.out, verdict, mode); err != nil {
 		return err
 	}
 	if !verdict.Matches {
 		return &clierr.CommandExitError{Code: exitcode.GoalEvidenceMismatch}
 	}
+	if cmd.requireDelivered && verdict.Outcome != goal.OutcomeDelivered {
+		return &clierr.CommandExitError{Code: exitcode.GoalNotDelivered}
+	}
 	return nil
 }
 
-func showVerification(out io.Writer, verdict goal.Verification, mode string) error {
+func (cmd verifyCmd) showVerification(out io.Writer, verdict goal.Verification, mode string) error {
 	if mode == output.ModeJSON {
 		return json.NewEncoder(out).Encode(verdict)
 	}
 	if verdict.Matches {
+		if cmd.requireDelivered && verdict.Outcome != goal.OutcomeDelivered {
+			_, err := fmt.Fprintf(
+				out,
+				"The evidence matches, but the goal was not delivered (%s).\n",
+				batch.Printable(verdict.Outcome),
+			)
+			return err
+		}
 		_, err := fmt.Fprintln(out, "The record matches its evidence.")
 		return err
 	}

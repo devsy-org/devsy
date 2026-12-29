@@ -143,6 +143,30 @@ func verifyTamperedCopy(ctx context.Context, f *framework.Framework, record goal
 	))
 }
 
+var _ = ginkgo.Describe("delivery verification", ginkgo.Label("goal"), func() {
+	ginkgo.It("distinguishes intact rejected evidence from a delivery", func(ctx context.Context) {
+		dir := ginkgo.GinkgoT().TempDir()
+		ginkgo.GinkgoT().Setenv("DEVSY_HOME", ginkgo.GinkgoT().TempDir())
+		record := goal.Record{ID: "review", Outcome: goal.OutcomeRejected}
+		data, err := json.Marshal(record)
+		framework.ExpectNoError(err)
+		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, "record.json"), data, 0o600))
+		f := framework.NewDefaultFramework("bin")
+		record.EvidenceDir = dir
+		before := verify(ctx, f, record, 0)
+		stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
+			"agent", "verify", dir, "--require-delivered", "--result-format", "json", "--no-status",
+		})
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		gomega.Expect(ok).To(gomega.BeTrue(), stderr)
+		gomega.Expect(exit.ExitCode()).To(gomega.Equal(3), stderr)
+		var verdict goal.Verification
+		framework.ExpectNoError(json.Unmarshal([]byte(stdout), &verdict))
+		gomega.Expect(verdict).To(gomega.Equal(before))
+		gomega.Expect(verdict.Matches).To(gomega.BeTrue())
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+})
+
 var _ = ginkgo.Describe(
 	"devsy agent run test suite",
 	ginkgo.Label("goal"),
