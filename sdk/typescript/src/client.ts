@@ -23,6 +23,10 @@ export interface CallOptions {
   signal?: AbortSignal
 }
 
+export interface PoolWaitOptions extends CallOptions {
+  timeoutMs?: number
+}
+
 export interface UpOptions extends CallOptions {
   log?: Sink
   trustSource?: boolean
@@ -363,7 +367,7 @@ export class Client {
     session: string,
     call: CallOptions = {},
   ): Promise<PoolSession> {
-    return this.readPoolSession(["--", pool, session], call)
+    return this.readPoolSession(["status", "--", pool, session], call)
   }
 
   async poolStatusByRequest(
@@ -372,15 +376,46 @@ export class Client {
     call: CallOptions = {},
   ): Promise<PoolSession> {
     if (!requestId) throw new Error("a request ID is required")
-    return this.readPoolSession([`--request-id=${requestId}`, "--", pool], call)
+    return this.readPoolSession(
+      ["status", `--request-id=${requestId}`, "--", pool],
+      call,
+    )
+  }
+
+  async poolWait(
+    pool: string,
+    session: string,
+    options: PoolWaitOptions = {},
+  ): Promise<PoolSession> {
+    if (!pool || !session) {
+      throw new Error("a pool name and session ID are required")
+    }
+    return this.readPoolSession(
+      [...poolWaitArgs(options), "--", pool, session],
+      options,
+    )
+  }
+
+  async poolWaitByRequest(
+    pool: string,
+    requestId: string,
+    options: PoolWaitOptions = {},
+  ): Promise<PoolSession> {
+    if (!pool || !requestId) {
+      throw new Error("a pool name and request ID are required")
+    }
+    return this.readPoolSession(
+      [...poolWaitArgs(options), `--request-id=${requestId}`, "--", pool],
+      options,
+    )
   }
 
   private async readPoolSession(
-    selector: string[],
+    args: string[],
     call: CallOptions,
   ): Promise<PoolSession> {
     const out = await this.invoke({
-      args: ["pool", "status", ...selector],
+      args: ["pool", ...args],
       signal: call.signal,
     })
     return poolSession(JSON.parse(out))
@@ -801,6 +836,13 @@ export class Client {
   private credentialsFlag(): string {
     return `--no-host-credentials=${!this.options.shareHostCredentials}`
   }
+}
+
+function poolWaitArgs({ timeoutMs = 0 }: PoolWaitOptions): string[] {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) {
+    throw new Error("wait timeout must be a nonnegative number of milliseconds")
+  }
+  return timeoutMs > 0 ? ["wait", `--timeout=${timeoutMs}ms`] : ["wait"]
 }
 
 function poolSession(record: PoolRecord): PoolSession {

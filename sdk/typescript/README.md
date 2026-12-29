@@ -90,6 +90,17 @@ If you stored only the request key you submitted with, use
 `client.poolStatusByRequest("builds", key)`. It reads status and never submits
 work.
 
+Use `await client.poolWait("builds", id, options)` to wait for a session, or
+`await client.poolWaitByRequest("builds", key, options)` if you stored the
+request key. Both require Devsy 1.39.0 or later and return a `PoolSession`.
+If the job exits 7, `exitCode` is 7 and the call succeeds. If the CLI cannot find
+the job or the wait times out, the call rejects instead.
+
+Set `options` to `{ timeoutMs: 1500 }` to give the CLI 1.5 seconds. Use whole
+milliseconds; zero or omission leaves the CLI wait unlimited. You can still
+pass an `AbortSignal` as `signal` to stop the local CLI process. Waiting,
+timing out and aborting do not submit or cancel the job.
+
 ## Security
 
 The defaults and limits are the same as in the

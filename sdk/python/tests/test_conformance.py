@@ -99,6 +99,16 @@ OPERATIONS: dict[str, Operation] = {
     "poolStatusByRequest": lambda c, i, _: pool_fields(
         c.pool_status_by_request(i["name"], i["requestId"])
     ),
+    "poolWait": lambda c, i, _: pool_fields(
+        c.pool_wait(
+            i["name"], i.get("session", ""), wait_timeout_ms=i.get("timeoutMs", 0)
+        )
+    ),
+    "poolWaitByRequest": lambda c, i, _: pool_fields(
+        c.pool_wait_by_request(
+            i["name"], i.get("requestId", ""), wait_timeout_ms=i.get("timeoutMs", 0)
+        )
+    ),
     "agentStart": lambda c, i, _: fields(
         c.agent_start(i["name"], i.get("task", ""), i.get("agent", ""))
     ),
@@ -186,6 +196,17 @@ def test_agent_task_accepts_legacy_positional_arguments() -> None:
     assert task.options == ("yes", "no")
     assert task.turn is None
     assert task.exit_code is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")
+def test_pool_wait_preserves_client_timeout(tmp_path: Path) -> None:
+    (tmp_path / "replies.json").write_text(json.dumps([{"delay": 5}]))
+    env = {**os.environ, "FAKE_DEVSY_DIR": str(tmp_path)}
+    client = Client(binary=fake(tmp_path), env=env)
+    with pytest.raises(TimeoutError, match="devsy did not finish"):
+        client.pool_wait_by_request(
+            "builds", "request", wait_timeout_ms=1500, timeout=0.05
+        )
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")
