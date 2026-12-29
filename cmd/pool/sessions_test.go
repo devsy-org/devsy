@@ -116,18 +116,23 @@ func TestPoolListShowsOutcomeSeparatelyFromCleanup(t *testing.T) {
 }
 
 func TestPoolStatusSelectors(t *testing.T) {
+	requests := serveWaitReplies(t, waitReply("deleted", ""))
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
+		{[]string{sessionsTestPool}, "arg(s)"},
 		{[]string{sessionsTestPool, "--request-id="}, "must not be empty"},
 		{[]string{sessionsTestPool, sessionsTestID, "--request-id=job"}, "not both"},
 		{[]string{"--request-id=job"}, "arg(s)"},
 	} {
-		out, err := executeSessionCLI(t, append([]string{sessionStatusOp}, tc.args...)...)
-		require.Empty(t, out)
-		require.ErrorContains(t, err, tc.want)
+		for _, command := range []string{sessionStatusOp, waitCommandName} {
+			out, err := executeSessionCLI(t, append([]string{command}, tc.args...)...)
+			require.Empty(t, out)
+			require.ErrorContains(t, err, tc.want)
+		}
 	}
+	require.Empty(t, requests)
 }
 
 func TestPoolSessionsCancel(t *testing.T) {

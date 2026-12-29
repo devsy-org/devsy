@@ -19,7 +19,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const waitPoolName = "agents"
+const (
+	waitPoolName = "agents"
+	waitJobKey   = "build"
+)
 
 type waitBackend struct {
 	providertest.Fake
@@ -110,14 +113,23 @@ func waitWhileBusy(t *testing.T, b *waitBackend, file string, code int) string {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		opts := runOptions{file: file, agent: testAgent, key: "build"}
+		opts := runOptions{file: file, agent: testAgent, key: waitJobKey}
 		done <- opts.run(ctx, waitPoolName, runOutput{stdout: io.Discard, stderr: io.Discard})
 	}()
 	select {
 	case id := <-started:
-		out, err := executeSessionCLI(t, waitCommandName, waitPoolName, id, "--timeout=100ms")
+		out, err := executeSessionCLI(
+			t,
+			waitCommandName,
+			waitPoolName,
+			"--request-id="+waitJobKey,
+			"--timeout=100ms",
+		)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		require.Empty(t, out)
+		out, err = executeSessionCLI(t, sessionStatusOp, waitPoolName, id, "--result-format=text")
+		require.NoError(t, err)
+		require.Contains(t, out, "State: busy")
 		close(release)
 		err = <-done
 		if code == 0 {
@@ -138,7 +150,13 @@ func waitWhileBusy(t *testing.T, b *waitBackend, file string, code int) string {
 
 func waitForStoredSession(t *testing.T, id string) session.Session {
 	t.Helper()
-	out, err := executeSessionCLI(t, waitCommandName, waitPoolName, id, "--result-format=json")
+	out, err := executeSessionCLI(
+		t,
+		waitCommandName,
+		waitPoolName,
+		"--request-id="+waitJobKey,
+		"--result-format=json",
+	)
 	require.NoError(t, err)
 	var record session.Session
 	require.NoError(t, json.Unmarshal([]byte(out), &record))

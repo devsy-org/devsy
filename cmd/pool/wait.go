@@ -23,14 +23,15 @@ const (
 func newWaitCmd(resultFormat *string) *cobra.Command {
 	var timeout time.Duration
 	cmd := &cobra.Command{
-		Use:          waitCommandName + " <pool> <session>",
+		Use:          waitCommandName + " <pool> [<session>]",
 		Short:        "Wait for a pool session's outcome",
-		Args:         cobra.ExactArgs(2),
+		Args:         statusArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runWait(cmd, args, *resultFormat, timeout)
 		},
 	}
+	addRequestIDFlag(cmd)
 	cliflags.Add(cmd, cliflags.Duration(&timeout, names.Timeout, 0,
 		"Longest time to wait; 0 means no limit"))
 	return cmd
@@ -51,7 +52,7 @@ func runWait(cmd *cobra.Command, args []string, format string, timeout time.Dura
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	record, err := waitForOutcome(ctx, args[0], args[1])
+	record, err := waitForOutcome(ctx, args[0], requestForSession(cmd, args, sessionStatusOp))
 	if err != nil {
 		return err
 	}
@@ -62,22 +63,37 @@ func runWait(cmd *cobra.Command, args []string, format string, timeout time.Dura
 	return result.writeText(cmd.OutOrStdout())
 }
 
-func waitForOutcome(ctx context.Context, pool, id string) (*session.Session, error) {
-	req := sessionRequest{Version: 1, Op: sessionStatusOp, Session: id}
+func waitForOutcome(
+	ctx context.Context,
+	pool string,
+	req sessionRequest,
+) (*session.Session, error) {
 	for {
 		record, err := querySessionRecord(ctx, pool, req)
 		switch {
-		case err == nil && sessionEnded(record):
+		case err != nil:
+			if ctx.Err() == nil {
+				return nil, err
+			}
+		case sessionEnded(record):
 			return record, nil
-		case err != nil && ctx.Err() == nil:
-			return nil, err
+		case req.RequestID != "":
+			req.Session = record.ID
+			req.RequestID = ""
 		}
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for session %s: %w", id, ctx.Err())
+			return nil, waitContextError(ctx, req)
 		case <-time.After(sessionPollInterval):
 		}
 	}
+}
+
+func waitContextError(ctx context.Context, req sessionRequest) error {
+	if req.RequestID != "" {
+		return fmt.Errorf("wait for request ID %s: %w", req.RequestID, ctx.Err())
+	}
+	return fmt.Errorf("wait for session %s: %w", req.Session, ctx.Err())
 }
 
 func querySessionRecord(
