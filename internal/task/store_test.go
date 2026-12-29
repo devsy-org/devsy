@@ -16,6 +16,24 @@ const workspaceOne = "ws-1"
 
 const testProcessIdentity = "sess-1"
 
+func TestReconcileTaskStopsWaitingForBusyStateLock(t *testing.T) {
+	writer := newTestStore(t)
+	reader, err := NewStoreAt(writer.dir)
+	require.NoError(t, err)
+	tk := createTaskWith(t, writer, CreateOptions{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	reader.afterStateLockBlockedHook = cancel
+	err = writer.withLock(tk.ID(), func() error {
+		_, readErr := reader.ReconcileTask(ctx, tk.ID())
+		return readErr
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	state, err := writer.Get(tk.ID())
+	require.NoError(t, err)
+	require.Equal(t, StatusPending, state.Status)
+}
+
 func TestGetWaitsForWriterWhenRecordTemporarilyMissing(t *testing.T) {
 	assertTaskReadWaitsForWriter(t, func(path string) func() {
 		previous := path + ".previous"

@@ -311,7 +311,7 @@ func (cmd *UpCmd) registerWorkspaceRuntimeFlags(upCmd *cobra.Command) {
 		),
 		flags.Bool(&cmd.Detach, names.Detach, false,
 			"Submit the workspace for provisioning and return immediately; "+
-				"poll progress with 'workspace task get <id>' or 'workspace task logs <id> -f'").
+				"use 'workspace operation wait <id>' or 'workspace operation logs <id> -f'").
 			Shorthand("d"),
 		flags.String(&cmd.WaitFor, names.WaitFor, "",
 			"Lifecycle command to finish before returning, so that its failure fails up: "+

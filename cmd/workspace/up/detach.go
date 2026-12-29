@@ -104,7 +104,8 @@ func (cmd *UpCmd) renderDetachedTask(t *task.Task, runID string) error {
 		return config2.WriteTaskRunJSON(cmd.stdout(), t.ID(), runID)
 	}
 	_, err = fmt.Fprintf(cmd.stdout(),
-		"Submitted task %s. Poll with 'workspace task get %s' or 'workspace task logs %s -f'.\n",
+		"Submitted task %s. Wait with 'devsy workspace operation wait %s' or "+
+			"follow progress with 'devsy workspace operation logs %s -f'.\n",
 		t.ID(), t.ID(), t.ID())
 	if err == nil && runID != "" {
 		_, err = fmt.Fprintf(cmd.stdout(),

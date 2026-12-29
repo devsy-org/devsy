@@ -30,6 +30,25 @@ Without `--no-status`, `up`, `stop` and `delete` also print one JSON object per 
 
 `workspace status` returns `state` as `Running`, `Stopped`, `Busy` or `NotFound`.
 
+## Wait for a background start
+
+`workspace up --detach --result-format json` returns a task object. Save its
+`id`. To wait for the result without streaming logs or starting a second job:
+
+```sh
+devsy workspace operation wait "$id" --timeout 10m --result-format json
+```
+
+On success, stdout contains one `result` object like the final line of
+`workspace up`. On failure, read the error on stderr. A timeout or interrupt
+stops the wait and leaves the operation running. Wait again with the same ID,
+or use `devsy workspace operation logs "$id" --follow` to see progress.
+Omitting `--timeout` or passing `0` waits without a deadline.
+
+The result covers `workspace up`. Later lifecycle hooks can still be running.
+Use `devsy workspace logs --source setup --run "$run_id"` with the returned
+`runId` when you need the hook results.
+
 ## Follow changes
 
 Instead of asking for the status again and again, keep one process running and read what changes. This needs Devsy 1.38.0 or later.
