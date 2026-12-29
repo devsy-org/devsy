@@ -37,19 +37,26 @@ func NewTaskCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 
 type taskListCmd struct {
 	*flags.GlobalFlags
+	workspace string
 }
 
 func newTaskListCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &taskListCmd{GlobalFlags: globalFlags}
-	return &cobra.Command{
+	list := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "List background operations",
 		Args:    cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(c *cobra.Command, _ []string) error {
+			if c.Flags().Changed(names.Workspace) && cmd.workspace == "" {
+				return fmt.Errorf("%s must not be empty", names.Flag(names.Workspace))
+			}
 			return cmd.run()
 		},
 	}
+	cliflags.Add(list, cliflags.String(&cmd.workspace, names.Workspace, "",
+		"Only list operations recorded for this workspace ID"))
+	return list
 }
 
 func (cmd *taskListCmd) run() error {
@@ -62,7 +69,7 @@ func (cmd *taskListCmd) run() error {
 	if err != nil {
 		return err
 	}
-	states, err := store.List()
+	states, err := cmd.states(store)
 	if err != nil {
 		return err
 	}
@@ -82,6 +89,13 @@ func (cmd *taskListCmd) run() error {
 	}
 	table.Print([]string{"ID", "Status", "Command", "Workspace"}, rows)
 	return nil
+}
+
+func (cmd *taskListCmd) states(store *task.Store) ([]*task.State, error) {
+	if cmd.workspace != "" {
+		return store.ForWorkspace(cmd.workspace, "")
+	}
+	return store.List()
 }
 
 type taskGetCmd struct {
