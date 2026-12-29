@@ -99,7 +99,13 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 				return call("operation_status", task)["done"]
 			}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).
 				Should(gomega.BeTrue())
-			gomega.Expect(call("operation_status", task)["status"]).To(gomega.Equal("succeeded"))
+			status := call("operation_status", task)
+			gomega.Expect(status["status"]).To(gomega.Equal("succeeded"))
+			gomega.Expect(status["run_id"]).NotTo(gomega.BeEmpty())
+			logs := call("workspace_setup_logs", map[string]any{
+				argName: name, "run_id": status["run_id"],
+			})
+			gomega.Expect(logs["run_id"]).To(gomega.Equal(status["run_id"]))
 			gomega.Expect(state()).To(gomega.Equal("Running"))
 			call("workspace_delete", map[string]any{argName: name})
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))

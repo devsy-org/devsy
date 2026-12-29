@@ -64,11 +64,13 @@ These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default
 
 Background tasks, `workspace_setup_logs`, and `stdin` for `workspace_exec` need Devsy 1.31.0 or later.
 
-Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get a `operation_id` back at once. Poll `operation_status` until `done` is true, and read `operation_logs` to see what the build is doing. These are the same tasks that `devsy workspace operation list` shows.
+Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get an `operation_id` back at once. Poll `operation_status` until `done` is true, and read `operation_logs` to see what the build is doing. These are the same tasks that `devsy workspace operation list` shows.
+
+`operation_status` includes `run_id` when the setup run is known. Pass it with `name` to `workspace_setup_logs` to read that operation's history even after a restart. Without `run_id`, the tool selects the latest run at the start of each call. All pages in one response come from the same run.
 
 ## Hooks that finish later
 
-`postCreateCommand` and later hooks can still be running after create returns, so a successful create does not mean they passed. Call `workspace_setup_logs` until `done` is true and check `failed`, which also covers canceled steps and steps left in `completion_unknown` because nothing can report their result anymore. If `incomplete` is true, some logs were not captured, so do not treat a result without failures as proof of success. Each step reports its state, exit code, and newest output.
+`postCreateCommand` and later hooks can still be running after create returns, so a successful create does not mean they passed. Call `workspace_setup_logs` until `done` is true and check `failed`, which also covers canceled steps and steps left in `completion_unknown` because nothing can report their result anymore. If `incomplete` is true, some logs were not captured, so do not treat a result without failures as proof of success. Each step reports its state, exit code, and newest output. The MCP tool reports `incomplete` if it reaches its page limit before the read finishes.
 
 ## Machine size and expiry
 

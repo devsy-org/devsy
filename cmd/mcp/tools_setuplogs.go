@@ -26,6 +26,7 @@ const (
 
 type setupLogsInput struct {
 	Name     string `json:"name"                jsonschema:"required"`
+	RunID    string `json:"run_id,omitempty"`
 	Hook     string `json:"hook,omitempty"`
 	MaxBytes int    `json:"max_bytes,omitempty"`
 }
@@ -54,12 +55,12 @@ func registerSetupLogsTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 		Name:        "workspace_setup_logs",
 		Annotations: readOnlyTool(),
 		Description: "Get the result and output of each build and lifecycle step from the " +
-			"latest create or start of a workspace. postCreateCommand and later hooks " +
-			"can still be running, or have failed, after create returns success: poll " +
-			"until 'done' is true and check 'failed'. If 'incomplete' is true, a result " +
-			"without failures is not proof of success. 'hook' selects one step such as " +
-			"postCreateCommand; 'max_bytes' is the newest output kept per step, " +
-			"default 4096.",
+			"latest create or start of a workspace, or select an exact run with 'run_id'. " +
+			"postCreateCommand and later hooks can still be running, or have failed, " +
+			"after create returns success: poll until 'done' is true and check 'failed'. " +
+			"If 'incomplete' is true, a result without failures is not proof of success. " +
+			"'hook' selects one step such as postCreateCommand; 'max_bytes' is the newest " +
+			"output kept per step, default 4096.",
 	}, safeHandler(func(
 		ctx context.Context, _ *sdkmcp.CallToolRequest, in setupLogsInput,
 	) (*sdkmcp.CallToolResult, any, error) {
@@ -77,6 +78,7 @@ func setupLogsArgs(g *flags.GlobalFlags, in setupLogsInput, after string) []stri
 		{names.Source, "setup"},
 		{names.ResultFormat, "json"},
 		{names.Context, g.Context},
+		{"run", in.RunID},
 		{"hook", in.Hook},
 		{"after", after},
 	} {
@@ -96,6 +98,9 @@ func handleSetupLogs(
 	if strings.HasPrefix(in.Name, "-") {
 		return setupLogsOutput{}, errors.New("name must not start with '-'")
 	}
+	if in.RunID == "latest" {
+		return setupLogsOutput{}, errors.New("run_id must be an exact run ID")
+	}
 	executable, err := os.Executable()
 	if err != nil {
 		return setupLogsOutput{}, err
@@ -103,19 +108,39 @@ func handleSetupLogs(
 	ctx, cancel := context.WithTimeout(ctx, setupLogsTimeout)
 	defer cancel()
 
+	return collectSetupLogs(
+		in,
+		func(selected setupLogsInput, after string) (*workspacelogs.ReadResponse, error) {
+			return readSetupPage(ctx, executable, setupLogsArgs(g, selected, after))
+		},
+	)
+}
+
+func collectSetupLogs(
+	in setupLogsInput,
+	read func(setupLogsInput, string) (*workspacelogs.ReadResponse, error),
+) (setupLogsOutput, error) {
 	steps := newSetupSteps(in.MaxBytes)
 	after := ""
 	for range setupLogsMaxPages {
-		page, err := readSetupPage(ctx, executable, setupLogsArgs(g, in, after))
+		page, err := read(in, after)
 		if err != nil {
 			return setupLogsOutput{}, err
 		}
+		if page.Run.RunID == "" || in.RunID != "" && in.RunID != page.Run.RunID {
+			return setupLogsOutput{}, fmt.Errorf(
+				"setup logs returned unexpected run ID %q",
+				page.Run.RunID,
+			)
+		}
+		in.RunID = page.Run.RunID
 		steps.add(page)
 		if !page.HasMore {
-			break
+			return steps.result(), nil
 		}
 		after = page.NextCursor
 	}
+	steps.incomplete = true
 	return steps.result(), nil
 }
 
