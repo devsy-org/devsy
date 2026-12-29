@@ -56,21 +56,21 @@ answers its question, `agent_diff` shows what it changed and `agent_keep` keeps 
 result, with `branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
-`client.agent_wait(workspace, name, timeout=60)` waits for a specific task.
-Both IDs are required. It returns the final `AgentTask`, including `question`
-and `question_id` when the task is waiting. Pass `question_id` to `agent_answer`
-to answer that exact question. Failed, stopped, interrupted, and sign-in-required
-tasks are results as well; check `status` before acting. If the CLI cannot report
-a matching final task, the call raises an error. This needs a CLI that supports
-JSON output from `devsy agent wait`. The optional timeout is in seconds and
-stops the wait without stopping the agent.
-
 ## Verify a goal
 
 `client.verify_goal(dir)` checks that the record of a `devsy agent run` still
 matches the evidence in `dir` (experimental, Devsy 1.39.0 or later). A mismatch is
 a result, not an error. Treat a change as delivered only if `matches` is true and
 `outcome` is `delivered`.
+
+## Wait for a named task
+
+`client.agent_wait(workspace, name, timeout=60)` returns the observed `AgentTask`.
+Check `status`: a failed, stopped or interrupted task and a sign-in request
+are all results. For a waiting task, read `question` and pass `question_id` to
+`agent_answer`. A missing or mismatched result raises an error. The optional
+timeout is in seconds and stops the wait without stopping the agent. The CLI
+must support JSON output from `devsy agent wait`.
 
 ## Inspect a local pool
 
