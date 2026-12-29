@@ -10,6 +10,7 @@ func NewPoolCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Use:   "pool",
 		Short: "Manage pools of agent workspaces (experimental, Linux only)",
 	}
+	cmd.AddCommand(newSchemaCmd())
 	cmd.AddCommand(NewValidateCmd(globalFlags))
 	cmd.AddCommand(NewAuditCmd())
 	cmd.AddCommand(NewUpCmd(globalFlags))

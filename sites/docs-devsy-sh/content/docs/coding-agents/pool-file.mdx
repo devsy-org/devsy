@@ -1,0 +1,47 @@
+---
+title: "Check a pool file in your editor"
+sidebar_label: "Edit pool.yaml"
+---
+
+Use `devsy pool schema` to get field completions and catch mistakes as you edit [an agent pool](./agent-pools.mdx). The command writes a JSON Schema for the `pool.yaml` format your CLI understands. It works offline, without Docker or a running pool.
+
+## Connect your editor
+
+From the directory that holds `pool.yaml`, run:
+
+```sh
+devsy pool schema > pool.schema.json
+```
+
+If you use the Red Hat YAML extension in VS Code or another editor with the YAML language server, add this line at the top of `pool.yaml`:
+
+```yaml
+# yaml-language-server: $schema=./pool.schema.json
+```
+
+In other editors, associate `pool.yaml` with the local `pool.schema.json` file. Regenerate it when you upgrade Devsy. Pools are experimental, so two versions of the CLI can expect different fields.
+
+## Try a change
+
+Under `spec.capacity`, type `max` and ask for completions. You should see `maxConcurrent` and `maxQueued`. A misspelling such as `maxQueue` should give you a warning.
+
+| Field | What it controls |
+| --- | --- |
+| `metadata.name` | The name you use with `devsy pool run`. Use up to 32 lowercase letters or digits, with dashes between them. |
+| `spec.capacity.maxConcurrent` | How many jobs can run at once. The default is one. |
+| `spec.capacity.maxQueued` | How many more jobs may wait. By default a full pool refuses new jobs. |
+| `spec.lifecycle.ttl` | The lifetime of a session, including startup. The default is `8h`. |
+| `spec.lifecycle.jobTimeout` | How long a job may run. The default is `2h` or the session lifetime, whichever is shorter. |
+| `spec.workspace.limits` | [CPU, memory and process limits](../troubleshooting/pool-records.mdx) for each workspace. |
+| `spec.egress.allow` | Destinations a job may reach. Each entry names one host or one CIDR range. Ports default to `[443]`. |
+| `spec.agents` | Named commands available to `devsy pool run --agent`. At least one is required. |
+
+## Check the whole file
+
+```sh
+devsy pool validate -f pool.yaml
+```
+
+The editor checks the shape of the file. Devsy also checks how fields work together. For example, a `jobTimeout` of `2h` is a duration, but Devsy rejects it if you set `ttl` to `1h`.
+
+Validation does not start a workspace or check the host. For `pool up`, use the Docker provider on Linux and `inject` credentials only. Keep keys out of the file. See [Agent pools](./agent-pools.mdx) for the host requirements and how to reference a stored key.
