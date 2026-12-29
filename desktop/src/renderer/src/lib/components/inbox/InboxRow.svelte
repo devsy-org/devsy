@@ -27,7 +27,7 @@ import { reloadWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import { agentOptionLabel } from "$shared/agent-tasks.js"
 
-let { item }: { item: InboxItem } = $props()
+let { item, hidden = false }: { item: InboxItem; hidden?: boolean } = $props()
 
 const ICONS: Record<InboxKind, typeof Clock> = {
   question: MessageCircleQuestion,
@@ -156,7 +156,7 @@ function review() {
 }
 </script>
 
-<li data-slot="inbox-item" class="space-y-3 py-3">
+<li data-slot="inbox-item" class="space-y-3 py-3" {hidden}>
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
     <Icon class="size-4 shrink-0 {tone}" aria-hidden="true" />
     <a href="#{item.href}" class="w-36 shrink-0 truncate text-sm font-medium underline-offset-4 hover:underline">{item.title}</a>
