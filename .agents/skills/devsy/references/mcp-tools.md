@@ -109,11 +109,9 @@ the default. Provider status does not show workspace health.
 
 `provider_add.source` accepts a registry name (for example `docker` or
 `kubernetes`), a GitHub release URL, or a local provider configuration file
-path. Options are provider-specific strings. The MCP adapter forwards `--use`
-only when `use=true`, and the CLI add defaults to true, so omitting `use` or
-passing false can change the default. Check the default before and after.
-To keep the old default, use CLI `provider add --use=false`, which MCP
-cannot express. That path installs without initializing. Before you use the
-provider, run `provider init <configured-name>` with the required
-`--option KEY=VALUE` settings, then verify the provider status and default. CLI
-init does not change the default.
+path. Options are provider-specific strings. From Devsy 1.38.0, `provider_add`
+with `use: false` or no `use` installs without initializing or changing the
+default. On older or unknown servers, use `devsy provider add <source> --use=false`
+instead. Before using the provider, run `devsy provider init <configured-name>`
+in the CLI. Only request `use: true` when the user wants a new default.
+Check the default before and after setup.
