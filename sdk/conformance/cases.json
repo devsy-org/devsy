@@ -1441,6 +1441,65 @@
     }
   },
   {
+    "name": "verify keeps a matching request for a person distinct from delivery",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"needs_person\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "needs_person",
+      "matches": true,
+      "problems": []
+    }
+  },
+  {
+    "name": "verify refuses a mismatch with exit zero",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":false,\"problems\":[\"changed: a.txt\"]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
     "name": "verify refuses malformed output",
     "operation": "verifyGoal",
     "input": {
