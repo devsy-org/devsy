@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onDestroy, untrack } from "svelte"
 import { Button } from "$lib/components/ui/button/index.js"
+import { Input } from "$lib/components/ui/input/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import LogTable from "$lib/components/log/LogTable.svelte"
 import {
@@ -26,6 +27,7 @@ import {
   invocationStateLabel,
   invocationTitle,
   type LogRunSummary,
+  type LogStream,
   outputPresence,
   TranscriptBuilder,
   transcriptText,
@@ -59,6 +61,9 @@ let selectedRunId = $state<string | undefined>()
 let userSelected = $state(false)
 let selectedInvocation = $state<string | undefined>()
 let exporting = $state(false)
+let query = $state("")
+let streamFilter = $state<LogStream | "all">("all")
+let searchInput = $state<HTMLInputElement | null>(null)
 let reader = $state<RunReaderState>({
   records: [],
   complete: false,
@@ -120,6 +125,11 @@ $effect(() => {
 $effect(() => {
   if (userSelected && selectedRunId) return
   selectedRunId = pinnedRunId ?? runs[0]?.runId
+})
+
+$effect(() => {
+  void selectedRunId
+  clearFilters()
 })
 
 $effect(() => {
@@ -192,6 +202,26 @@ let transcript = $derived.by(() => {
   return builder.snapshot()
 })
 
+let pattern = $derived(
+  query
+    ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu")
+    : undefined,
+)
+let filtering = $derived(pattern !== undefined || streamFilter !== "all")
+let matches = $derived(
+  filtering
+    ? transcript.filter(
+        (line) =>
+          (streamFilter === "all" || line.stream === streamFilter) &&
+          (!pattern || pattern.test(line.text)),
+      )
+    : transcript,
+)
+let hasCombined = $derived(
+  streamFilter === "combined" ||
+    transcript.some((line) => line.stream === "combined"),
+)
+
 let notes = $derived(
   reader.run
     ? captureNotes(reader.run, reader.availability, reader.complete)
@@ -240,6 +270,16 @@ function selectRun(event: Event) {
   userSelected = true
   selectedInvocation = undefined
   selectedRunId = (event.currentTarget as HTMLSelectElement).value
+}
+
+function clearFilters() {
+  query = ""
+  streamFilter = "all"
+}
+
+function resetSearch() {
+  clearFilters()
+  searchInput?.focus()
 }
 
 function selectStep(view: InvocationView) {
@@ -368,6 +408,46 @@ async function exportRun() {
       </p>
     {/if}
 
+    {#if transcript.length > 0 || filtering}
+      <div class="space-y-1 px-[3px]" role="search" aria-label="Output filters">
+        <div class="flex flex-wrap items-center gap-2">
+          <Input
+            bind:ref={searchInput}
+            bind:value={query}
+            type="search"
+            aria-label="Search output"
+            placeholder="Search output"
+            maxlength={1024}
+            spellcheck={false}
+            class="h-8 w-auto flex-1 basis-40 text-sm"
+          />
+          <select
+            aria-label="Stream"
+            class="h-8 rounded-md border bg-background px-2 text-sm"
+            bind:value={streamFilter}
+          >
+            <option value="all">All streams</option>
+            <option value="stdout">stdout</option>
+            <option value="stderr">stderr</option>
+            {#if hasCombined}
+              <option value="combined">out+err</option>
+            {/if}
+          </select>
+          <Button variant="ghost" size="sm" onclick={resetSearch} disabled={!filtering}>Clear</Button>
+        </div>
+        <div class="flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
+          <p role="status">
+            {#if filtering && transcript.length > 0}
+              Matching lines: {matches.length.toLocaleString()} of {transcript.length.toLocaleString()}
+            {/if}
+          </p>
+          {#if filtering}
+            <p>Copy and Export ignore these filters.</p>
+          {/if}
+        </div>
+      </div>
+    {/if}
+
     <div bind:this={output}>
     {#if focusView && presenceMessage(focusView) && transcript.length === 0}
       <p class="rounded-md border p-4 text-sm text-muted-foreground">{presenceMessage(focusView)}</p>
@@ -375,14 +455,16 @@ async function exportRun() {
       <p class="rounded-md border p-4 text-sm text-muted-foreground">
         {reader.loading ? "Loading..." : "No output retained for this selection."}
       </p>
+    {:else if matches.length === 0}
+      <p class="rounded-md border p-4 text-sm text-muted-foreground">No output matches these filters.</p>
     {:else}
-      <LogTable lines={[]} {transcript} follow maxHeightClass="max-h-96" />
+      <LogTable lines={[]} transcript={matches} highlight={pattern} follow maxHeightClass="max-h-96" />
     {/if}
     </div>
 
     {#if reader.viewTruncated}
       <p class="text-xs text-muted-foreground">
-        Only the first part of this run is shown. Export to save everything that was retained.
+        Only the first part of this run is shown{filtering ? " and searched" : ""}. Export to save everything that was retained.
       </p>
     {/if}
   {/if}

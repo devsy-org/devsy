@@ -15,6 +15,7 @@ import {
   mockLogRuns,
 } from "$lib/ipc/mock.js"
 import { toasts } from "$lib/stores/toasts.js"
+import type { LogReadResponse } from "$shared/workspace-logs.js"
 import WorkspaceRunLogs from "./WorkspaceRunLogs.svelte"
 
 vi.mock("$lib/stores/toasts.js", () => ({
@@ -211,6 +212,139 @@ describe("WorkspaceRunLogs", () => {
     )
     expect(toasts.error).not.toHaveBeenCalled()
   })
+
+  const openOkRun = async () => {
+    const ui = mount({ ...base, pinnedRunId: MOCK_RUN_OK })
+    await waitFor(() =>
+      expect(ui.getByText("installed 12 packages")).toBeTruthy(),
+    )
+    return {
+      ui,
+      search: ui.getByLabelText("Search output") as HTMLInputElement,
+      stream: ui.getByLabelText("Stream") as HTMLSelectElement,
+      rows: () =>
+        [...ui.container.querySelectorAll("[data-stream] > :last-child")].map(
+          (cell) => cell.textContent,
+        ),
+    }
+  }
+
+  it("filters output by literal text, counts matching lines and clears", async () => {
+    const { ui, search, rows } = await openOkRun()
+    const all = rows()
+    await fireEvent.input(search, { target: { value: "INSTALLED" } })
+    await waitFor(() => expect(rows()).toEqual(["installed 12 packages"]))
+    expect(ui.getByRole("status").textContent?.trim()).toBe(
+      `Matching lines: 1 of ${all.length}`,
+    )
+    expect(ui.container.querySelector("mark")?.textContent).toBe("installed")
+
+    await fireEvent.input(search, { target: { value: "packages|indented" } })
+    await waitFor(() =>
+      expect(ui.getByText("No output matches these filters.")).toBeTruthy(),
+    )
+    expect(ui.queryByText(/No output retained/)).toBeNull()
+
+    await fireEvent.click(ui.getByRole("button", { name: "Clear" }))
+    await waitFor(() => expect(rows()).toEqual(all))
+    expect(search.value).toBe("")
+    expect(document.activeElement).toBe(search)
+    expect(ui.container.querySelector("mark")).toBeNull()
+  })
+
+  it("combines the stream filter with the selected step, leaving export whole", async () => {
+    const ui = mount({
+      ...base,
+      pinnedRunId: MOCK_RUN_FAILED,
+      pinnedInvocationId: MOCK_INV_POST_CREATE_FAILED,
+    })
+    await waitFor(() => expect(ui.getByText("npm install")).toBeTruthy())
+    const stream = ui.getByLabelText("Stream") as HTMLSelectElement
+    await fireEvent.change(stream, { target: { value: "stderr" } })
+    await waitFor(() => expect(ui.queryByText("npm install")).toBeNull())
+    expect(ui.getByText("<b>literal</b>")).toBeTruthy()
+
+    await fireEvent.click(ui.getByRole("button", { name: "Export" }))
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "workspace_log_run_export",
+        expect.objectContaining({
+          invocationId: MOCK_INV_POST_CREATE_FAILED,
+        }),
+      ),
+    )
+    const [, request] = mockInvoke.mock.calls.find(
+      (c) => c[0] === "workspace_log_run_export",
+    ) as [string, Record<string, unknown>]
+    expect(Object.keys(request).sort()).toEqual([
+      "context",
+      "invocationId",
+      "runId",
+      "workspaceId",
+      "workspaceUid",
+    ])
+  })
+
+  it("copies the unfiltered transcript", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    })
+    const { ui, search, rows } = await openOkRun()
+    await fireEvent.input(search, { target: { value: "installed" } })
+    await waitFor(() => expect(rows()).toHaveLength(1))
+    await fireEvent.click(ui.getByRole("button", { name: "Copy" }))
+    expect(writeText.mock.calls[0][0]).toContain("no trailing newline")
+  })
+
+  it("starts the next run unfiltered", async () => {
+    const { ui, search, stream } = await openOkRun()
+    await fireEvent.input(search, { target: { value: "installed" } })
+    await fireEvent.change(stream, { target: { value: "stdout" } })
+    await fireEvent.change(ui.getByLabelText("Run"), {
+      target: { value: MOCK_RUN_FAILED },
+    })
+    await waitFor(() => expect(ui.getByText("npm install")).toBeTruthy())
+    expect((ui.getByLabelText("Search output") as HTMLInputElement).value).toBe(
+      "",
+    )
+    expect((ui.getByLabelText("Stream") as HTMLSelectElement).value).toBe("all")
+  })
+
+  it("keeps filtering output that arrives while a run is live", async () => {
+    const answer = mockInvoke.getMockImplementation()
+    let polls = 0
+    const arrival = Promise.withResolvers<void>()
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const result = await answer?.(cmd, args)
+      if (cmd !== "workspace_log_run_read") return result
+      const page = result as LogReadResponse
+      const output = page.records.find((r) => r.kind === "output")
+      polls++
+      if (polls > 1) await arrival.promise
+      return {
+        ...page,
+        run: { ...page.run, commandState: "running" },
+        complete: false,
+        hasMore: false,
+        records:
+          polls === 1
+            ? page.records
+            : [{ ...output, sequence: 1000, text: "\nlate install step\n" }],
+      }
+    })
+    const { search, rows } = await openOkRun()
+    await fireEvent.input(search, { target: { value: "install" } })
+    await waitFor(() => expect(rows()).toEqual(["installed 12 packages"]))
+    arrival.resolve()
+    await waitFor(
+      () =>
+        expect(rows()).toEqual(["installed 12 packages", "late install step"]),
+      { timeout: 4000 },
+    )
+    expect(search.value).toBe("install")
+  }, 10_000)
 
   it("explains an empty history", async () => {
     mockInvoke.mockImplementation(async (cmd: string) =>
