@@ -52,13 +52,15 @@ func TestParseTaskSubmission(t *testing.T) {
 
 func TestNewTaskStatusOutput(t *testing.T) {
 	start := time.Unix(1000, 0)
-	running := &task.State{ID: "a", Status: task.StatusRunning, StartedAt: start}
+	running := &task.State{ID: "a", RunID: "run-a", Status: task.StatusRunning, StartedAt: start}
 	failed := &task.State{
 		ID: "b", Status: task.StatusFailed, Error: "boom",
 		StartedAt: start, UpdatedAt: start.Add(5 * time.Second),
 	}
 
-	assert.Equal(t, 90, newTaskStatusOutput(running, start.Add(90*time.Second)).ElapsedSeconds)
+	runningOutput := newTaskStatusOutput(running, start.Add(90*time.Second))
+	assert.Equal(t, 90, runningOutput.ElapsedSeconds)
+	assert.Equal(t, "run-a", runningOutput.RunID)
 	got := newTaskStatusOutput(failed, start.Add(time.Hour))
 	assert.True(t, got.Done)
 	assert.Equal(t, 5, got.ElapsedSeconds)

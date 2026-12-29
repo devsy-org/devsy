@@ -47,6 +47,7 @@ type taskSubmitted struct {
 
 type taskStatusOutput struct {
 	TaskID          string `json:"operation_id"`
+	RunID           string `json:"run_id,omitempty"`
 	Workspace       string `json:"workspace,omitempty"`
 	Status          string `json:"status"`
 	Done            bool   `json:"done"`
@@ -142,6 +143,7 @@ func newTaskStatusOutput(state *task.State, now time.Time) taskStatusOutput {
 	}
 	out := taskStatusOutput{
 		TaskID:         state.ID,
+		RunID:          state.RunID,
 		Workspace:      state.WorkspaceID,
 		Status:         string(state.Status),
 		Done:           state.Status.Terminal(),
