@@ -94,6 +94,42 @@ func TestPoolSessionsStatus(t *testing.T) {
 	}
 }
 
+func TestPoolListShowsOutcomeSeparatelyFromCleanup(t *testing.T) {
+	serveSessionReply(t, `{"type":"list","sessions":[
+		{"id":"running","state":"busy",`+sessionsTestTimes+`},
+		{"id":"passed","state":"deleted",`+sessionsTestTimes+`,"end_reason":"completed","exit_code":0},
+		{"id":"timed","state":"deleted",`+sessionsTestTimes+`,"end_reason":"job_timeout","exit_code":124},
+		{"id":"expired","state":"reclaiming",`+sessionsTestTimes+`,"end_reason":"ttl"}
+	]}`)
+	out, err := executeSessionCLI(
+		t,
+		listSessionsOp,
+		sessionsTestPool,
+		"--result-format",
+		output.ModeText,
+	)
+	require.NoError(t, err)
+	require.Regexp(t, `running +busy +\S+ +- +-\n`, out)
+	require.Regexp(t, `passed +deleted +\S+ +completed +0\n`, out)
+	require.Regexp(t, `timed +deleted +\S+ +job_timeout +124\n`, out)
+	require.Regexp(t, `expired +reclaiming +\S+ +ttl +-\n`, out)
+}
+
+func TestPoolStatusSelectors(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{sessionsTestPool, "--request-id="}, "must not be empty"},
+		{[]string{sessionsTestPool, sessionsTestID, "--request-id=job"}, "not both"},
+		{[]string{"--request-id=job"}, "arg(s)"},
+	} {
+		out, err := executeSessionCLI(t, append([]string{sessionStatusOp}, tc.args...)...)
+		require.Empty(t, out)
+		require.ErrorContains(t, err, tc.want)
+	}
+}
+
 func TestPoolSessionsCancel(t *testing.T) {
 	const exit = `{"type":"exit","session":"` + sessionsTestID + `",`
 	for _, tc := range []struct {

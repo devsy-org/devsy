@@ -46,7 +46,7 @@ func newRunCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&opts.file, names.File, "f", "pool.yaml", "Path to the pool file")
 	cmd.Flags().StringVar(&opts.agent, "agent", "", "Agent name from the pool file")
-	cmd.Flags().StringVar(&opts.key, "request-id", "", "Request ID for replay")
+	cmd.Flags().StringVar(&opts.key, requestIDFlag, "", "Request ID for replay and status lookup")
 	cmd.Flags().StringVar(&opts.ref, "ref", "", "Pinned commit of the local checkout")
 	cmd.Flags().StringVar(&opts.prompt, "prompt-file", "", "Read agent stdin from this file")
 	cmd.Flags().StringVar(&opts.patch, "patch", "",
