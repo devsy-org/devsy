@@ -215,6 +215,17 @@ exits nonzero and prints no verdict. Count a change as delivered only when
 - The agent asked a question, or is not signed in.
 - The planner or reviewer is the same agent as the writer.
 
+## Reusing a saved result
+
+When you repeat a goal, Devsy checks the listed evidence before returning
+an existing result or resuming a run that needs release approval. If a file
+changed or is missing, Devsy stops without starting the agent again or
+replacing the record.
+
+Run `devsy agent verify <folder>` to see the problems. Compare the local
+files with the saved evidence in Git. If you want a new attempt, save any
+files you need first, then repeat the original command with `--fresh`.
+
 ## Limits on time and money
 
 `--max-minutes` sets a time limit. Devsy gives each agent at most the time left.

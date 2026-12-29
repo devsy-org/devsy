@@ -143,17 +143,17 @@ func (r *Record) unsettled() bool {
 	return r.Outcome == OutcomeNeedsPerson || r.Awaiting != ""
 }
 
-func savedRecord(dir string, task Task, baseCommit string) *Record {
-	record, err := readRecord(dir)
-	if err != nil || record.Request != requestOf(task) || record.unsettled() {
-		return nil
+func (p prepared) reusable(ctx context.Context) bool {
+	record := p.previous
+	if record == nil || record.Request != requestOf(p.task) {
+		return false
 	}
-	alreadyMerged := record.Outcome == OutcomeDelivered && task.Deliver == DeliverMerge &&
-		record.Commit == baseCommit
-	if record.BaseCommit != baseCommit && !alreadyMerged {
-		return nil
+	if record.unsettled() {
+		return record.Awaiting == awaitingRelease
 	}
-	return record
+	alreadyMerged := record.Outcome == OutcomeDelivered && p.task.Deliver == DeliverMerge &&
+		record.Commit == p.baseCommit
+	return (record.BaseCommit == p.baseCommit || alreadyMerged) && p.branchStillExists(ctx, record)
 }
 
 type Options struct {
@@ -259,9 +259,8 @@ func (p *prepared) claimSource(ctx context.Context) error {
 func (p *prepared) startRecord(ctx context.Context) (kept, pending *Record, err error) {
 	if !p.recovering {
 		p.previous, _ = readRecord(p.dir)
-		pending = pendingRelease(p)
-		if kept = p.kept(ctx, pending); kept != nil || pending != nil {
-			return kept, pending, nil
+		if !p.opts.Fresh && p.reusable(ctx) {
+			return p.reuseRecord()
 		}
 		if err := os.RemoveAll(p.dir); err != nil {
 			return nil, nil, err
@@ -270,27 +269,38 @@ func (p *prepared) startRecord(ctx context.Context) (kept, pending *Record, err 
 	return nil, nil, os.MkdirAll(p.dir, 0o750)
 }
 
-func (p prepared) kept(ctx context.Context, pending *Record) *Record {
-	if record := savedRecord(p.dir, p.task, p.baseCommit); record != nil && !p.opts.Fresh &&
-		p.branchStillExists(ctx, record) {
-		_, _ = fmt.Fprintf(
-			p.opts.Progress,
-			"returning the saved record for %s on %s\n",
-			p.task.ID,
-			p.baseCommit[:10],
-		)
-		return record
+func (p prepared) reuseRecord() (kept, pending *Record, err error) {
+	verdict, err := verifyRecord(p.dir, p.previous)
+	if err != nil {
+		return nil, nil, err
 	}
-	if pending != nil && !p.releaseApproved() {
+	if !verdict.Matches {
+		return nil, nil, fmt.Errorf(
+			"cannot reuse goal %s: %s; inspect it with devsy agent verify %q before running again with --fresh",
+			p.task.ID,
+			verdict.Problems[0],
+			p.dir,
+		)
+	}
+	if p.previous.Awaiting == awaitingRelease {
+		if p.releaseApproved() {
+			return nil, p.previous, nil
+		}
 		_, _ = fmt.Fprintf(
 			p.opts.Progress,
 			"%s still waits for --answer %s\n",
 			p.task.ID,
 			AnswerRelease,
 		)
-		return pending
+	} else {
+		_, _ = fmt.Fprintf(
+			p.opts.Progress,
+			"returning the saved record for %s on %.10s\n",
+			p.task.ID,
+			p.baseCommit,
+		)
 	}
-	return nil
+	return p.previous, nil, nil
 }
 
 func (p prepared) releaseApproved() bool {
@@ -522,6 +532,10 @@ func Verify(dir string) (Verification, error) {
 	if err != nil {
 		return Verification{}, err
 	}
+	return verifyRecord(dir, record)
+}
+
+func verifyRecord(dir string, record *Record) (Verification, error) {
 	if record.ID == "" || record.Outcome == "" {
 		return Verification{}, errors.New("evidence record must contain an id and outcome")
 	}
