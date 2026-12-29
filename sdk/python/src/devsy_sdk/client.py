@@ -288,20 +288,51 @@ class Client:
     def pool_status(
         self, pool: str, session: str, *, timeout: float | None = None
     ) -> PoolSession:
-        return self._read_pool_session(["--", pool, session], timeout)
+        return self._read_pool_session(["status", "--", pool, session], timeout)
 
     def pool_status_by_request(
         self, pool: str, request_id: str, *, timeout: float | None = None
     ) -> PoolSession:
         if not request_id:
             raise ValueError("a request ID is required")
-        selector = [f"--request-id={request_id}", "--", pool]
-        return self._read_pool_session(selector, timeout)
+        args = ["status", f"--request-id={request_id}", "--", pool]
+        return self._read_pool_session(args, timeout)
+
+    def pool_wait(
+        self,
+        pool: str,
+        session: str,
+        *,
+        wait_timeout_ms: int = 0,
+        timeout: float | None = None,
+    ) -> PoolSession:
+        if not pool or not session:
+            raise ValueError("a pool name and session ID are required")
+        args = [*_pool_wait_args(wait_timeout_ms), "--", pool, session]
+        return self._read_pool_session(args, timeout)
+
+    def pool_wait_by_request(
+        self,
+        pool: str,
+        request_id: str,
+        *,
+        wait_timeout_ms: int = 0,
+        timeout: float | None = None,
+    ) -> PoolSession:
+        if not pool or not request_id:
+            raise ValueError("a pool name and request ID are required")
+        args = [
+            *_pool_wait_args(wait_timeout_ms),
+            f"--request-id={request_id}",
+            "--",
+            pool,
+        ]
+        return self._read_pool_session(args, timeout)
 
     def _read_pool_session(
-        self, selector: Sequence[str], timeout: float | None
+        self, args: Sequence[str], timeout: float | None
     ) -> PoolSession:
-        out = self._call(["pool", "status", *selector], timeout)
+        out = self._call(["pool", *args], timeout)
         return _pool_session(json.loads(out))
 
     def agent_start(
@@ -715,6 +746,12 @@ def _check_task(workspace: str, name: str | None) -> None:
 
 def _task_target(workspace: str, name: str | None) -> list[str]:
     return ["--", workspace, *([name] if name else [])]
+
+
+def _pool_wait_args(millis: int) -> list[str]:
+    if isinstance(millis, bool) or not isinstance(millis, int) or millis < 0:
+        raise ValueError("wait timeout must be a nonnegative number of milliseconds")
+    return ["wait", f"--timeout={millis}ms"] if millis else ["wait"]
 
 
 def _pool_session(item: Mapping[str, Any]) -> PoolSession:

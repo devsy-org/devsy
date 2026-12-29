@@ -1862,5 +1862,188 @@
     "error": {
       "invalid": true
     }
+  },
+  {
+    "name": "pool wait by session reports job exit 7 without a default timeout flag",
+    "operation": "poolWait",
+    "input": {
+      "name": "builds",
+      "session": "p-builds-abcdefghij"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"deleted\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\",\"end_reason\":\"exit\",\"ended_at\":\"2026-12-27T14:00:00Z\",\"exit_code\":7}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "wait",
+        "--",
+        "builds",
+        "p-builds-abcdefghij"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "deleted",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z",
+      "end_reason": "exit",
+      "ended_at": "2026-12-27T14:00:00Z",
+      "exit_code": 7
+    }
+  },
+  {
+    "name": "pool wait by request reports job exit 7 for a key starting with a dash",
+    "operation": "poolWaitByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "--help",
+      "timeoutMs": 1500
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"deleted\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\",\"end_reason\":\"exit\",\"ended_at\":\"2026-12-27T14:00:00Z\",\"exit_code\":7}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "wait",
+        "--timeout=1500ms",
+        "--request-id=--help",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "deleted",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z",
+      "end_reason": "exit",
+      "ended_at": "2026-12-27T14:00:00Z",
+      "exit_code": 7
+    }
+  },
+  {
+    "name": "pool wait reports a CLI timeout without a job result",
+    "operation": "poolWait",
+    "input": {
+      "name": "builds",
+      "session": "p-builds-abcdefghij",
+      "timeoutMs": 25
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"deadline_exceeded\",\"message\":\"Operation timed out.\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "wait",
+        "--timeout=25ms",
+        "--",
+        "builds",
+        "p-builds-abcdefghij"
+      ]
+    ],
+    "error": {
+      "code": "deadline_exceeded",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "pool wait by request reports an unknown or expired key",
+    "operation": "poolWaitByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "gone",
+      "timeoutMs": 0
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"invalid_request\",\"message\":\"session is unavailable\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "wait",
+        "--request-id=gone",
+        "--",
+        "builds"
+      ]
+    ],
+    "error": {
+      "code": "invalid_request",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "pool wait refuses an empty session ID before invoking the CLI",
+    "operation": "poolWait",
+    "input": { "name": "builds" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "pool wait by request refuses an empty request ID before invoking the CLI",
+    "operation": "poolWaitByRequest",
+    "input": { "name": "builds", "requestId": "" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "pool wait refuses an empty pool name before invoking the CLI",
+    "operation": "poolWait",
+    "input": { "name": "", "session": "p-builds-abcdefghij" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "pool wait by request refuses an empty pool name before invoking the CLI",
+    "operation": "poolWaitByRequest",
+    "input": { "name": "", "requestId": "request" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "pool wait refuses a negative timeout before invoking the CLI",
+    "operation": "poolWait",
+    "input": { "name": "builds", "session": "p-builds-abcdefghij", "timeoutMs": -1 },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
   }
 ]

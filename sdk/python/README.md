@@ -77,6 +77,17 @@ If you stored only the request key you submitted with, use
 `client.pool_status_by_request("builds", key)`. It reads status and never
 submits work.
 
+Use `client.pool_wait("builds", id)` to wait for a session, or
+`client.pool_wait_by_request("builds", key)` if you stored the request key. Both
+require Devsy 1.39.0 or later and return a `PoolSession`. If the job exits 7,
+`exit_code` is 7 and the call succeeds. If the CLI cannot find the job or the
+wait times out, the call raises an error instead.
+
+Pass `wait_timeout_ms=1500` to give the CLI 1.5 seconds. Use whole milliseconds;
+zero or omission leaves the CLI wait unlimited. The separate `timeout` argument
+still limits the local CLI process in seconds and raises `TimeoutError`. Waiting
+or timing out does not submit or cancel the job.
+
 ## Security
 
 The defaults and limits are the same as in the

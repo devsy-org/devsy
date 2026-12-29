@@ -39,6 +39,7 @@ interface Input {
   answer?: string
   directory?: string
   requestId?: string
+  timeoutMs?: number
 }
 
 interface Expected {
@@ -120,6 +121,10 @@ const operations = {
     poolFields(await client.poolStatus(name, session)),
   poolStatusByRequest: async (client, { name, requestId = "" }) =>
     poolFields(await client.poolStatusByRequest(name, requestId)),
+  poolWait: async (client, { name, session = "", timeoutMs }) =>
+    poolFields(await client.poolWait(name, session, { timeoutMs })),
+  poolWaitByRequest: async (client, { name, requestId = "", timeoutMs }) =>
+    poolFields(await client.poolWaitByRequest(name, requestId, { timeoutMs })),
   agentStart: async (client, { name, task = "", agent = "" }) =>
     fields(await client.agentStart({ workspace: name, task, agent })),
   agentStatus: async (client, { name }) =>
@@ -165,6 +170,18 @@ function matches(error: unknown, want: Expected): boolean {
     error.exitCode === (want.exitCode ?? 0)
   )
 }
+
+test("pool wait preserves client cancellation", async () => {
+  const reason = new Error("caller cancelled")
+  const client = new Client({ binary })
+  await assert.rejects(
+    client.poolWaitByRequest("builds", "request", {
+      timeoutMs: 1500,
+      signal: AbortSignal.abort(reason),
+    }),
+    (error) => error === reason,
+  )
+})
 
 for (const item of cases) {
   test(item.name, async (t) => {

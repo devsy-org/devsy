@@ -80,6 +80,17 @@ submits work.
 These read-only calls require Devsy 1.38.0 or later and a running experimental
 pool on the same Linux host, under the same user.
 
+Use `client.PoolWait(ctx, "builds", id, opts)` to wait for a session, or
+`client.PoolWaitByRequest(ctx, "builds", key, opts)` if you stored the request
+key. Both require Devsy 1.39.0 or later and return a `*PoolSession`. If the job
+exits 7, `ExitCode` points to 7 and the call succeeds. If the CLI cannot find the
+job or the wait times out, the call returns an error instead.
+
+Set `opts` to `devsy.PoolWaitOptions{Timeout: 1500 * time.Millisecond}` to give the CLI 1.5 seconds.
+Use whole milliseconds; zero (the default) leaves the CLI wait unlimited.
+A context deadline or cancellation still stops the local CLI process. Neither
+kind of timeout changes the job, and waiting never submits or cancels it.
+
 ## Security
 
 By default the SDK asks the CLI not to share your git or registry logins, GitHub

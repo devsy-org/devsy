@@ -50,6 +50,7 @@ type conformanceInput struct {
 	Answer              string            `json:"answer"`
 	Directory           string            `json:"directory"`
 	RequestID           string            `json:"requestId"`
+	TimeoutMS           int64             `json:"timeoutMs"`
 }
 
 type conformanceClient struct {
@@ -105,6 +106,45 @@ func runCase(t *testing.T, c conformanceCase) {
 	}
 }
 
+func TestPoolWaitRejectsFractionalMilliseconds(t *testing.T) {
+	client, err := New(Options{Binary: os.Args[0]})
+	check(t, err)
+	_, err = client.PoolWait(
+		t.Context(),
+		"builds",
+		"session",
+		PoolWaitOptions{Timeout: time.Microsecond},
+	)
+	if err == nil || !strings.Contains(err.Error(), "milliseconds") {
+		t.Fatalf("fractional milliseconds could turn into an unlimited wait: %v", err)
+	}
+}
+
+func TestPoolWaitPreservesCancellation(t *testing.T) {
+	script := newScript(t, nil)
+	client, err := New(Options{
+		Binary: os.Args[0],
+		Env:    append(os.Environ(), fakeDir+"="+script),
+	})
+	check(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	record, err := client.PoolWaitByRequest(
+		ctx,
+		"builds",
+		"request",
+		PoolWaitOptions{Timeout: 1500 * time.Millisecond},
+	)
+	if record != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf(
+			"pool wait returned (%+v, %v), want context cancellation without a session",
+			record,
+			err,
+		)
+	}
+	expectCalls(t, script, [][]string{})
+}
+
 const nameKey = "name"
 
 type operation func(context.Context, *Client, conformanceInput, *conformanceOutcome) error
@@ -158,6 +198,18 @@ var operations = map[string]operation{
 	},
 	"poolStatusByRequest": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		record, err := c.PoolStatusByRequest(ctx, in.Name, in.RequestID)
+		o.result = record
+		return err
+	},
+	"poolWait": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		opts := PoolWaitOptions{Timeout: time.Duration(in.TimeoutMS) * time.Millisecond}
+		record, err := c.PoolWait(ctx, in.Name, in.Session, opts)
+		o.result = record
+		return err
+	},
+	"poolWaitByRequest": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		opts := PoolWaitOptions{Timeout: time.Duration(in.TimeoutMS) * time.Millisecond}
+		record, err := c.PoolWaitByRequest(ctx, in.Name, in.RequestID, opts)
 		o.result = record
 		return err
 	},
