@@ -85,6 +85,8 @@ Name workspaces to limit a run to them, and add `--stop-only` to stop expired wo
 devsy workspace prune --expired --stop-only my-workspace
 ```
 
+Devsy Desktop's Inbox shows expiry reminders within seven days of the deadline, including the exact local date and time. Once the deadline passes, the reminder says the workspace has expired; it does not confirm that the workspace has been stopped or deleted. Choose **Keep a week longer** to extend the deadline while keeping the expiry action. Extensions count from the existing deadline if it is still in the future, or from now if it has passed.
+
 Devsy Desktop also enforces expiry while it is open. It warns you 30 minutes before it deletes a workspace and offers to extend it by a day. It stops the workspace and asks before deleting if you could not have seen that warning, for example because the app was closed. It does not delete a workspace with an open session without asking.
 
 `devsy workspace up` on an expired workspace starts it and removes the expiry. Platform workspaces from a proxy provider cannot have an expiry. Imported workspaces are stopped but never deleted.
