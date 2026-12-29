@@ -101,6 +101,28 @@ With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](../co
 
 With Devsy 1.35.0 or later, all three SDKs can start an [agent that keeps working in a workspace](../coding-agents/background-agents.mdx). You can check its progress, answer its question, review its changes and keep them. In Go these are `AgentStart`, `AgentStatus`, `AgentAnswer`, `AgentDiff` and `AgentKeep`.
 
+### Wait for one task
+
+Save the workspace ID and the task name when you start the agent. With an SDK
+that includes the wait method and a CLI that supports [JSON agent waits](./use-from-other-tools.mdx#wait-for-a-task),
+use those two values to wait for the same task:
+
+| Language | Wait | Read the question ID |
+| --- | --- | --- |
+| Go | `task, err := client.AgentWait(ctx, workspace, name)` | After checking `err`, `task.QuestionID` |
+| TypeScript | `const task = await client.agentWait(workspace, name, { signal })` | `task.questionId` |
+| Python | `task = client.agent_wait(workspace, name, timeout=60)` | `task.question_id` |
+
+Check the task status first. A task can be `waiting` even when the process
+exited with code `0`. Show the question to the person making the decision
+and pass its ID with their answer. If the question has changed, Devsy refuses
+the old reply. Don't look up a new ID and reuse the old answer.
+
+`failed`, `stopped`, `interrupted` and `no_login` are also task results.
+`done` means the agent finished, not that the change passed its checks.
+A local timeout or cancellation stops the wait, not the agent. You can wait
+again with the same workspace and task name.
+
 ## Check a goal before using its result
 
 Use the `evidenceDir` returned by [`devsy agent run`](../coding-agents/deliver-a-goal.mdx).
@@ -143,6 +165,23 @@ the [pool](../coding-agents/agent-pools.mdx). These calls need Devsy CLI
 A `deleted` session means the pool cleaned up the workspace. It does not tell
 you whether the job passed. An absent exit code is not zero. If a lookup
 fails, check the pool and the original caller before submitting anything else.
+
+### Wait for the job outcome
+
+With Devsy CLI 1.39.0 or later and an SDK that includes pool waits, you can
+wait for the original job using the request key. Keep the submitting client
+connected. A waiter does not take ownership of the job.
+
+| Language | Wait up to 30 seconds for request `build-42` |
+| --- | --- |
+| Go | `job, err := client.PoolWaitByRequest(ctx, "jobs", "build-42", devsy.PoolWaitOptions{Timeout: 30 * time.Second})` |
+| TypeScript | `const job = await client.poolWaitByRequest("jobs", "build-42", { timeoutMs: 30000 })` |
+| Python | `job = client.pool_wait_by_request("jobs", "build-42", wait_timeout_ms=30000)` |
+
+If you saved the session ID instead, use `PoolWait`, `poolWait` or `pool_wait`
+with that ID in place of the key. These calls return the same job fields as
+status. A job that exits `7` is a result with exit code `7`, not a failed
+wait. A wait deadline does not cancel or resubmit the job.
 
 ## Limits
 
