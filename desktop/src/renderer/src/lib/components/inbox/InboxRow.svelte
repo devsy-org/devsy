@@ -6,6 +6,7 @@ import {
   MessageCircleQuestion,
   TriangleAlert,
 } from "@lucide/svelte"
+import { get } from "svelte/store"
 import DiffView from "$lib/components/compare/DiffView.svelte"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
 import { Button } from "$lib/components/ui/button/index.js"
@@ -17,6 +18,7 @@ import {
   agentTaskDiscard,
   agentTaskKeep,
   agentTaskOutput,
+  agentTaskRefresh,
   agentTaskStop,
   workspaceExtend,
 } from "$lib/ipc/commands.js"
@@ -25,7 +27,7 @@ import type { InboxItem, InboxKind } from "$lib/stores/inbox.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { reloadWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
-import { agentOptionLabel } from "$shared/agent-tasks.js"
+import { agentOptionLabel, type AgentTask } from "$shared/agent-tasks.js"
 
 let { item, hidden = false }: { item: InboxItem; hidden?: boolean } = $props()
 
@@ -52,7 +54,7 @@ let tone = $derived(
 )
 let task = $derived(item.task)
 let stopped = $derived(item.workspace?.status?.toLowerCase() !== "running")
-let blocked = $derived(busy !== "" || stopped)
+let blocked = $derived(busy !== "" || stopped || !!task?.stale)
 let answerBlocked = $derived(
   blocked ||
     (item.kind === "question" &&
@@ -61,6 +63,31 @@ let answerBlocked = $derived(
           other.workspace === task?.workspace && other.status === "running",
       )),
 )
+
+function isCurrent(current: AgentTask): boolean {
+  const latest = get(agentTasks).tasks.find(
+    (other) =>
+      other.workspace === current.workspace && other.name === current.name,
+  )
+  return (
+    !!latest &&
+    !latest.stale &&
+    latest.started === current.started &&
+    latest.turn === current.turn &&
+    latest.status === current.status &&
+    latest.questionId === current.questionId &&
+    latest.question === current.question
+  )
+}
+
+function mutate(
+  label: string,
+  current: AgentTask,
+  work: () => Promise<unknown>,
+) {
+  if (blocked || !isCurrent(current)) return
+  void act(label, work)
+}
 
 async function act(label: string, work: () => Promise<unknown>) {
   busy = label
@@ -77,17 +104,26 @@ const OUTPUT_REFRESH_MS = 3000
 const FOLLOW_SLACK_PX = 8
 const WEEK_HOURS = 7 * 24
 
+function discard() {
+  discardOpen = false
+  const current = task
+  if (!current) return
+  mutate("discard", current, () =>
+    agentTaskDiscard(current.workspace, current.name),
+  )
+}
+
 $effect(() => {
   const current = task
-  if (!watching || !current) return
+  if (!watching || !current || current.stale) return
   let live = true
   let timer: ReturnType<typeof setTimeout>
   const read = async () => {
     try {
       const text = await agentTaskOutput(current.workspace, current.name)
-      if (live) output = text
+      if (live && isCurrent(current)) output = text
     } catch (error) {
-      if (live) output = extractErrorMessage(error)
+      if (live && isCurrent(current)) output = extractErrorMessage(error)
     }
     if (live) timer = setTimeout(read, OUTPUT_REFRESH_MS)
   }
@@ -127,7 +163,7 @@ function keepLonger() {
 
 function reply(text: string) {
   const current = task
-  if (!text || !current || answerBlocked) return
+  if (!text || !current || answerBlocked || !isCurrent(current)) return
   act("answer", async () => {
     await agentTaskAnswer(
       current.workspace,
@@ -146,12 +182,13 @@ function send(event: SubmitEvent) {
 
 function review() {
   const current = task
-  if (diff !== undefined || !current) {
+  if (diff !== undefined || !current || blocked || !isCurrent(current)) {
     diff = undefined
     return
   }
   act("diff", async () => {
-    diff = await agentTaskDiff(current.workspace, current.name)
+    const result = await agentTaskDiff(current.workspace, current.name)
+    if (isCurrent(current)) diff = result
   })
 }
 </script>
@@ -163,23 +200,27 @@ function review() {
     <div class="min-w-48 flex-1 text-sm [overflow-wrap:anywhere]">
       <p>{item.detail}</p>
       {#if item.note}<p class="text-muted-foreground">{item.note}</p>{/if}
+      {#if task?.stale}<p class="text-warning">Last known state</p>{/if}
     </div>
     <div class="ml-auto flex items-center gap-2">
+      {#if task?.stale}
+        <Button variant="outline" size="sm" disabled={busy !== ""} onclick={() => act("refresh", agentTaskRefresh)}>Refresh</Button>
+      {/if}
       {#if task && item.kind === "question"}
         <form class="flex items-center gap-2" onsubmit={send}>
-          <Input aria-label="Answer for {item.title}" bind:value={answer} placeholder="Your answer" class="h-8 w-56 text-sm" />
+          <Input aria-label="Answer for {item.title}" disabled={task.stale} bind:value={answer} placeholder="Your answer" class="h-8 w-56 text-sm" />
           <Button type="submit" size="sm" disabled={answerBlocked}>
             {#if busy === "answer"}<Spinner />{/if}
             Send
           </Button>
         </form>
-        <Button variant="ghost" size="sm" aria-label="Dismiss the question from {item.title}" disabled={blocked} onclick={() => act("stop", () => agentTaskStop(task.workspace, task.name))}>Dismiss</Button>
+        <Button variant="ghost" size="sm" aria-label="Dismiss the question from {item.title}" disabled={blocked} onclick={() => mutate("stop", task, () => agentTaskStop(task.workspace, task.name))}>Dismiss</Button>
       {:else if task && item.kind === "changes"}
         <Button variant="outline" size="sm" aria-expanded={diff !== undefined} disabled={blocked} onclick={review}>
           {#if busy === "diff"}<Spinner />{/if}
           {diff === undefined ? "Review changes" : "Hide changes"}
         </Button>
-        <Button size="sm" disabled={blocked} onclick={() => act("keep", () => agentTaskKeep(task.workspace, task.name))}>Keep</Button>
+        <Button size="sm" disabled={blocked} onclick={() => mutate("keep", task, () => agentTaskKeep(task.workspace, task.name))}>Keep</Button>
         <Button variant="ghost" size="sm" disabled={blocked} onclick={() => (discardOpen = true)}>Discard</Button>
       {:else}
         {#if item.kind === "expiry"}
@@ -189,10 +230,10 @@ function review() {
           </Button>
         {/if}
         {#if task && item.kind === "working"}
-          <Button variant="outline" size="sm" aria-expanded={watching} disabled={stopped} onclick={toggleOutput}>
+          <Button variant="outline" size="sm" aria-expanded={watching} disabled={stopped || task.stale} onclick={toggleOutput}>
             {watching ? "Hide output" : "Watch output"}
           </Button>
-          <Button variant="ghost" size="sm" disabled={blocked} onclick={() => act("stop", () => agentTaskStop(task.workspace, task.name))}>Stop</Button>
+          <Button variant="ghost" size="sm" disabled={blocked} onclick={() => mutate("stop", task, () => agentTaskStop(task.workspace, task.name))}>Stop</Button>
         {/if}
         <Button variant="outline" size="sm" href="#{item.href}">{item.action}</Button>
       {/if}
@@ -223,6 +264,6 @@ function review() {
     description="The folder goes back to how it was when this task started. Anything changed there since then is undone too, including your own edits. Devsy keeps a copy under a git ref."
     confirmLabel="Discard changes"
     variant="destructive"
-    onconfirm={() => { discardOpen = false; act("discard", () => agentTaskDiscard(task.workspace, task.name)) }}
+    onconfirm={discard}
   />
 {/if}
