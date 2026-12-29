@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -59,6 +60,60 @@ func (s *ValidateCmdSuite) TestJSONOutput() {
 	s.Regexp(`^sha256:[0-9a-f]{64}$`, got.PolicyVersion)
 	s.Regexp(`^sha256:[0-9a-f]{64}$`, got.ConfigVersion)
 	s.NotEqual(got.PolicyVersion, got.ConfigVersion)
+}
+
+func (s *ValidateCmdSuite) TestOptionalSourceCheck() {
+	s.T().Setenv("XDG_RUNTIME_DIR", "")
+	cmd := s.newCmd(minimalPool, output.ModeJSON)
+	var out bytes.Buffer
+	s.Require().NoError(cmd.Run(&out))
+	var plain validateResult
+	s.Require().NoError(json.Unmarshal(out.Bytes(), &plain))
+	s.NotContains(out.String(), "sourceChecked")
+	s.NotContains(out.String(), "warnings")
+
+	s.T().Chdir(s.dir)
+	s.Require().NoError(os.WriteFile(".devcontainer.json", []byte(`{
+		"image": "base:test", "runArgs": ["--memory", "256m"]
+	}`), 0o600))
+	cmd.CheckSource = "."
+	out.Reset()
+	s.Require().NoError(cmd.Run(&out))
+	var got validateResult
+	s.Require().NoError(json.Unmarshal(out.Bytes(), &got))
+	s.True(got.SourceChecked)
+	s.Equal(plain.PolicyVersion, got.PolicyVersion)
+	s.Equal(plain.ConfigVersion, got.ConfigVersion)
+	s.Require().Len(got.Warnings, 1)
+	s.Contains(got.Warnings[0], "--memory is ignored")
+
+	cmd.ResultFormat = output.ModePlain
+	out.Reset()
+	s.Require().NoError(cmd.Run(&out))
+	s.Contains(out.String(), "warning: "+got.Warnings[0])
+	s.Contains(out.String(), "No image was built")
+}
+
+func (s *ValidateCmdSuite) TestSourceCheckUsesPoolPath() {
+	s.T().Setenv("XDG_RUNTIME_DIR", "")
+	manifest := strings.Replace(
+		minimalPool,
+		"  provider:",
+		"    devcontainerPath: ci.jsonc\n  provider:",
+		1,
+	)
+	cmd := s.newCmd(manifest, output.ModeJSON)
+	cmd.CheckSource = s.dir
+	var out bytes.Buffer
+	s.Require().
+		NoError(os.WriteFile(filepath.Join(s.dir, ".devcontainer.json"), []byte(`{}`), 0o600))
+	s.Require().ErrorContains(cmd.Run(&out), "devcontainerPath")
+	s.Empty(out.String())
+	path := filepath.Join(s.dir, "ci.jsonc")
+	s.Require().NoError(os.WriteFile(path, []byte(`{"image":"base:test",}`), 0o600))
+	s.Require().NoError(cmd.Run(&out))
+	s.Contains(out.String(), `"sourceChecked":true`)
+	s.NotContains(out.String(), "warnings")
 }
 
 func (s *ValidateCmdSuite) TestInvalidFileFails() {

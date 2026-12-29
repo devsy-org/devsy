@@ -98,28 +98,48 @@ var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // Prepare checks the run before the caller admits it with Engine.RunWithSpec.
 // On any error, the caller must return the refusal without calling the engine.
 func Prepare(ctx context.Context, req Request, images ImageResolver) (Built, error) {
-	source, policy, err := pathPolicy(req)
+	image, err := sourceConfig(req)
 	if err != nil {
 		return Built{}, err
+	}
+	return imageSpec(ctx, req, image, images)
+}
+
+func CheckSource(req Request) error {
+	_, err := sourceConfig(req)
+	return err
+}
+
+func sourceConfig(req Request) (ImageRequest, error) {
+	source, policy, err := pathPolicy(req)
+	if err != nil {
+		return ImageRequest{}, err
 	}
 	req.SourceDir = source
 	req.DevcontainerPath = configPath(req)
 	raw, err := loadConfig(req, source)
 	if err != nil {
-		return Built{}, err
+		return ImageRequest{}, err
 	}
 	d, err := checkedConfig(req, raw, policy)
 	if err != nil {
-		return Built{}, err
+		return ImageRequest{}, err
 	}
 	if err := supported(d, req.Warn); err != nil {
-		return Built{}, err
+		return ImageRequest{}, err
 	}
 	d.WorkspaceFolder = workspaceFolder(req, d.WorkspaceFolder)
 	if !validWorkspaceFolder(d.WorkspaceFolder) {
-		return Built{}, refusedWorkspaceFolder()
+		return ImageRequest{}, refusedWorkspaceFolder()
 	}
-	return imageSpec(ctx, req, d, images)
+	if d.Image == "" && d.GetDockerfile() == "" {
+		return ImageRequest{}, refused("image")
+	}
+	return ImageRequest{
+		SourceDir: source, Ref: req.Ref, Image: d.Image,
+		ConfigPath:      filepath.Join(source, req.DevcontainerPath),
+		WorkspaceFolder: d.WorkspaceFolder, Config: &d,
+	}, nil
 }
 
 const (
@@ -188,17 +208,13 @@ func checkedConfig(
 func imageSpec(
 	ctx context.Context,
 	req Request,
-	d config.DevContainerConfig,
+	image ImageRequest,
 	images ImageResolver,
 ) (Built, error) {
-	if images == nil || (d.Image == "" && d.GetDockerfile() == "") {
+	if images == nil {
 		return Built{}, refused("image")
 	}
-	info, err := images.Resolve(ctx, ImageRequest{
-		SourceDir: req.SourceDir, Ref: req.Ref, Image: d.Image,
-		ConfigPath:      filepath.Join(req.SourceDir, req.DevcontainerPath),
-		WorkspaceFolder: d.WorkspaceFolder, Config: &d,
-	})
+	info, err := images.Resolve(ctx, image)
 	if err != nil {
 		return Built{}, fmt.Errorf("build pool workspace image: %w", err)
 	}
@@ -209,7 +225,7 @@ func imageSpec(
 		return Built{}, refused("image.metadata")
 	}
 	return Built{execPrefix: slices.Clone(info.ExecPrefix), spec: provider.Spec{
-		Image: info.ID, WorkspaceFolder: d.WorkspaceFolder, Egress: cloneEgress(req.Egress),
+		Image: info.ID, WorkspaceFolder: image.WorkspaceFolder, Egress: cloneEgress(req.Egress),
 		Limits: req.Limits, LocalImagesOnly: true,
 	}}, nil
 }
