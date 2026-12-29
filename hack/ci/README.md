@@ -200,6 +200,28 @@ To see what the check would do without starting any jobs:
 go run ./hack/ci rerun-no-runner --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT" --dry-run
 ```
 
+## Compare release times
+
+To see how long downloads took to finalize, pass one or more Release workflow run IDs. This reads GitHub Actions metadata with `gh api`. It does not retry jobs or change releases.
+
+```sh
+go run ./hack/ci release-timing 52389665876 52411296133
+```
+
+`--repo owner/name` defaults to `GITHUB_REPOSITORY` or `devsy-org/devsy`. Compare prereleases with prereleases and stable releases with stable releases. The stable path also publishes Homebrew packages.
+
+| Column | Wall time or count |
+| --- | --- |
+| Attempts | Workflow attempts, including the first |
+| No runner | Mac packaging jobs that failed or were cancelled with no runner or steps. This alone does not establish why. |
+| To request | From workflow creation to the first Mac packaging job request |
+| Wait/retry | From that request to the start of the successful Mac packaging job. Includes time between attempts and any failed builds. |
+| Mac build | Successful Mac packaging job, including signing |
+| After Mac | From the end of that job to the end of the first successful Finalize Release job |
+| Total | From workflow creation to successful finalization. Excludes later verification and SDK publishing. |
+
+A dash means a milestone is missing or its timestamps are inconsistent. A failed or running workflow can still have a total if it already finalized the downloads. The report recognizes `Build Desktop App (macos)` and `Finalize Release` by name. Update those names in the report if the workflow changes.
+
 ## Commands
 
 | Command | Purpose |
@@ -210,6 +232,7 @@ go run ./hack/ci rerun-no-runner --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT" --d
 | `ci e2e run --label L --runner R` | Run a suite, with its focused checks, sudo and environment setup, and post checks. |
 | `ci setup host --label L --runner R` | Run the suite's `host_setup` actions: `remove-docker` and `insecure-registry`. |
 | `ci setup podman-linux ...` | Download, verify, and install the pinned static Podman build. |
+| `ci release-timing [--repo OWNER/REPO] ID...` | Compare release times across attempts, including the wait for Mac packaging. |
 | `ci cancel-stale --sha SHA` | Cancel the unfinished pull request runs of a commit whose pull request closed. |
 | `ci success --always-run JOBS` | Fold the `needs` results into the required `CI Success` check. |
 | `ci rerun-no-runner --run-id ID [--attempt N] [--ignore JOBS] [--dry-run]` | Retry failed jobs only when every failure matches a known runner problem. Missing macOS runners have a budget of five retries per workflow and commit. A Windows Go runtime crash on an AMX host qualifies only on the first attempt. |
