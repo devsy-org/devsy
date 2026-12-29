@@ -73,6 +73,35 @@ export type State =
   | "Provisioning"
   | "Failed"
 
+export interface PoolSession {
+  id: string
+  pool: string
+  state: string
+  created: Date
+  updated: Date
+  reason?: string
+  endReason?: string
+  endedAt?: Date
+  exitCode?: number
+}
+
+export interface PoolSessionList {
+  sessions: PoolSession[]
+  truncated: boolean
+}
+
+interface PoolRecord {
+  id: string
+  pool: string
+  state: string
+  created: string
+  updated: string
+  reason?: string
+  end_reason?: string
+  ended_at?: string
+  exit_code?: number
+}
+
 export interface AgentTask {
   workspace: string
   name: string
@@ -275,6 +304,33 @@ export class Client {
       args: ["workspace", "delete", name, ...force],
       signal: options.signal,
     })
+  }
+
+  async poolList(
+    pool: string,
+    call: CallOptions = {},
+  ): Promise<PoolSessionList> {
+    const out = await this.invoke({
+      args: ["pool", "list", "--", pool],
+      signal: call.signal,
+    })
+    const list: { sessions: PoolRecord[]; truncated: boolean } = JSON.parse(out)
+    return {
+      sessions: list.sessions.map(poolSession),
+      truncated: list.truncated,
+    }
+  }
+
+  async poolStatus(
+    pool: string,
+    session: string,
+    call: CallOptions = {},
+  ): Promise<PoolSession> {
+    const out = await this.invoke({
+      args: ["pool", "status", "--", pool, session],
+      signal: call.signal,
+    })
+    return poolSession(JSON.parse(out))
   }
 
   async agentStart(options: AgentStartOptions): Promise<AgentTask> {
@@ -691,6 +747,21 @@ export class Client {
 
   private credentialsFlag(): string {
     return `--no-host-credentials=${!this.options.shareHostCredentials}`
+  }
+}
+
+function poolSession(record: PoolRecord): PoolSession {
+  if (!record.id) throw new Error("devsy: pool returned no session")
+  return {
+    id: record.id,
+    pool: record.pool,
+    state: record.state,
+    created: new Date(record.created),
+    updated: new Date(record.updated),
+    reason: record.reason,
+    endReason: record.end_reason,
+    endedAt: record.ended_at ? new Date(record.ended_at) : undefined,
+    exitCode: record.exit_code,
   }
 }
 

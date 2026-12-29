@@ -45,7 +45,8 @@ CLI's. It stays at 0.x while the API can change.
 
 Every SDK needs `devsy` 1.33.0 or later, and `compare` needs a CLI that has
 `devsy agent compare`. With an older CLI, calls fail with the code `cli_too_old` and ask
-you to update. The agent task calls need the release after 1.34.0.
+you to update. Agent task calls need Devsy 1.35.0 or later. Read-only pool
+queries need Devsy 1.38.0 or later and a running local Linux pool.
 
 ## Release
 

@@ -5,13 +5,14 @@ import os
 import shlex
 import sys
 from collections.abc import Callable
-from datetime import timedelta
+from dataclasses import asdict
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from devsy_sdk import Client, Comparison, DevsyError, ExitError
+from devsy_sdk import Client, Comparison, DevsyError, ExitError, PoolSession
 from devsy_sdk.client import AgentTask
 
 HERE = Path(__file__).parent
@@ -31,6 +32,24 @@ def fields(task: Any) -> dict[str, str]:
         "status": task.status,
         "branch": task.kept_branch,
         "deliveredTo": task.delivered_to,
+    }
+
+
+def pool_fields(session: PoolSession) -> dict[str, object]:
+    return {
+        key: value.isoformat().replace("+00:00", "Z")
+        if isinstance(value, datetime)
+        else value
+        for key, value in asdict(session).items()
+        if value is not None
+    }
+
+
+def pool_list(client: Client, given: dict[str, Any], _: bytearray) -> dict[str, object]:
+    result = client.pool_list(given["name"])
+    return {
+        "sessions": [pool_fields(item) for item in result.sessions],
+        "truncated": result.truncated,
     }
 
 
@@ -67,6 +86,8 @@ OPERATIONS: dict[str, Operation] = {
         env=i.get("env"),
         stderr=err.extend,
     ),
+    "poolList": pool_list,
+    "poolStatus": lambda c, i, _: pool_fields(c.pool_status(i["name"], i["session"])),
     "agentStart": lambda c, i, _: fields(
         c.agent_start(i["name"], i.get("task", ""), i.get("agent", ""))
     ),

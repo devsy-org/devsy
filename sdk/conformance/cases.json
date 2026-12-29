@@ -1087,6 +1087,113 @@
     }
   },
   {
+    "name": "pool list preserves order, truncation and a zero exit code",
+    "operation": "poolList",
+    "input": { "name": "builds" },
+    "client": { "home": "/tmp/devsy-pool" },
+    "replies": [
+      {
+        "stdout": "{\"sessions\":[{\"v\":1,\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"busy\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T13:01:00Z\"},{\"v\":1,\"id\":\"p-builds-klmnopqrst\",\"pool\":\"builds\",\"state\":\"deleted\",\"created\":\"2026-12-27T11:00:00Z\",\"updated\":\"2026-12-27T11:05:00Z\",\"end_reason\":\"completed\",\"exit_code\":0,\"ended_at\":\"2026-12-27T11:04:00Z\"}],\"truncated\":true}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--home=/tmp/devsy-pool",
+        "--no-host-credentials=true",
+        "pool",
+        "list",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "sessions": [
+        {
+          "id": "p-builds-abcdefghij",
+          "pool": "builds",
+          "state": "busy",
+          "created": "2026-12-27T13:00:00Z",
+          "updated": "2026-12-27T13:01:00Z"
+        },
+        {
+          "id": "p-builds-klmnopqrst",
+          "pool": "builds",
+          "state": "deleted",
+          "created": "2026-12-27T11:00:00Z",
+          "updated": "2026-12-27T11:05:00Z",
+          "end_reason": "completed",
+          "exit_code": 0,
+          "ended_at": "2026-12-27T11:04:00Z"
+        }
+      ],
+      "truncated": true
+    }
+  },
+  {
+    "name": "pool status keeps a job timeout distinct from cleanup",
+    "operation": "poolStatus",
+    "input": { "name": "builds", "session": "p-builds-abcdefghij" },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"reclaiming\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\",\"end_reason\":\"timeout\",\"ended_at\":\"2026-12-27T14:00:00Z\",\"exit_code\":124}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--",
+        "builds",
+        "p-builds-abcdefghij"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "reclaiming",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z",
+      "end_reason": "timeout",
+      "ended_at": "2026-12-27T14:00:00Z",
+      "exit_code": 124
+    }
+  },
+  {
+    "name": "pool status reports a refused selector without parsing it as a flag",
+    "operation": "poolStatus",
+    "input": { "name": "builds", "session": "--help" },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"invalid_request\",\"message\":\"session is unavailable\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--",
+        "builds",
+        "--help"
+      ]
+    ],
+    "error": { "code": "invalid_request", "exitCode": 1 }
+  },
+  {
     "name": "agent status",
     "operation": "agentStatus",
     "input": {

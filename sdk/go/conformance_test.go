@@ -27,6 +27,7 @@ type conformanceCase struct {
 
 type conformanceInput struct {
 	Name                string            `json:"name"`
+	Session             string            `json:"session"`
 	Source              string            `json:"source"`
 	Provider            string            `json:"provider"`
 	Devcontainer        string            `json:"devcontainer"`
@@ -142,6 +143,16 @@ var operations = map[string]operation{
 	},
 	"delete": func(ctx context.Context, c *Client, in conformanceInput, _ *conformanceOutcome) error {
 		return c.Delete(ctx, in.Name, DeleteOptions{Force: in.Force})
+	},
+	"poolList": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		list, err := c.PoolList(ctx, in.Name)
+		o.result = list
+		return err
+	},
+	"poolStatus": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		record, err := c.PoolStatus(ctx, in.Name, in.Session)
+		o.result = record
+		return err
 	},
 	"create":      createOperation,
 	"agentStart":  agentStartOperation,
