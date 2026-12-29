@@ -627,18 +627,6 @@ type sshKeepAliveOptions struct {
 	onLost       func()
 }
 
-func startSSHKeepAlive(
-	ctx context.Context,
-	client sshKeepAliveClient,
-	interval time.Duration,
-) {
-	startSSHKeepAliveWithOptions(ctx, client, sshKeepAliveOptions{
-		interval:     interval,
-		probeTimeout: sshKeepAliveProbeTimeout,
-		maxFailures:  sshKeepAliveMaxFailures,
-	})
-}
-
 func startSSHKeepAliveWithOptions(
 	ctx context.Context,
 	client sshKeepAliveClient,
