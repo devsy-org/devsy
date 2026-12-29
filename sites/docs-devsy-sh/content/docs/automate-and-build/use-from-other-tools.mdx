@@ -136,6 +136,29 @@ Treat the change as delivered only if `matches` is `true` and `outcome` is
 `delivered`. With the default `auto` format, non-terminal stdout now gets JSON.
 Scripts that relied on the old prose can pass `--result-format text`.
 
+## Read a pool job
+
+On the Linux host running the [pool](../coding-agents/agent-pools), use
+`list` to discover sessions and `status` or `wait` to read one. These read
+commands are part of the tool contract from Devsy 1.40.0. The runner itself
+is experimental.
+
+```sh
+devsy --result-format json pool list jobs
+devsy --result-format json pool status jobs --request-id=build-42
+devsy --result-format json pool wait jobs --request-id=build-42 --timeout 30m
+```
+
+`list` returns `sessions` and `truncated`. When `truncated` is true, a job
+missing from the list may still exist. Pass either a session ID after the
+pool name or `--request-id` to `status` and `wait`. Both return one session
+with `id`, `pool`, `state`, `created` and `updated`. A session may also have
+`reason`, `end_reason`, `ended_at` and `exit_code`.
+
+A successful `wait` means Devsy observed an outcome. Check `end_reason` and
+`exit_code` for the job's result. A missing exit code is not zero, and
+`deleted` describes cleanup. A timeout stops the wait without cancelling the job.
+
 ## What can change
 
 The full list of supported commands, flags, JSON fields, error codes and exit codes is in [`contract.yaml`](https://github.com/devsy-org/devsy/blob/main/internal/toolcontract/contract.yaml). Devsy's CI checks the contract.

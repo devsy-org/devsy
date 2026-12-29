@@ -51,6 +51,7 @@ var _ = ginkgo.Describe("waiting for a pool session", ginkgo.Label("tool-contrac
 				waitStatus(waitQueued), waitStatus(waitRunning), waitStatus(waitFinished))
 			gomega.Expect(wait.command.Wait()).To(gomega.Succeed(), wait.stderr.String())
 			gomega.Expect(wait.stdout.String()).To(gomega.MatchJSON(waitFinished))
+			expectPoolSession(wait.stdout.String())
 			wait.expectRequests(waitKeyRequest, waitRequest, waitRequest)
 
 			bySession := startPoolWait(ctx, []string{waitSession}, waitStatus(waitFinished))

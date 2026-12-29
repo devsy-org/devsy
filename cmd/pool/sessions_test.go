@@ -16,6 +16,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/toolcontract"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
@@ -64,6 +65,37 @@ func TestPoolSessionsList(t *testing.T) {
 			require.JSONEq(t, `{"v":1,"op":"list"}`, <-got)
 		})
 	}
+}
+
+func TestPoolSessionContract(t *testing.T) {
+	contract, err := toolcontract.Load()
+	require.NoError(t, err)
+	const record = `{"v":1,"id":"` + sessionsTestID + `","pool":"jobs","state":"deleted",` +
+		sessionsTestTimes + `,"reason":"pool_restart","end_reason":"completed",` +
+		`"ended_at":"2026-01-01T00:00:01Z","exit_code":0}`
+	serveSessionReply(t, `{"type":"list","sessions":[`+record+`],"truncated":true}`)
+	stdout, err := executeSessionCLI(
+		t,
+		listSessionsOp,
+		sessionsTestPool,
+		"--result-format",
+		output.ModeJSON,
+	)
+	require.NoError(t, err)
+	var list map[string]any
+	require.NoError(t, json.Unmarshal([]byte(stdout), &list))
+	require.NoError(t, contract.CheckOutput("poolSessionList", list))
+	require.Equal(t, true, list["truncated"])
+	rows, ok := list["sessions"].([]any)
+	require.True(t, ok)
+	require.Len(t, rows, 1)
+	row, ok := rows[0].(map[string]any)
+	require.True(t, ok)
+	require.NoError(t, contract.CheckOutput("poolSession", row))
+	for field := range contract.Outputs["poolSession"] {
+		require.Contains(t, row, field)
+	}
+	require.Zero(t, row["exit_code"])
 }
 
 func TestPoolSessionsStatus(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/devsy-org/devsy/internal/toolcontract"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )
@@ -45,6 +46,7 @@ var _ = ginkgo.Describe("pool session outcomes", ginkgo.Label("tool-contract"), 
 				To(gomega.MatchJSON(`{"v":1,"op":"status","request_id":"build-42"}`))
 			if format == jsonResult {
 				gomega.Expect(out).To(gomega.MatchJSON(finishedJob))
+				expectPoolSession(out)
 				continue
 			}
 			gomega.Expect(out).To(gomega.ContainSubstring("Session: p-jobs-abcdefghij"))
@@ -52,6 +54,21 @@ var _ = ginkgo.Describe("pool session outcomes", ginkgo.Label("tool-contract"), 
 			gomega.Expect(out).To(gomega.ContainSubstring("Exit code: 7"))
 		}
 	}, ginkgo.SpecTimeout(20*time.Second))
+
+	ginkgo.It("reports an incomplete session list in JSON", func(ctx context.Context) {
+		request := poolExchange(poolListener(ctx),
+			`{"type":"list","sessions":[`+finishedJob+`],"truncated":true}`)
+		out, err := framework.NewDefaultFramework("bin").ExecCommandOutput(ctx,
+			[]string{poolCommand, "list", sessionPoolName, resultFormatFlag, jsonResult})
+		framework.ExpectNoError(err)
+		gomega.Expect(<-request).To(gomega.MatchJSON(`{"v":1,"op":"list"}`))
+		contract, err := toolcontract.Load()
+		framework.ExpectNoError(err)
+		list := decode[map[string]any](out)
+		framework.ExpectNoError(contract.CheckOutput("poolSessionList", list))
+		gomega.Expect(list["truncated"]).To(gomega.BeTrue())
+		gomega.Expect(list["sessions"]).To(gomega.Equal([]any{decode[map[string]any](finishedJob)}))
+	}, ginkgo.SpecTimeout(10*time.Second))
 
 	ginkgo.It(
 		"distinguishes deletion from the exit code in the session list",
@@ -70,6 +87,12 @@ var _ = ginkgo.Describe("pool session outcomes", ginkgo.Label("tool-contract"), 
 		ginkgo.SpecTimeout(10*time.Second),
 	)
 })
+
+func expectPoolSession(out string) {
+	contract, err := toolcontract.Load()
+	framework.ExpectNoError(err)
+	framework.ExpectNoError(contract.CheckOutput("poolSession", decode[map[string]any](out)))
+}
 
 func poolListener(ctx context.Context) net.Listener {
 	home, err := os.MkdirTemp("", "pool-")
