@@ -93,6 +93,99 @@ describe("agent task list", () => {
   })
 })
 
+describe("failed task refresh", () => {
+  it("warns on a cold failure and clears the warning on an empty retry", async () => {
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue([])
+    const broadcast = vi.fn()
+    const monitor = new AgentTaskMonitor({
+      cli: { run } as never,
+      file: join(mkdtempSync(join(tmpdir(), "tasks-")), "tasks.json"),
+      getLevel: () => "off",
+      isAppFocused: () => false,
+      notify: vi.fn(),
+      broadcast,
+    })
+    monitor.stop()
+    monitor.setContext("default")
+    await monitor.refresh()
+    expect(monitor.snapshot()).toEqual({
+      context: "default",
+      tasks: [],
+      refreshFailed: true,
+    })
+    expect(broadcast).toHaveBeenLastCalledWith(monitor.snapshot())
+    await monitor.refresh()
+    expect(monitor.snapshot()).toEqual({
+      context: "default",
+      tasks: [],
+      refreshFailed: false,
+    })
+  })
+
+  it("keeps saved tasks stale and preserves only workspaces covered by a concurrent stream", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "tasks-")), "tasks.json")
+    const failure = Promise.withResolvers<AgentTask[]>()
+    const notify = vi.fn()
+    const deps = {
+      cli: {
+        run: vi.fn(async () => [task(), task({ workspace: "docs" })]),
+      } as never,
+      file,
+      getLevel: () => "all" as const,
+      isAppFocused: () => false,
+      notify,
+      broadcast: vi.fn(),
+    }
+    const first = new AgentTaskMonitor(deps)
+    first.stop()
+    first.setContext("default")
+    await first.refresh()
+    const second = new AgentTaskMonitor({
+      ...deps,
+      cli: { run: () => failure.promise } as never,
+    })
+    second.stop()
+    second.setContext("default")
+    expect(second.snapshot().tasks.every((entry) => entry.stale)).toBe(true)
+    const polling = second.refresh()
+    second.apply("default", "shop", [task({ status: "done" })])
+    failure.reject(new Error("offline"))
+    await polling
+    expect(second.snapshot()).toMatchObject({
+      refreshFailed: true,
+      tasks: [
+        { workspace: "docs", stale: true },
+        { workspace: "shop", status: "done" },
+      ],
+    })
+    second.apply("default", "shop", [task({ status: "done" })])
+    expect(notify).toHaveBeenCalledOnce()
+  })
+
+  it("ignores a failed poll from the previous context", async () => {
+    const failure = Promise.withResolvers<AgentTask[]>()
+    const monitor = new AgentTaskMonitor({
+      cli: { run: () => failure.promise } as never,
+      file: join(mkdtempSync(join(tmpdir(), "tasks-")), "tasks.json"),
+      getLevel: () => "off",
+      isAppFocused: () => false,
+      notify: vi.fn(),
+      broadcast: vi.fn(),
+    })
+    monitor.stop()
+    monitor.setContext("a")
+    monitor.apply("a", "shop", [task()])
+    const polling = monitor.refresh()
+    monitor.setContext("b")
+    failure.reject(new Error("offline"))
+    await polling
+    expect(monitor.snapshot()).toEqual({ context: "b", tasks: [] })
+  })
+})
+
 describe("streamed agent tasks", () => {
   it("does not retain or accept another context's tasks under the same workspace ID", async () => {
     let finishPoll!: (tasks: AgentTask[]) => void

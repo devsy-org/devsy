@@ -8,11 +8,20 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
+vi.mock("$lib/ipc/events.js", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  onAgentTasksChanged: vi.fn(async () => () => {}),
+}))
 vi.mock("$lib/ipc/commands.js", () => ({
   agentTaskAnswer: vi.fn(async () => {}),
   agentTaskDiff: vi.fn(async () => "diff --git a/file b/file\n+new"),
   agentTaskDiscard: vi.fn(async () => {}),
   agentTaskKeep: vi.fn(async () => {}),
+  agentTaskList: vi.fn(async () => ({
+    tasks: [],
+    context: "default",
+    refreshFailed: false,
+  })),
   agentTaskOutput: vi.fn(async () => "output"),
   agentTaskRefresh: vi.fn(async () => {}),
   agentTaskStop: vi.fn(async () => {}),
@@ -27,6 +36,7 @@ import {
   agentTaskDiff,
   agentTaskDiscard,
   agentTaskKeep,
+  agentTaskList,
   agentTaskRefresh,
   agentTaskStop,
   compareList,
@@ -276,6 +286,31 @@ describe("Inbox freshness", () => {
     show([{ name: "docker", state: { initialized: true } }])
   }
   afterEach(() => vi.clearAllMocks())
+
+  it("warns on an empty failed refresh and retries to a confirmed empty list", async () => {
+    activeContext.set("default")
+    agentTasks.set({ context: "default", tasks: [], refreshFailed: true })
+    show([{ name: "docker", state: { initialized: true } }])
+    expect(screen.getByText("Could not refresh agent tasks")).toBeTruthy()
+    expect(screen.queryByText("Nothing needs you")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await vi.waitFor(() =>
+      expect(screen.getByText("Nothing needs you")).toBeTruthy(),
+    )
+    expect(agentTaskRefresh).toHaveBeenCalledOnce()
+    expect(agentTaskList).toHaveBeenCalledOnce()
+  })
+
+  it("hides the previous context's warning and tasks", async () => {
+    activeContext.set("new")
+    agentTasks.set({ context: "old", tasks: [question], refreshFailed: true })
+    workspaces.set([{ id: "api", status: "Running" }] as Parameters<
+      typeof workspaces.set
+    >[0])
+    show([{ name: "docker", state: { initialized: true } }])
+    expect(screen.queryByText("Could not refresh agent tasks")).toBeNull()
+    expect(screen.queryByText("Which?")).toBeNull()
+  })
 
   it("blocks cached questions, retries without enabling them, and clears an obsolete answer", async () => {
     setup([question, healthy])

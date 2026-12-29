@@ -5,6 +5,7 @@ const path = require("node:path")
 
 const FILE = path.join(os.tmpdir(), "devsy-mock-agent.json")
 const UNREACHABLE = path.join(os.tmpdir(), "devsy-mock-agent-unreachable.json")
+const FAILED = path.join(os.tmpdir(), "devsy-mock-agent-failed")
 
 function load() {
   try {
@@ -40,6 +41,11 @@ const finished = { status: "done", files: 1, added: 1, removed: 1 }
 module.exports = (args, out) => {
   const [verb, workspace, ...rest] = args
   if (verb === "status") {
+    if (fs.existsSync(FAILED)) {
+      process.stderr.write("agent status unavailable\n")
+      process.exitCode = 1
+      return
+    }
     let unreachable = []
     try {
       unreachable = JSON.parse(fs.readFileSync(UNREACHABLE, "utf8"))

@@ -14,6 +14,7 @@ import {
 } from "$shared/workspace-operation.js"
 import { agentTasks, latestAgentTasks } from "./agent-tasks.js"
 import { comparisons, userWorkspaces } from "./comparisons.js"
+import { activeContext } from "./contexts.js"
 import { setupFailures } from "./workspace-health.js"
 import { workspaceJobs } from "./workspaces.js"
 
@@ -253,11 +254,12 @@ export const inboxItems = derived(
     userWorkspaces,
     agentTasks,
     latestAgentTasks,
+    activeContext,
     setupFailures,
     comparisons,
     workspaceJobs,
   ],
-  ([$workspaces, $all, $latest, $setup, $comparisons, $jobs]) => {
+  ([$workspaces, $all, $latest, $context, $setup, $comparisons, $jobs]) => {
     const now = Date.now()
     const items = $workspaces.flatMap((ws) => {
       const failure = $setup[ws.id]
@@ -282,9 +284,11 @@ export const inboxItems = derived(
       return [
         ...failedStartItems(ws, $jobs[ws.id]),
         ...runningJobItems(ws, $jobs[ws.id]),
-        ...workspaceTasks(ws.id, $all.tasks, $latest[ws.id]).flatMap((task) =>
-          taskItems(ws, task),
-        ),
+        ...($all.context && $context && $all.context !== $context
+          ? []
+          : workspaceTasks(ws.id, $all.tasks, $latest[ws.id]).flatMap((task) =>
+              taskItems(ws, task),
+            )),
         ...setup,
         ...expiryItems(ws, now),
       ]
