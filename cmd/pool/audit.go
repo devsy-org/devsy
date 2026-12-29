@@ -16,22 +16,27 @@ const (
 	auditDirFlag     = "dir"
 	auditSessionFlag = "session"
 	auditSinceFlag   = "since"
+	auditUntilFlag   = "until"
 )
 
 var (
 	errAuditSince   = errors.New("--since must be an RFC3339 timestamp or a YYYY-MM-DD UTC date")
+	errAuditUntil   = errors.New("--until must be an RFC3339 timestamp or a YYYY-MM-DD UTC date")
+	errAuditWindow  = errors.New("--until must be later than --since")
 	errAuditSession = errors.New("--session must not be empty")
 )
 
 type auditFlagsSet struct {
 	session bool
 	since   bool
+	until   bool
 }
 
 type auditCmd struct {
 	dir     string
 	session string
 	since   string
+	until   string
 	output  string
 }
 
@@ -42,9 +47,9 @@ func NewAuditCmd() *cobra.Command {
 		Short: "Read local pool audit records as newline-delimited JSON",
 		Long: `Read local pool audit records as newline-delimited JSON.
 
-With --session or --since, each record must be a valid audit record and the
-first invalid one stops the scan. Without a filter, records are printed as stored
-and are not checked against the schema.
+With --session, --since, or --until, each record must be a valid audit record
+and the first invalid one stops the scan. Without a filter, records are printed
+as stored and are not checked against the schema.
 Warnings go to stderr. Do not merge stderr into stdout.
 The directory must be owned by the current user and must not be group or world writable.`,
 		Args:         cobra.NoArgs,
@@ -56,6 +61,7 @@ The directory must be owned by the current user and must not be group or world w
 				auditFlagsSet{
 					session: cobraCmd.Flags().Changed(auditSessionFlag),
 					since:   cobraCmd.Flags().Changed(auditSinceFlag),
+					until:   cobraCmd.Flags().Changed(auditUntilFlag),
 				},
 			)
 		},
@@ -68,6 +74,12 @@ The directory must be owned by the current user and must not be group or world w
 		auditSinceFlag,
 		"",
 		"Include records at or after an RFC3339 time or UTC date",
+	)
+	f.StringVar(
+		&cmd.until,
+		auditUntilFlag,
+		"",
+		"Include records before an RFC3339 time or UTC date",
 	)
 	f.StringVar(
 		&cmd.output,
@@ -111,13 +123,27 @@ func (cmd *auditCmd) filter(set auditFlagsSet) (audit.ReaderFilter, error) {
 		return filter, errAuditSession
 	}
 	if set.since {
-		since, err := parseAuditSince(cmd.since)
+		since, err := parseAuditTime(cmd.since, errAuditSince)
 		if err != nil {
 			return filter, err
 		}
 		filter.Since = since
 	}
+	if set.until {
+		until, err := parseAuditTime(cmd.until, errAuditUntil)
+		if err != nil {
+			return filter, err
+		}
+		filter.Until = until
+	}
+	if !validAuditWindow(filter.Since, filter.Until) {
+		return filter, errAuditWindow
+	}
 	return filter, nil
+}
+
+func validAuditWindow(since, until *time.Time) bool {
+	return since == nil || until == nil || since.Before(*until)
 }
 
 func writeAuditRecord(w io.Writer, record []byte) error {
@@ -128,13 +154,13 @@ func writeAuditRecord(w io.Writer, record []byte) error {
 	return err
 }
 
-func parseAuditSince(value string) (*time.Time, error) {
+func parseAuditTime(value string, invalid error) (*time.Time, error) {
 	if t, err := time.Parse(time.DateOnly, value); err == nil {
 		return &t, nil
 	}
 	t, err := time.Parse(time.RFC3339, value)
 	if err != nil {
-		return nil, errAuditSince
+		return nil, invalid
 	}
 	utc := t.UTC()
 	return &utc, nil

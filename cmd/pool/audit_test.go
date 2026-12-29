@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	auditTestDate = "2026-11-23"
-	auditTestTime = auditTestDate + "T00:00:00.000Z"
-	auditTestHash = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
-	auditTestNext = "2026-11-24"
-	auditTestTail = `{"torn":`
+	auditTestDate   = "2026-11-23"
+	auditTestTime   = auditTestDate + "T00:00:00.000Z"
+	auditTestHash   = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+	auditTestNext   = "2026-11-24"
+	auditTestTail   = `{"torn":`
+	auditTestOffset = "2026-11-22T19:00:00-05:00"
 )
 
 type AuditCmdSuite struct {
@@ -80,10 +81,23 @@ func (s *AuditCmdSuite) TestWriteAuditRecordDoesNotChangeBackingBuffer() {
 	s.Equal(original[:len(original)-1]+"\n", out.String())
 }
 
-func (s *AuditCmdSuite) TestInvalidSince() {
+func (s *AuditCmdSuite) TestInvalidBounds() {
+	missing := filepath.Join(s.dir, "missing")
 	for _, value := range []string{"", "yesterday", "2026-11-23T00:00:00", "2026-02-30"} {
-		got, err := s.execute("--dir", s.dir, "--since", value)
+		got, err := s.execute("--dir", missing, "--since", value)
 		s.Require().ErrorIs(err, errAuditSince)
+		s.Empty(got)
+		got, err = s.execute("--dir", missing, "--until", value)
+		s.Require().ErrorIs(err, errAuditUntil)
+		s.Empty(got)
+	}
+}
+
+func (s *AuditCmdSuite) TestEqualOrReversedWindowIsRejected() {
+	missing := filepath.Join(s.dir, "missing")
+	for _, until := range []string{auditTestDate, auditTestOffset, "2026-11-22"} {
+		got, err := s.execute("--dir", missing, "--since", auditTestDate, "--until", until)
+		s.Require().ErrorIs(err, errAuditWindow)
 		s.Empty(got)
 	}
 }
@@ -121,11 +135,11 @@ func (s *AuditCmdSuite) TestSinceDateAndNonUTCOffset() {
 	stored := early + "\n" + keep + "\n"
 	s.Require().
 		NoError(os.WriteFile(filepath.Join(s.dir, auditTestDate+".jsonl"), []byte(stored), 0o600))
-	for _, value := range []string{auditTestDate, "2026-11-23T01:00:00+01:00", "2026-11-22T19:00:00-05:00"} {
+	for _, value := range []string{auditTestDate, "2026-11-23T01:00:00+01:00", auditTestOffset} {
 		got, err := s.execute("--dir", s.dir, "--since", value)
 		s.Require().NoError(err)
 		s.Equal(keep+"\n", got)
-		t, err := parseAuditSince(value)
+		t, err := parseAuditTime(value, errAuditSince)
 		s.Require().NoError(err)
 		s.Equal(time.UTC, t.Location())
 	}
@@ -142,6 +156,38 @@ func (s *AuditCmdSuite) TestSinceComparesSubMillisecondCutoffs() {
 	got, err = s.execute("--dir", s.dir, "--since", auditTestDate+"T00:00:00.123000001Z")
 	s.Require().NoError(err)
 	s.Empty(got)
+}
+
+func (s *AuditCmdSuite) TestUntilDateAndNonUTCOffset() {
+	s.skipWindows()
+	before := s.record("one", "2026-11-22T23:59:59.999Z") + "\n"
+	boundary := s.record("one", auditTestTime) + "\n"
+	s.writeDay(auditTestDate, boundary+before)
+	for _, value := range []string{auditTestDate, "2026-11-23T01:00:00+01:00", auditTestOffset} {
+		got, err := s.execute("--dir", s.dir, "--until", value)
+		s.Require().NoError(err)
+		s.Equal(before, got)
+	}
+}
+
+func (s *AuditCmdSuite) TestUntilComparesSubMillisecondCutoffs() {
+	s.skipWindows()
+	boundary := auditTestDate + "T00:00:00.123Z"
+	record := s.record("one", boundary) + "\n"
+	s.writeDay(auditTestDate, record)
+	got, err := s.execute("--dir", s.dir, "--until", boundary)
+	s.Require().NoError(err)
+	s.Empty(got)
+	got, err = s.execute(
+		"--dir",
+		s.dir,
+		"--since",
+		boundary,
+		"--until",
+		auditTestDate+"T00:00:00.123000001Z",
+	)
+	s.Require().NoError(err)
+	s.Equal(record, got)
 }
 
 func (s *AuditCmdSuite) TestErrorKeepsEarlierOutput() {
