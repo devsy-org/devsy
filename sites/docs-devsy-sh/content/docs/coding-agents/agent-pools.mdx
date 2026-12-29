@@ -57,6 +57,20 @@ Check the file without starting anything:
 devsy pool validate -f pool.yaml
 ```
 
+## Check a project before building it
+
+If you have a local checkout, check its dev container against the pool rules before starting Docker:
+
+```sh
+devsy pool validate -f pool.yaml --check-source /path/to/repo
+```
+
+Use `--check-source .` from the project root. Devsy reads the files on disk, **including uncommitted changes**. It uses `spec.source.devcontainerPath` if set. Otherwise it looks for `.devcontainer/devcontainer.json`, then `.devcontainer.json`. It follows local `extends` and reports settings that the pool refuses or ignores.
+
+This does not clone the repository, run project commands, build images, or check the Docker host. It does not verify that the directory matches `spec.source.ref`. Commit the files you want the pool to use. `pool up` checks the checkout again before building the workspace image.
+
+With `--result-format json`, a successful project check adds `sourceChecked: true` and a `warnings` list if any settings were ignored. The version hashes still describe the pool file, not the checkout. Without `--check-source`, validation checks only the pool file.
+
 ## Start the pool
 
 <Callout type="warn">

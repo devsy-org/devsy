@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	poolCommand      = "pool"
 	resultFormatFlag = "--result-format"
 	jsonResult       = "json"
 )
@@ -30,7 +31,7 @@ var _ = ginkgo.Describe("pool session outcomes", ginkgo.Label("tool-contract"), 
 		for _, format := range []string{"text", jsonResult} {
 			request := poolExchange(listener, `{"type":"status","record":`+finishedJob+`}`)
 			out, err := f.ExecCommandOutput(ctx, []string{
-				"pool", "status", "jobs", "--request-id", "build-42", resultFormatFlag, format,
+				poolCommand, "status", "jobs", "--request-id", "build-42", resultFormatFlag, format,
 			})
 			framework.ExpectNoError(err)
 			gomega.Expect(<-request).
@@ -53,7 +54,7 @@ var _ = ginkgo.Describe("pool session outcomes", ginkgo.Label("tool-contract"), 
 				`{"type":"list","sessions":[`+finishedJob+`]}`,
 			)
 			out, err := framework.NewDefaultFramework("bin").ExecCommandOutput(ctx,
-				[]string{"pool", "list", "jobs", resultFormatFlag, "text"})
+				[]string{poolCommand, "list", "jobs", resultFormatFlag, "text"})
 			framework.ExpectNoError(err)
 			gomega.Expect(<-request).To(gomega.MatchJSON(`{"v":1,"op":"list"}`))
 			gomega.Expect(out).

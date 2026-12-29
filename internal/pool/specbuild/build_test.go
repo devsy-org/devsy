@@ -223,6 +223,35 @@ func bindDocument(src string) string {
 	return `{"mounts":[{"type":"bind","source":"` + filepath.ToSlash(src) + `","target":"/w"}]}`
 }
 
+func TestCheckSourceMatchesStartup(t *testing.T) {
+	for _, tc := range []struct{ name, doc, field string }{
+		{"image", `{"image":"base:test"}`, ""},
+		{"dockerfile", `{"build":{"dockerfile":"Dockerfile"}}`, ""},
+		{"no image", `{}`, fieldImage},
+		{"missing parent", `{"extends":"missing.json"}`, "extends"},
+		{"inherited compose", `{"extends":"base.json"}`, "dockerComposeFile"},
+		{"invalid folder", `{"image":"alpine","workspaceFolder":"/outside"}`, "workspaceFolder"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := request(t)
+			put(t, req, req.DevcontainerPath, tc.doc)
+			put(t, req, "base.json", `{"dockerComposeFile":"compose.yml"}`)
+			err := CheckSource(req)
+			images := &fakeImages{}
+			_, startupErr := Prepare(t.Context(), req, images)
+			if tc.field == "" {
+				require.NoError(t, err)
+				require.NoError(t, startupErr)
+				require.Len(t, images.calls, 1)
+				return
+			}
+			require.ErrorContains(t, err, tc.field)
+			require.EqualError(t, startupErr, err.Error())
+			require.Empty(t, images.calls)
+		})
+	}
+}
+
 func TestPrepareRefusesEmptyImageBeforeResolve(t *testing.T) {
 	req, images := request(t), &fakeImages{}
 	put(t, req, req.DevcontainerPath, `{}`)
