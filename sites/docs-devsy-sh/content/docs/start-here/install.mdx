@@ -50,6 +50,16 @@ mise use -g 'github:devsy-org/devsy[matching_regex=^devsy-]@latest'
 
 To pin a mise release, replace `latest` with a version such as `1.31.0`. With the install script, set `DEVSY_VERSION` to a release tag or `DEVSY_INSTALL_DIR` to another installation directory. See [GitHub releases](https://github.com/devsy-org/devsy/releases) to download a binary directly.
 
+### Verify a manual download
+
+If the release includes `checksums.txt`, download it from the same release as your file. In the download directory, run this example for the Linux x64 CLI:
+
+```sh
+grep '  devsy-linux-amd64$' checksums.txt | sha256sum -c -
+```
+
+Replace `devsy-linux-amd64` with the exact filename you downloaded. On macOS use `shasum -a 256 -c -` in place of `sha256sum -c -`. Check a compressed file before unpacking it. If the check fails, don't run the file.
+
 ## Install Devsy Desktop
 
 Download and install the package for your platform:
