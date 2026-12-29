@@ -46,6 +46,7 @@ If the client cannot find `devsy`, use its full path as the command.
 | `operation_status` | Get the progress of a background create or start. |
 | `operation_logs` | Read the newest output of a background task. |
 | `operation_cancel` | Cancel a running background task. |
+| `workspace_setup_runs` | List retained setup runs in the current context, newest first. Pass `name` for one existing workspace. |
 | `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
 | `reproduce` | Run the steps of a bug report in a clean dev container and return the record. Devsy 1.33.0 or later. See [Reproduce a Bug](./reproduce-a-bug). |
 | `compare_start`, `compare_status`, `compare_diff` | Experimental. Give one task to several agents and read the results. `compare_diff` returns plain text and a structured result with `diff` and `truncated`. See [Compare coding agents](../coding-agents/compare-coding-agents). There is no tool to keep a result. |
@@ -59,6 +60,21 @@ If the client cannot find `devsy`, use its full path as the command.
 | `provider_use` | Set the default provider. |
 
 These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default` (5m), `--exec-timeout-max` (30m), and `--exec-output-cap` (100 KiB per stream). `--mcp-max-concurrent-ops` (8) limits concurrent exec, create, start, and reproduce calls.
+
+## Find a previous setup run
+
+Call `workspace_setup_runs` with `{"name":"api","limit":5}` to find recent
+starts of the current `api` workspace. Omit `name` to include older, removed
+workspaces in this context. A server with an owner filter requires `name`.
+The default page size is 20 and the maximum is 100. When `has_more` is true,
+pass `next_cursor` as `after` and keep the same workspace selection.
+
+Each entry in `runs` includes `run_id`, `created_at`, `command`, `command_state`
+and `capture_state`. The original workspace name and background operation ID
+appear as `workspace_at_start` and `operation_id` when available. An old name
+can belong to a different workspace today. Use the run ID to inspect the
+[retained output](../troubleshooting/setup-history.mdx), and check the hooks
+before treating setup as complete.
 
 ## Long builds
 
