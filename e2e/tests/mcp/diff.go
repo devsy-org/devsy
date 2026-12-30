@@ -29,7 +29,7 @@ var _ = ginkgo.Describe("MCP comparison diffs", ginkgo.Label("mcp"), func() {
 			_, failed, err := client.CallTool(ctx, "compare_start", map[string]any{
 				argName:               "placement",
 				"source":              home,
-				"task":                "test",
+				argTask:               "test",
 				"agents":              []string{"one=true"},
 				"candidate_providers": map[string]string{"one": ""},
 			})

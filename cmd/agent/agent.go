@@ -93,6 +93,7 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 }
 
 type startCmd struct {
+	setup       cliflags.SetupGate
 	provided    []string
 	task        string
 	taskFile    string
@@ -109,9 +110,10 @@ type startCmd struct {
 func newStartCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &startCmd{}
 	c := &cobra.Command{
-		Use:   "start <workspace>",
-		Short: "Start an agent on a task in a running workspace and return",
-		Args:  cobra.ExactArgs(1),
+		PreRunE: cmd.setup.Validate,
+		Use:     "start <workspace>",
+		Short:   "Start an agent on a task in a running workspace and return",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			return cmd.run(c.Context(), globalFlags, args[0])
 		},
@@ -137,6 +139,7 @@ func newStartCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		),
 		cliflags.Bool(&cmd.follow, names.Follow, false, "Stay and show the agent's output"),
 	)
+	cmd.setup.Register(c)
 	c.Flags().BoolVar(&cmd.replace, "replace", false,
 		"Start over a finished task of the same name; its output is removed")
 	return c
@@ -154,7 +157,9 @@ func (cmd *startCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, ws
 	if err != nil {
 		return err
 	}
+	c.setup = cmd.setup
 	state, err := c.request(ctx, ws, "start", request)
+	c.setup = cliflags.SetupGate{}
 	if err != nil {
 		return err
 	}

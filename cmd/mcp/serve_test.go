@@ -64,6 +64,7 @@ func TestServer_ListsAllTools(t *testing.T) {
 		"workspace_startup_plan",
 		"workspace_setup_runs",
 		"workspace_setup_logs",
+		"workspace_setup_status",
 		"reproduce",
 		"compare_start",
 		"compare_status",

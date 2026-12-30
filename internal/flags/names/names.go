@@ -201,6 +201,8 @@ const (
 const (
 	DaemonInterval  = "daemon-interval"
 	ForceDockerless = "force-dockerless"
+	RequireSetup    = "require-setup"
+	SetupTimeout    = "setup-timeout"
 )
 
 // Secret / env values.

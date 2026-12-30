@@ -29,6 +29,7 @@ type tool struct {
 	contract  toolcontract.Contract
 	workspace string
 	sshConfig string
+	setupRun  string
 }
 
 var _ = ginkgo.Describe(
@@ -224,6 +225,7 @@ func (t *tool) create(ctx context.Context, project string) {
 	t.expectOutput("upResult", result)
 	gomega.Expect(result["kind"]).To(gomega.Equal("result"))
 	gomega.Expect(result["outcome"]).To(gomega.Equal("success"))
+	t.setupRun, _ = result["runId"].(string)
 }
 
 func (t *tool) inspect(ctx context.Context) {
@@ -316,7 +318,23 @@ func (t *tool) startAgent(ctx context.Context) {
 	t.succeed(ctx, "workspace", "ssh", t.workspace, "--command",
 		"git init -q && git add -A && "+
 			"git -c user.name=e2e -c user.email=e2e@example.com commit -qm start")
+	bad := t.run(
+		ctx,
+		"agent",
+		"start",
+		t.workspace,
+		"--task",
+		"must not run",
+		"--name",
+		standInTask,
+		"--agent",
+		standInTask+"=touch unexpected",
+		"--require-setup=00000000-0000-4000-8000-000000000000",
+	)
+	gomega.Expect(bad.exit).NotTo(gomega.BeZero())
+	gomega.Expect(t.setupRun).NotTo(gomega.BeEmpty())
 	started := decode[map[string]any](t.succeed(ctx, "agent", "start", t.workspace,
+		"--require-setup", t.setupRun, "--setup-timeout", "1m",
 		"--task", "write a file", "--name", standInTask,
 		"--agent", standInTask+"=echo done > result.txt"))
 	t.expectOutput("agentTask", started)

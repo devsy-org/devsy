@@ -15,15 +15,17 @@ import (
 )
 
 type agentStartInput struct {
-	Workspace      string   `json:"workspace"                 jsonschema:"required"`
-	Task           string   `json:"task"                      jsonschema:"required"`
-	Agent          string   `json:"agent"                     jsonschema:"required"`
-	Name           string   `json:"name,omitempty"`
-	PassEnv        []string `json:"pass_env,omitempty"`
-	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
-	Replace        bool     `json:"replace,omitempty"`
-	WaitingExit    int      `json:"waiting_exit,omitempty"`
-	LoginExit      int      `json:"login_exit,omitempty"`
+	Workspace           string   `json:"workspace"                       jsonschema:"required"`
+	Task                string   `json:"task"                            jsonschema:"required"`
+	Agent               string   `json:"agent"                           jsonschema:"required"`
+	Name                string   `json:"name,omitempty"`
+	PassEnv             []string `json:"pass_env,omitempty"`
+	TimeoutSeconds      int      `json:"timeout_seconds,omitempty"`
+	Replace             bool     `json:"replace,omitempty"`
+	WaitingExit         int      `json:"waiting_exit,omitempty"`
+	LoginExit           int      `json:"login_exit,omitempty"`
+	RequireSetup        *string  `json:"require_setup,omitempty"`
+	SetupTimeoutSeconds int      `json:"setup_timeout_seconds,omitempty"`
 }
 
 type agentStatusInput struct {
@@ -94,6 +96,10 @@ func checkAgentSignIn(names []string) error {
 }
 
 func (cmd *ServeCmd) agentStart(ctx context.Context, in agentStartInput) (agentcmd.View, error) {
+	gate, err := setupGate(in.RequireSetup, in.SetupTimeoutSeconds)
+	if err != nil {
+		return agentcmd.View{}, err
+	}
 	if err := errors.Join(
 		requireWorkspace(in.Workspace, in.Name),
 		requireField("task", in.Task),
@@ -110,6 +116,7 @@ func (cmd *ServeCmd) agentStart(ctx context.Context, in agentStartInput) (agentc
 		Workspace: in.Workspace, Task: in.Task, Agent: in.Agent, Name: in.Name,
 		PassEnv: in.PassEnv, Replace: in.Replace,
 		WaitingExit: in.WaitingExit, LoginExit: in.LoginExit,
+		Setup:   gate,
 		Timeout: time.Duration(in.TimeoutSeconds) * time.Second,
 	})
 }
@@ -249,7 +256,9 @@ func registerAgentTools(s *sdkmcp.Server, cmd *ServeCmd) {
 		Annotations: changingTool(false),
 		Description: "Experimental. Leave a coding agent working on a task inside a running " +
 			"workspace and return at once. Start the workspace first with workspace_start or " +
-			"workspace_create. The agent keeps working after this server stops; poll " +
+			"workspace_create. Set require_setup to its exact run_id and optionally " +
+			"setup_timeout_seconds (0-300) to require successful setup before starting. " +
+			"The agent keeps working after this server stops; poll " +
 			"agent_status.\n" +
 			"\n" +
 			"agent: a built-in name (claude, codex, gemini, copilot, opencode) or name=command. " +

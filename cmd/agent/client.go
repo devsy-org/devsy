@@ -17,6 +17,7 @@ import (
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/exitcode"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -43,6 +44,7 @@ type client struct {
 	flags      *flags.GlobalFlags
 	context    string
 	workspaces executor
+	setup      cliflags.SetupGate
 	helper     string
 }
 
@@ -97,11 +99,20 @@ func (c *client) raw(ctx context.Context, request call, stdout io.Writer) error 
 	var stderr bytes.Buffer
 	err := c.workspaces.Exec(ctx, request.workspace, batch.Streams{
 		Script: c.script(request), Stdout: stdout, Stderr: &stderr,
+		SetupRun: c.setup.Run, SetupTimeout: c.setup.Timeout,
 	})
 	if err == nil {
 		return nil
 	}
-	return explain(request.workspace, strings.TrimSpace(stderr.String()), err)
+	text := strings.TrimSpace(stderr.String())
+	if c.setup.Run != "" && text != "" {
+		return fmt.Errorf(
+			"start with required setup: %s: %w",
+			batch.Printable(lastLines(text, 3)),
+			err,
+		)
+	}
+	return explain(request.workspace, text, err)
 }
 
 func explain(workspace, text string, err error) error {
@@ -145,7 +156,7 @@ func (c *client) call(
 	workspace, stdin string,
 	args ...string,
 ) (*agenttask.Reply, error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	ctx, cancel := context.WithTimeout(ctx, callTimeout+c.setup.Timeout)
 	defer cancel()
 	var stdout bytes.Buffer
 	execErr := c.raw(ctx, call{workspace: workspace, stdin: stdin, args: args}, &stdout)

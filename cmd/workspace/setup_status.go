@@ -50,37 +50,48 @@ func (cmd *LogsCmd) showSetupStatus(c *cobra.Command, args []string, timeout tim
 	if err != nil {
 		return err
 	}
+	gate := cliflags.SetupGate{Run: cmd.RunID, Timeout: timeout}
+	v, err := SetupStatus(c.Context(), cmd.GlobalFlags, args[0], gate)
+	if err != nil {
+		return err
+	}
+	return printSetupVerdict(c, mode, v)
+}
+
+func SetupStatus(
+	ctx context.Context, global *flags.GlobalFlags, workspace string, gate cliflags.SetupGate,
+) (*workspacelogs.SetupVerdict, error) {
+	cmd := LogsCmd{GlobalFlags: global, RunID: gate.Run}
 	cfg, err := config.LoadConfigWithPathManager(
-		config.NewReadOnlyPathManager(),
-		cmd.Context,
-		cmd.Provider,
+		config.NewReadOnlyPathManager(), cmd.Context, cmd.Provider,
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	target, err := cmd.resolveTarget(cfg, args)
+	target, err := cmd.resolveTarget(cfg, []string{workspace})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if target.uid == "" {
-		return errors.New("setup status requires a saved workspace")
+		return nil, errors.New("setup status requires a saved workspace")
 	}
+	return target.verdict(ctx, gate.Run, gate.Timeout)
+}
+
+func (t setupTarget) verdict(
+	ctx context.Context, run string, timeout time.Duration,
+) (*workspacelogs.SetupVerdict, error) {
 	store, err := workspacelogs.OpenDefault()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	r := &setupReader{store: store, refresher: newRefresher(target), flags: cmd.setupLogsFlags}
-	ctx := c.Context()
+	r := &setupReader{store: store, refresher: newRefresher(t), flags: setupLogsFlags{RunID: run}}
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	v, err := r.setupStatus(ctx, target, timeout)
-	if err != nil {
-		return err
-	}
-	return printSetupVerdict(c, mode, v)
+	return r.setupStatus(ctx, t, timeout)
 }
 
 func printSetupVerdict(c *cobra.Command, mode string, v *workspacelogs.SetupVerdict) error {

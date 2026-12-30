@@ -41,6 +41,7 @@ type ExecCmd struct {
 	ContainerDataFolder string
 	SkipPostCreate      bool
 	statusReporter      status.Reporter
+	setup               cliflags.SetupGate
 }
 
 func NewExecCmd(f *flags.GlobalFlags) *cobra.Command {
@@ -90,6 +91,8 @@ func NewExecCmd(f *flags.GlobalFlags) *cobra.Command {
 	}
 
 	addExecFlags(execCmd, cmd)
+	cmd.setup.Register(execCmd)
+	execCmd.PreRunE = cmd.setup.Validate
 
 	return execCmd
 }
@@ -161,6 +164,9 @@ func (cmd *ExecCmd) warnUnsupportedFlags() {
 }
 
 func (cmd *ExecCmd) validateExecFlags() error {
+	if cmd.setup.Run != "" && cmd.WorkspaceName == "" {
+		return fmt.Errorf("%s requires a named workspace", names.Flag(names.RequireSetup))
+	}
 	if err := cmd.validateRemoteEnv(); err != nil {
 		return err
 	}
@@ -205,6 +211,9 @@ func (cmd *ExecCmd) runWithWorkspace(ctx context.Context, args []string) error {
 		return fmt.Errorf("resolve workspace: %w", err)
 	}
 
+	if err := cmd.checkSetup(ctx, devsyConfig, client); err != nil {
+		return err
+	}
 	workspaceConfig := client.WorkspaceConfig()
 	runtime, err := workspace2.NewWorkspaceRuntime(devsyConfig, client, cmd.DockerPath)
 	if err != nil {
