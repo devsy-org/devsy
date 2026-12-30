@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
-from typing import IO, Any, Literal
+from typing import IO, Any, Literal, NoReturn
 
 from ._process import Input, Invocation, Outcome, Sink, Stdout, last_envelope, run
 from ._tar import Received, pack
@@ -136,6 +136,7 @@ _AgentTasks = list[AgentTask]
 _Args = list[str]
 
 _EVIDENCE_MISMATCH = 2
+_NON_DONE_WAIT_STATES = ("waiting", "failed", "no_login", "stopped", "interrupted")
 _WORKSPACE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TYPED_SOURCE = re.compile(r"(git|image|local|container|snapshot):")
@@ -381,6 +382,26 @@ class Client:
             target = _task_target(workspace or "", name)
         out = self._call(["agent", "status", *target], timeout)
         return [_agent_task(item) for item in json.loads(out)]
+
+    def agent_wait(
+        self, workspace: str, name: str, *, timeout: float | None = None
+    ) -> AgentTask:
+        _check_name(workspace)
+        _check_name(name)
+        args = ["agent", "wait", "--", workspace, name]
+        outcome = self._invoke(Invocation(args, timeout))
+        error = outcome.error
+        if error and not (isinstance(error, DevsyError) and error.exit_code == 1):
+            raise error
+        task = _read_wait_task(outcome.stdout, workspace, name, error is not None)
+        if task is not None:
+            return task
+        if error:
+            raise error
+        raise RuntimeError(
+            "devsy: agent wait returned no matching final task; "
+            "use a CLI that supports JSON agent wait"
+        )
 
     def agent_answer(
         self,
@@ -792,6 +813,49 @@ def _agent_task(item: Mapping[str, Any]) -> AgentTask:
         unreachable=item.get("unreachable", ""),
         turn=item.get("turn"),
         exit_code=item.get("exitCode"),
+    )
+
+
+def _read_wait_task(
+    out: bytes, workspace: str, name: str, not_done: bool
+) -> AgentTask | None:
+    try:
+        item = json.loads(out, parse_constant=_invalid_json_constant)
+    except ValueError:
+        return None
+    if not isinstance(item, dict) or not _valid_wait_fields(item):
+        return None
+    if item.get("workspace") != workspace or item.get("name") != name:
+        return None
+    status = item.get("status")
+    matches = status in _NON_DONE_WAIT_STATES if not_done else status == "done"
+    return _agent_task(item) if matches and not item.get("unreachable") else None
+
+
+def _invalid_json_constant(value: str) -> NoReturn:
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
+def _valid_wait_fields(item: Mapping[str, object]) -> bool:
+    strings = (
+        "agent",
+        "task",
+        "question",
+        "questionId",
+        "lastOutput",
+        "error",
+        "keptBranch",
+        "keptCommit",
+        "deliveredTo",
+        "unreachable",
+    )
+    options = item.get("options", [])
+    return (
+        all(isinstance(item.get(key, ""), str) for key in strings)
+        and all(type(item.get(key, 0)) is int for key in ("files", "added", "removed"))
+        and isinstance(item.get("kept", False), bool)
+        and isinstance(options, list)
+        and all(isinstance(option, str) for option in options)
     )
 
 

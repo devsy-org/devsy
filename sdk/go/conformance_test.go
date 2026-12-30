@@ -40,6 +40,7 @@ type conformanceInput struct {
 	Args                []string          `json:"args"`
 	Cwd                 string            `json:"cwd"`
 	Task                string            `json:"task"`
+	TaskName            string            `json:"taskName"`
 	Agents              []string          `json:"agents"`
 	Tries               int               `json:"tries"`
 	TestCommand         string            `json:"testCommand"`
@@ -150,6 +151,7 @@ const nameKey = "name"
 type operation func(context.Context, *Client, conformanceInput, *conformanceOutcome) error
 
 var operations = map[string]operation{
+	"agentWait":     agentWaitOperation,
 	"compare":       compareOperation,
 	"compareStatus": compareStatusOperation,
 	"compareDiff": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
@@ -298,6 +300,50 @@ func taskFields(task *AgentTask) agentTaskFields {
 		Branch: task.KeptBranch, DeliveredTo: task.DeliveredTo,
 		Unreachable: task.Unreachable, Turn: task.Turn, ExitCode: task.ExitCode,
 	}
+}
+
+type waitFields struct {
+	Workspace  string   `json:"workspace"`
+	Name       string   `json:"name"`
+	Status     string   `json:"status"`
+	Question   string   `json:"question"`
+	QuestionID string   `json:"questionId"`
+	Options    []string `json:"options"`
+	Error      string   `json:"error"`
+}
+
+func agentWaitOperation(
+	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
+) error {
+	task, err := c.AgentWait(ctx, in.Name, in.TaskName)
+	if task != nil {
+		if task.Options == nil {
+			task.Options = []string{}
+		}
+		o.result = waitFields{
+			Workspace:  task.Workspace,
+			Name:       task.Name,
+			Status:     task.Status,
+			Question:   task.Question,
+			QuestionID: task.QuestionID,
+			Options:    task.Options,
+			Error:      task.Error,
+		}
+	}
+	return err
+}
+
+func TestConformanceAgentWaitCancellation(t *testing.T) {
+	script := newScript(t, nil)
+	client, err := New(Options{Binary: os.Args[0], Env: append(os.Environ(), fakeDir+"="+script)})
+	check(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	task, err := client.AgentWait(ctx, "ws", "fix")
+	if task != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("AgentWait() = %#v, %v; want context cancellation", task, err)
+	}
+	expectCalls(t, script, [][]string{})
 }
 
 func compareOperation(

@@ -76,6 +76,21 @@ def create(client: Client, given: dict[str, Any], _: bytearray) -> Any:
     )
 
 
+def agent_wait(
+    client: Client, given: dict[str, Any], _: bytearray
+) -> dict[str, object]:
+    task = client.agent_wait(given["name"], given.get("taskName", ""))
+    return {
+        "workspace": task.workspace,
+        "name": task.name,
+        "status": task.status,
+        "question": task.question,
+        "questionId": task.question_id,
+        "options": list(task.options),
+        "error": task.error,
+    }
+
+
 OPERATIONS: dict[str, Operation] = {
     "status": lambda c, i, _: c.status(i["name"]),
     "list": lambda c, i, _: [
@@ -121,6 +136,7 @@ OPERATIONS: dict[str, Operation] = {
     "agentKeep": lambda c, i, _: fields(
         c.agent_keep(i["name"], branch=i.get("branch"), source=i.get("source"))
     ),
+    "agentWait": agent_wait,
     "compare": lambda c, i, _: states(
         c.compare(
             i["name"],
@@ -154,6 +170,16 @@ def fake(folder: Path) -> str:
     )
     wrapper.chmod(0o755)
     return str(wrapper)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")
+def test_agent_wait_preserves_timeout(tmp_path: Path) -> None:
+    task = {"workspace": "ws", "name": "fix", "status": "done"}
+    (tmp_path / "replies.json").write_text(json.dumps([{"stdout": json.dumps(task)}]))
+    env = {**os.environ, "FAKE_DEVSY_DIR": str(tmp_path)}
+    client = Client(binary=fake(tmp_path), env=env)
+    with pytest.raises(TimeoutError):
+        client.agent_wait("ws", "fix", timeout=0)
 
 
 def check(failure: BaseException, want: dict[str, Any]) -> None:

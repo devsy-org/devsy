@@ -68,6 +68,15 @@ matches the evidence in `dir` (experimental, Devsy 1.39.0 or later). A mismatch 
 a result, not an error. Treat a change as delivered only if `matches` is true and
 `outcome` is `delivered`.
 
+## Wait for a named task
+
+`client.agent_wait(workspace, name, timeout=60)` returns the observed `AgentTask`.
+Check `status`: a failed, stopped or interrupted task and a sign-in request
+are all results. For a waiting task, read `question` and pass `question_id` to
+`agent_answer`. A missing or mismatched result raises an error. The optional
+timeout is in seconds and stops the wait without stopping the agent. The CLI
+must support JSON output from `devsy agent wait`.
+
 ## Inspect a local pool
 
 `client.pool_list("builds")` returns `sessions` in CLI order and a `truncated`
