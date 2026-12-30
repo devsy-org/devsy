@@ -54,7 +54,9 @@ Devsy saves the choice for later runs.
 
 Run `devsy config plan --workspace-folder ./my-project` to preview the declared source, host requirements, requested privileges, mount kinds, lifecycle phases and `waitFor` boundary. Add `--config` with a path relative to the workspace to choose a file, and use `--result-format json` or `--result-format text` to choose the output.
 
-The plan reads only the selected local configuration. It does not run hooks, fetch images, contact providers, resolve variables or read secrets. It omits command and environment values and mount paths. Configurations with `extends` are rejected. Features, image metadata, Compose files, runtime arguments and provider behavior can add requirements or access that the plan cannot describe; the plan flags some of these as other access, but is not a complete security assessment.
+The plan reads the selected configuration and any local files it inherits through `extends`. Each path is relative to the file that declares it and must stay inside the workspace, including through symlinks. Parents are merged left to right, then the child overrides them using Devsy's usual inheritance rules. The plan rejects remote references, absolute paths, variable references in `extends`, and cycles. It reads at most 32 configuration files, including the selected file.
+
+The plan does not run hooks, fetch images, contact providers, resolve variables or read secrets. It omits command and environment values and mount paths. Features, image metadata, Compose files, runtime arguments and provider behavior can add requirements or access that the plan cannot describe. The plan flags some of these as other access, but is not a complete security assessment.
 
 ## Dockerfile
 
