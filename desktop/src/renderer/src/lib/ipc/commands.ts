@@ -21,6 +21,7 @@ import type {
 } from "$lib/types/index.js"
 import type {
   AgentTaskList,
+  AgentTaskReview,
   AgentTaskStartRequest,
 } from "$shared/agent-tasks.js"
 import type { AppNavigationAcknowledgment } from "$shared/app-route.js"
@@ -865,15 +866,16 @@ export async function agentTaskDiscard(
 export async function agentTaskKeep(
   workspace: string,
   name: string,
+  reviewId: string,
 ): Promise<void> {
-  return invoke<void>("agent_task_keep", { workspace, name })
+  return invoke<void>("agent_task_keep", { workspace, name, reviewId })
 }
 
-export async function agentTaskDiff(
+export async function agentTaskReview(
   workspace: string,
   name: string,
-): Promise<string> {
-  return invoke<string>("agent_task_diff", { workspace, name })
+): Promise<AgentTaskReview> {
+  return invoke("agent_task_review", { workspace, name })
 }
 
 export async function agentTaskOutput(

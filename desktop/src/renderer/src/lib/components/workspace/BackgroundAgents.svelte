@@ -9,7 +9,7 @@ import { Input } from "$lib/components/ui/input/index.js"
 import { Spinner } from "$lib/components/ui/spinner/index.js"
 import {
   agentTaskAnswer,
-  agentTaskDiff,
+  agentTaskReview,
   agentTaskRefresh,
   agentTaskResume,
   agentTaskKeep,
@@ -24,6 +24,7 @@ import type { LaunchableAgent } from "$lib/utils/agents.js"
 import { timeAgo } from "$lib/utils/time.js"
 import {
   agentOptionLabel,
+  completeAgentReview,
   type AgentTask,
   needsReview,
   OWN_WAITING_EXIT,
@@ -80,6 +81,7 @@ let showAll = $state(false)
 let answers = $state<Record<string, string>>({})
 let diffTask = $state("")
 let diff = $state("")
+let reviewId = $state("")
 let discarding = $state<AgentTask>()
 let discardOpen = $state(false)
 
@@ -119,6 +121,7 @@ $effect(() => {
   formError = ""
   diffTask = ""
   diff = ""
+  reviewId = ""
   showAll = false
   discardOpen = false
   discarding = undefined
@@ -149,6 +152,7 @@ $effect(() => {
     if (diffTask !== latest) {
       diffTask = ""
       diff = ""
+      reviewId = ""
     }
     if (discarding && identity(discarding) !== latest) {
       discardOpen = false
@@ -239,18 +243,30 @@ async function showDiff(task: AgentTask) {
   if (diffTask === key) {
     diffTask = ""
     diff = ""
+    reviewId = ""
     return
   }
   await act(
     `diff-${task.name}`,
     async (id) => {
-      const next = await agentTaskDiff(task.workspace, task.name)
+      const next = await agentTaskReview(task.workspace, task.name)
       if (id !== actionId || key !== latestKey || !running) return
+      if (!completeAgentReview(next, task)) throw new Error("A complete review is unavailable. Update Devsy or review the changes outside Desktop.")
       diffTask = key
-      diff = next
+      diff = next.diff
+      reviewId = next.id ?? ""
     },
     task,
   )
+}
+
+function keep(task: AgentTask) {
+  if (!reviewId || diffTask !== identity(task) || diffTask !== latestKey) return
+  const id = reviewId
+  reviewId = ""
+  diffTask = ""
+  diff = ""
+  void act(`keep-${task.name}`, () => agentTaskKeep(task.workspace, task.name, id), task)
 }
 
 function confirmDiscard() {
@@ -395,7 +411,7 @@ function confirmDiscard() {
                 </Button>
               {/if}
               {#if index === 0 && needsReview(task)}
-                <Button size="sm" disabled={busy !== "" || !running || task.stale} onclick={() => act(`keep-${task.name}`, () => agentTaskKeep(task.workspace, task.name), task)}>Keep changes</Button>
+                <Button size="sm" disabled={busy !== "" || !running || task.stale || diffTask !== identity(task) || !reviewId} onclick={() => keep(task)}>Keep changes</Button>
               {/if}
               {#if index === 0 && ["interrupted", "stopped", "failed", "no_login"].includes(task.status) && !task.discarded}
                 <Button size="sm" variant="outline" disabled={continuationBlocked || task.stale} onclick={() => act(`resume-${task.name}`, () => agentTaskResume(task.workspace, task.name), task)}>
@@ -412,7 +428,13 @@ function confirmDiscard() {
             {/if}
           </div>
           {#if diffTask === identity(task) && !task.stale}
-            {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
+            <section aria-label="Reviewed changes" class="space-y-3 rounded-lg border bg-muted/20 p-3">
+              <div>
+                <h3 class="text-sm font-semibold">Review changes</h3>
+                <p class="text-xs text-muted-foreground">This complete snapshot is the version Keep will save. If it changes, review it again.</p>
+              </div>
+              {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
+            </section>
           {/if}
         </li>
       {/each}
