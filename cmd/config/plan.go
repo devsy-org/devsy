@@ -115,37 +115,68 @@ func PlanStartup(folder, configPath string) (StartupPlan, error) {
 }
 
 func writePlan(c *cobra.Command, plan StartupPlan) error {
-	_, err := fmt.Fprintf(
-		c.OutOrStdout(),
-		"Source: %s\nHost requirements: CPUs %d, memory %s, storage %s, GPU %s\n"+
-			"Privileged: %t\nCapabilities: %s\nMount kinds: %s\nOther access declared: %t\nWait for: %s\n",
-		plan.Source,
-		plan.HostRequirements.CPUs,
-		plan.HostRequirements.Memory,
-		plan.HostRequirements.Storage,
-		plan.HostRequirements.GPU,
+	var text strings.Builder
+	fmt.Fprintf(&text, "Static preview\nSource: %s\n", plan.Source)
+	writePlanRequirements(&text, plan.HostRequirements)
+	fmt.Fprintf(
+		&text,
+		"Access: privileged %t; capabilities: %s; mount kinds: %s; other access declared: %t\n",
 		plan.Privileged,
-		strings.Join(plan.Capabilities, ", "),
-		strings.Join(plan.MountKinds, ", "),
+		planList(plan.Capabilities),
+		planList(plan.MountKinds),
 		plan.OtherAccess,
-		plan.WaitFor,
 	)
-	if err != nil {
-		return err
+	fmt.Fprintf(&text, "waitFor: %s\n", plan.WaitFor)
+	writePlanSteps(&text, plan.Lifecycle)
+	text.WriteString(
+		"Static preview only; hooks are not run. Features, image metadata, Compose, " +
+			"runtime arguments and providers may add requirements or access.\n",
+	)
+	_, err := fmt.Fprint(c.OutOrStdout(), text.String())
+	return err
+}
+
+func writePlanRequirements(text *strings.Builder, requirements planRequirements) {
+	var declared []string
+	if requirements.CPUs != 0 {
+		declared = append(declared, fmt.Sprintf("CPUs: %d", requirements.CPUs))
 	}
-	for _, step := range plan.Lifecycle {
-		if _, err = fmt.Fprintf(
-			c.OutOrStdout(),
-			"%s: declared=%t location=%s beforeConnection=%t\n",
-			step.Name,
-			step.Declared,
-			step.Location,
-			step.BeforeConnection,
-		); err != nil {
-			return err
+	for _, field := range []struct{ name, value string }{
+		{"memory", requirements.Memory}, {"storage", requirements.Storage}, {"GPU", requirements.GPU},
+	} {
+		if field.value != "" {
+			declared = append(declared, field.name+": "+field.value)
 		}
 	}
-	return nil
+	fmt.Fprintf(text, "Host requirements: %s\n", planList(declared))
+}
+
+func planList(values []string) string {
+	if len(values) == 0 {
+		return "none declared"
+	}
+	return strings.Join(values, ", ")
+}
+
+func writePlanSteps(text *strings.Builder, steps []planStep) {
+	var before, after []string
+	for _, step := range steps {
+		if !step.Declared {
+			continue
+		}
+		name := step.Name + " (" + step.Location + ")"
+		if step.BeforeConnection {
+			before = append(before, name)
+		} else {
+			after = append(after, name)
+		}
+	}
+	fmt.Fprintf(
+		text,
+		"Before connection: %s\nAfter connection: %s\n",
+		planList(before),
+		planList(after),
+	)
 }
 
 func buildStartupPlan(cfg *devcconfig.DevContainerConfig) (StartupPlan, error) {

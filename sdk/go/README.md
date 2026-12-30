@@ -37,6 +37,7 @@ Import it as `devsy "github.com/devsy-org/devsy/sdk/go"`. A runnable program is 
 | `Create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
 | `Start`, `Stop`, `Delete` | Change an existing workspace |
 | `Status`, `List` | Read state |
+| `WorkspaceStartupPlan` | Preview a local folder without running hooks or starting a workspace. Pass `WorkspaceStartupPlanOptions{Config: ".devcontainer/alternate.json"}` or leave `Config` empty for automatic discovery. |
 | `SetupStatus` | [Check the setup verdict for an exact `Workspace.RunID`](../README.md#check-a-workspaces-setup) |
 | `AgentInbox` | [Read the agent task queue, with optional workspace and group filters](../README.md#read-the-agent-inbox) |
 | `Exec`, `Output` | Run a command, with separate stdin, stdout and stderr |

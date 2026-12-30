@@ -5,6 +5,9 @@
 The Go, TypeScript and Python test suites run every case against a fake CLI, so a change
 to one SDK's behavior fails until the case and the other SDKs match it.
 
+`startup-plan-cases.json` checks `config plan` arguments, the declared lifecycle
+and the connection boundary. The Go client runs these cases before any workspace starts.
+
 | Field | Meaning |
 | --- | --- |
 | `operation`, `input` | The SDK call to make |
