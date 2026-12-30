@@ -52,6 +52,38 @@ func TestStartupPlanOutput(t *testing.T) {
 	}
 }
 
+func TestStartupPlanTextBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, expected string
+	}{
+		{"empty", `{}`, "Host requirements: none declared\n" +
+			"Access: privileged false; capabilities: none declared; mount kinds: none declared; other access declared: false\n" +
+			"waitFor: updateContentCommand\nBefore connection: none declared\nAfter connection: none declared"},
+		{
+			"declared", `{"hostRequirements":{"cpus":2},"initializeCommand":"secret",` +
+				`"onCreateCommand":"secret","postStartCommand":"secret","waitFor":"onCreateCommand"}`,
+			"Host requirements: CPUs: 2\n" +
+				"Access: privileged false; capabilities: none declared; " +
+				"mount kinds: none declared; other access declared: false\n" +
+				"waitFor: onCreateCommand\nBefore connection: initializeCommand (host), onCreateCommand (container)\n" +
+				"After connection: postStartCommand (container)",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := loadStartupPlan(t, tc.input)
+			require.NoError(t, err)
+			var out bytes.Buffer
+			c := newPlanCmd(&flags.GlobalFlags{})
+			c.SetOut(&out)
+			require.NoError(t, writePlan(c, plan))
+			require.Contains(t, out.String(), tc.expected)
+			require.Contains(t, out.String(), "Features, image metadata")
+			require.NotContains(t, out.String(), "secret")
+			require.NotContains(t, out.String(), "CPUs: 0")
+		})
+	}
+}
+
 func TestPlanFolderInputs(t *testing.T) {
 	const missing = "missing"
 	const emptyFolder = "nonempty folder"

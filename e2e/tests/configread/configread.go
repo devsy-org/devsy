@@ -95,6 +95,32 @@ var _ = ginkgo.Describe("config plan command", ginkgo.Label("config-read"), func
 		)
 		gomega.Expect(err).To(gomega.HaveOccurred())
 	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+	ginkgo.It(
+		"groups declared startup hooks around the connection boundary",
+		func(ctx context.Context) {
+			initialDir, err := os.Getwd()
+			framework.ExpectNoError(err)
+			f := framework.NewDefaultFramework(initialDir + "/bin")
+			dir := ginkgo.GinkgoT().TempDir()
+			content := `{"image":"private-image","hostRequirements":{"cpus":2},` +
+				`"initializeCommand":"private-hook","postStartCommand":"private-hook","waitFor":"postCreateCommand"}`
+			framework.ExpectNoError(
+				os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(content), 0o600),
+			)
+			stdout, stderr, err := f.ExecCommandCapture(
+				ctx,
+				[]string{cmdConfig, planCmd, dir, resultFormat, "text"},
+			)
+			framework.ExpectNoError(err)
+			gomega.Expect(stdout).To(gomega.ContainSubstring("Host requirements: CPUs: 2"))
+			gomega.Expect(stdout).To(gomega.ContainSubstring("waitFor: postCreateCommand\n" +
+				"Before connection: initializeCommand (host)\nAfter connection: postStartCommand (container)"))
+			gomega.Expect(stdout).To(gomega.ContainSubstring("Features, image metadata"))
+			gomega.Expect(stdout + stderr).NotTo(gomega.ContainSubstring("private-"))
+			gomega.Expect(stdout).NotTo(gomega.ContainSubstring("onCreateCommand"))
+		},
+		ginkgo.SpecTimeout(framework.TimeoutShort()),
+	)
 	ginkgo.It("previews startup without exposing configuration values", func(ctx context.Context) {
 		initialDir, err := os.Getwd()
 		framework.ExpectNoError(err)
