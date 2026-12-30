@@ -50,14 +50,13 @@ var _ = ginkgo.Describe("offline setup selection", ginkgo.Label("logs", "setup-l
 			latest, err := f.DevsySetupLogsRead(ctx, ws.ID)
 			framework.ExpectNoError(err)
 			gomega.Expect(latest.Run.RunID).To(gomega.Equal(current.RunID))
-			args := []string{"workspace", "setup-status", ws.ID, "--result-format=json", "--run"}
+			status := []string{"workspace", "setup-status", ws.ID}
+			args := append(status, "--result-format=json", "--run")
 			verdict, err := f.ExecCommandJSON(ctx, append(args, current.RunID))
 			framework.ExpectNoError(err)
 			gomega.Expect(verdict).To(gomega.HaveKeyWithValue("passed", true))
 			gomega.Expect(verdict).To(gomega.HaveKeyWithValue("runId", current.RunID))
-			statusArgs := []string{
-				"workspace", "setup-status", ws.ID, "--result-format=plain", "--run",
-			}
+			statusArgs := append(status, "--result-format=plain", "--run")
 			text, _, err := f.ExecCommandCapture(ctx, append(statusArgs, current.RunID))
 			framework.ExpectNoError(err)
 			gomega.Expect(text).To(gomega.HavePrefix("Passed:"))
