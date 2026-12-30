@@ -125,6 +125,8 @@ devsy pool status my-agents --request-id build-42
 
 Use a different ID for each new job. Reusing an ID with `pool run` can replay the earlier run. `pool status` only reads the record. Use either a session ID or `--request-id`, not both. To cancel the job, use the session ID from status.
 
+On Linux, open **Pools** in Desktop, enter the pool name and select **Show sessions**. Enter the original request ID under **Find by exact request ID**. This reads the saved record even if the session is outside the displayed list. It never resubmits the job. Check **Exit** and the end reason separately from the workspace state.
+
 Use `--result-format json` for scripts or `--result-format text` for readable
 output. With the default `auto`, the CLI uses text in a terminal and JSON when
 piped. The JSON list has `sessions` and `truncated` fields; `truncated` is true

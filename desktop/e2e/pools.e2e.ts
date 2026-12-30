@@ -35,14 +35,30 @@ test("inspect a pool through the candidate CLI without taking over a job", async
   const home = mkdtempSync(join(tmpdir(), "pool-"))
   const dir = join(home, "pools", "builds")
   mkdirSync(dir, { recursive: true })
-  const requests: unknown[] = []
+  const requests: { v: number; op: string; request_id?: string }[] = []
   const server = createServer((socket) => {
     createInterface({ input: socket }).once("line", (line) => {
       requests.push(JSON.parse(line))
-      const reply =
-        requests.length === 1
-          ? { type: "list", sessions, truncated: true }
-          : { type: "list", sessions: [], truncated: false }
+      const request = requests[requests.length - 1]
+      let reply: object
+      if (request.op === "status") {
+        reply =
+          request.request_id === "build-42"
+            ? { type: "status", record: sessions[3] }
+            : {
+                type: "error",
+                code: "not_found",
+                message: "No matching request",
+              }
+      } else {
+        const firstList =
+          requests.filter((entry) => entry.op === "list").length === 1
+        reply = {
+          type: "list",
+          sessions: firstList ? sessions : [],
+          truncated: firstList,
+        }
+      }
       socket.end(`${JSON.stringify(reply)}\n`)
     })
   })
@@ -67,6 +83,16 @@ test("inspect a pool through the candidate CLI without taking over a job", async
         table.getByRole("row").filter({ hasText: "deleted" }),
       ).toContainText("Exit 0")
       await expect(page.getByText(/partial list/)).toBeVisible()
+      const requestId = page.getByLabel("Find by exact request ID")
+      await requestId.fill("build-42")
+      await requestId.press("Enter")
+      await expect(page.getByText(/State: deleted.*Submitted:/)).toBeVisible()
+      await expect(page.getByText(/Exit: 0/)).toBeVisible()
+      await requestId.fill("missing")
+      await expect(page.getByText(/State: deleted.*Submitted:/)).toHaveCount(0)
+      await requestId.press("Enter")
+      await expect(page.getByText(/Could not find session/)).toBeVisible()
+      await expect(page.getByText(/partial list/)).toBeVisible()
       const search = page.getByRole("searchbox", { name: "Search sessions" })
       await search.fill("timeout")
       await expect(table).toContainText("Exit 124")
@@ -78,13 +104,20 @@ test("inspect a pool through the candidate CLI without taking over a job", async
       await expect(page.getByText("No sessions yet.")).toBeVisible()
       await expect(page.getByText(/partial list/)).toHaveCount(0)
       await input.fill("offline")
+      await expect(requestId).toHaveCount(0)
       await input.press("Enter")
       await expect(page.getByText(/Could not load offline/)).toBeVisible()
       await expect(page.getByText("No sessions yet.")).toHaveCount(0)
       await input.fill("builds")
       await input.press("Enter")
       await expect(page.getByText("No sessions yet.")).toBeVisible()
-      expect(requests).toEqual(Array(3).fill({ v: 1, op: "list" }))
+      expect(requests).toEqual([
+        { v: 1, op: "list" },
+        { v: 1, op: "status", request_id: "build-42" },
+        { v: 1, op: "status", request_id: "missing" },
+        { v: 1, op: "list" },
+        { v: 1, op: "list" },
+      ])
     } finally {
       await app.close()
     }
