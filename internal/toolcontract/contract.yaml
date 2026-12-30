@@ -41,6 +41,11 @@ commands:
     ssh-configure: bool "true"
     ssh-config: string ""
     ssh-host-alias: string ""
+  workspace fork:
+    id: string ""
+    to: string ""
+    workspace-folder: string ""
+    require-commit: string ""
   workspace list:
     skip-platform: bool "false"
     skip-pro: bool "false"
@@ -186,6 +191,11 @@ mcpTools:
 sshHostSuffix: .devsy
 
 outputs:
+  forkResult:
+    id: string
+    provider: string
+    folder: string
+    commit: string
   upResult:
     kind: string
     outcome: string

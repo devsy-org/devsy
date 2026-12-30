@@ -12,6 +12,7 @@ import (
 	"github.com/devsy-org/devsy/cmd"
 	"github.com/devsy-org/devsy/cmd/agent"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
+	"github.com/devsy-org/devsy/cmd/workspace"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/exitcode"
@@ -138,6 +139,7 @@ func (s *ContractSuite) TestAgentTaskStates() {
 
 func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 	outputs := map[string]any{
+		"forkResult":      workspace.ForkResult{},
 		"upResult":        devcconfig.ResultEnvelope{},
 		"statusLine":      devcconfig.StatusEnvelope{},
 		"error":           devcconfig.ErrorEnvelope{},

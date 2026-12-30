@@ -30,6 +30,7 @@ func NewWorkspaceCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd.AddCommand(NewBuildCmd(globalFlags))
 	cmd.AddCommand(NewRenameCmd(globalFlags))
 	cmd.AddCommand(NewMoveCmd(globalFlags))
+	cmd.AddCommand(newForkCmd(globalFlags))
 	cmd.AddCommand(NewEditCmd(globalFlags))
 	cmd.AddCommand(NewSetIDECmd(globalFlags))
 	cmd.AddCommand(NewExportCmd(globalFlags))
