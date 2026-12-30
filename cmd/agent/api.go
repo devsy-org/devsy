@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -103,6 +105,32 @@ func (t *Tasks) Answer(ctx context.Context, in AnswerRequest) (View, error) {
 		Name: in.Name, Env: env, Answer: in.Answer, QuestionID: in.QuestionID,
 	})
 	return view, err
+}
+
+func (t *Tasks) RecentOutput(
+	ctx context.Context,
+	ref TaskRef,
+	limit int,
+) (*agenttask.PollResult, error) {
+	if limit <= 0 || ref.Name == "" {
+		return nil, errors.New("recent output requires a task name and positive byte limit")
+	}
+	reply, err := t.client.call(
+		ctx,
+		ref.Workspace,
+		"",
+		"poll",
+		"--offset",
+		strconv.Itoa(-limit),
+		ref.Name,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if reply.Poll == nil || reply.Poll.State == nil || reply.Poll.State.Name != ref.Name {
+		return nil, errors.New("workspace did not return output for the requested task")
+	}
+	return reply.Poll, nil
 }
 
 func (t *Tasks) Diff(ctx context.Context, ref TaskRef, out io.Writer) error {

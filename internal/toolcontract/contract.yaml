@@ -163,6 +163,9 @@ mcpTools:
   agent_answer:
     required: [workspace, answer]
     optional: [name, question_id, pass_env]
+  agent_logs:
+    required: [workspace, name]
+    optional: [max_bytes]
   agent_review:
     required: [workspace]
     optional: [name]
