@@ -41,12 +41,12 @@ const example = `- Three tries of one agent, tested with the project's tests:
     $ devsy agent compare run fix-login --task-file task.md \
         --agent codex --agent mine='./tools/agent.sh "$DEVSY_TASK"'
 
-- Compare, then keep one as a branch and remove the copies:
+- Choose a candidate. Copy its full tree ID from JSON status into tree_id.
+  Read the diff for that tree before deciding whether to keep it:
 
-    $ devsy agent compare status fix-login
-    $ devsy agent compare diff fix-login claude-2
-    $ devsy agent compare keep fix-login claude-2
-    $ devsy agent compare delete fix-login`
+    $ devsy agent compare status fix-login --result-format=json
+    $ devsy agent compare diff fix-login claude-2 --require-tree "$tree_id"
+    $ devsy agent compare keep fix-login claude-2 --require-tree "$tree_id"`
 
 func NewCompareCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	compareCmd := &cobra.Command{

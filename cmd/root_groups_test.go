@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/clierr"
@@ -49,7 +50,8 @@ func TestEveryCommandGroupRejectsUnknownSubcommands(t *testing.T) {
 
 		out, err := runRoot(group)
 		require.NoError(t, err, group)
-		assert.Contains(t, out, "SUBCOMMANDS", group)
+		usage := "devsy " + strings.Join(group, " ") + " [global-flags] <subcommand>"
+		assert.Contains(t, out, usage, group)
 	}
 }
 

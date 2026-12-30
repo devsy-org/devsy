@@ -46,20 +46,17 @@ import (
 )
 
 const (
-	rootLong = "Devsy - standardized development workspaces built on devcontainers, " +
-		"running on Docker, Kubernetes, cloud providers, and SSH remote hosts."
+	rootLong = "Start devcontainer workspaces, run agents, and review what they changed. " +
+		"Workspaces can run on Docker, Kubernetes, cloud providers, and SSH hosts."
 
 	rootExample = `- Start a workspace from the current directory:
 
     $ devsy workspace up .
 
-- Open an SSH session to a workspace:
+- Find a task and review its changes before deciding:
 
-    $ devsy workspace ssh my-workspace
-
-- Configure a provider:
-
-    $ devsy provider add docker`
+    $ devsy agent status
+    $ devsy agent review my-workspace fix-login`
 )
 
 const comparisonRemapPath = "devsy agent compare remap-provider"

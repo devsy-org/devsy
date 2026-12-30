@@ -19,7 +19,7 @@ Background agent tasks are experimental. The Desktop steps apply to Devsy 1.36.0
 3. **Start a task.** Devsy uses the Claude Code sign-in inside the workspace. You do not need to pass an API key from your computer.
 
    ```sh
-   devsy agent start first-agent --agent claude --task "Fix a typo in the README. Edit only the README."
+   devsy agent start first-agent --name typo --agent claude --task "Fix a typo in the README. Edit only the README."
    ```
 
    If you see `claude usually needs a sign-in; pass one with --pass-env ...`, you can ignore it when you have already signed in inside the workspace.
@@ -27,15 +27,15 @@ Background agent tasks are experimental. The Desktop steps apply to Devsy 1.36.0
 4. **Review the result.** Follow the output until the agent stops. Check the task status and read the diff. Make sure the task finished and changed only what you asked for.
 
    ```sh
-   devsy agent logs first-agent --follow
-   devsy agent status first-agent
-   devsy agent diff first-agent
+   devsy agent logs first-agent typo --follow
+   devsy agent status first-agent typo
+   devsy agent review first-agent typo --result-format text
    ```
 
-5. **Keep or discard the changes.** To keep them, save the result as a commit on a new branch.
+5. **Keep or discard the changes.** Copy the Review ID from the diff into `review_id` in your shell. If the ID is missing or the files have changed, review the full change again. To keep it, save the result as a commit on a new branch.
 
    ```sh
-   devsy agent keep first-agent --branch agent/readme-fix
+   devsy agent keep first-agent typo --review-id="$review_id" --branch agent/readme-fix
    ```
 
    Your README edit is committed on the new branch and still uncommitted in your checkout. Devsy does not check out or merge the branch. The new branch can also include the lockfile if it was untracked when you started the task.
@@ -43,7 +43,7 @@ Background agent tasks are experimental. The Desktop steps apply to Devsy 1.36.0
    To throw the result away instead, run the command below. It restores the folder to how it was when the task began, including undoing any edits you made after it started.
 
    ```sh
-   devsy agent discard first-agent
+   devsy agent discard first-agent typo --review-id="$review_id"
    ```
 
 See [Background agents](./background-agents) to answer a question or resume a task. To restrict network access and keep supported API keys outside the workspace, see [Limit a workspace](./limit-a-workspace).

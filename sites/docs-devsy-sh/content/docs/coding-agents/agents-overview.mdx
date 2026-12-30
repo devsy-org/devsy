@@ -11,8 +11,8 @@ Start with [Run your first agent](./run-your-first-agent) to install Claude Code
 | You want | Use | Command |
 | --- | --- | --- |
 | A reproducible place for a person or an agent to work | A workspace | `devsy workspace up` |
-| An agent that carries on with a task while you are away | An agent task (experimental) | `devsy agent` |
-| The same task taken to the finish and checked for you (experimental) | An agent task | [`devsy agent run`](./deliver-a-goal) |
+| An agent that carries on with a task while you are away | An agent task (experimental) | `devsy agent start` |
+| A change with independent checks and a delivery record | A goal (experimental) | [`devsy agent run`](./deliver-a-goal) |
 | To add a finished result to a shared branch only if the checks pass | Check and merge | `devsy branch merge` |
 
 You, a script, or a coordinator such as [Orca](./use-with-orca) or
@@ -45,9 +45,9 @@ or when the agent may stop to ask a question. Later you read its status and
 output, answer it, and look at the change. A workspace runs one task at a time.
 
 ```sh
-devsy agent start my-workspace --agent claude --task "Fix the failing login test"
+devsy agent start my-workspace --name fix --agent claude --task "Fix the failing login test"
 devsy agent status
-devsy agent diff my-workspace
+devsy agent review my-workspace fix
 ```
 
 To limit how long a script waits, run `devsy agent wait my-workspace --timeout 10m`.
@@ -74,12 +74,19 @@ task, a coordinator's worker, or a commit you made by hand. See
 
 `devsy agent keep --branch` records the task's result as one commit and brings
 it to your local repository as a new branch, wherever the workspace is. That
-branch is what `devsy branch merge` takes.
+branch is what `devsy branch merge` takes. After reviewing the diff, set
+`review_id` to the printed Review ID before running `keep`.
 
 ```sh
-devsy agent start my-workspace --agent claude --task "Fix the failing login test"
-devsy agent wait my-workspace
-devsy agent keep my-workspace --branch agent/login-fix
+devsy agent start my-workspace --name fix --agent claude --task "Fix the failing login test"
+devsy agent wait my-workspace fix
+devsy agent review my-workspace fix --result-format text
+```
+
+If the change is the one you want:
+
+```sh
+devsy agent keep my-workspace fix --review-id="$review_id" --branch agent/login-fix
 devsy branch merge agent/login-fix --into team/release --task login-fix
 ```
 

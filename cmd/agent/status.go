@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
@@ -35,12 +36,16 @@ func describe(state *agenttask.State) string {
 func hint(ws string, state *agenttask.State) string {
 	switch state.Status {
 	case agenttask.StatusWaiting:
-		return fmt.Sprintf(`answer with: devsy agent answer %s "..."`, ws)
+		target := namedTaskFlags(ws, state)
+		if state.QuestionID != "" {
+			target += " " + shellescape.Quote(names.FlagValue(names.QuestionID, state.QuestionID))
+		}
+		return "answer with: devsy agent answer " + target + ` "..."`
 	case agenttask.StatusInterrupted, agenttask.StatusStopped, agenttask.StatusFailed:
-		return "run it again with: devsy agent resume " + ws
+		return "run it again with: devsy agent resume " + namedTaskFlags(ws, state)
 	case agenttask.StatusNoLogin:
-		return fmt.Sprintf("sign in and run again: devsy agent resume %s %s NAME",
-			ws, names.Flag(names.PassEnv))
+		return "sign in and run again: devsy agent resume " + namedTaskFlags(ws, state) +
+			" " + names.Flag(names.PassEnv) + " NAME"
 	case agenttask.StatusDone:
 		return review(ws, state)
 	case agenttask.StatusRunning:
@@ -48,12 +53,17 @@ func hint(ws string, state *agenttask.State) string {
 	return ""
 }
 
+func namedTaskFlags(ws string, state *agenttask.State) string {
+	return shellescape.Quote(ws) + " " + shellescape.Quote(names.FlagValue(names.Name, state.Name))
+}
+
 func review(ws string, state *agenttask.State) string {
 	if state.Files == 0 || state.Discarded || state.Kept {
 		return ""
 	}
-	return fmt.Sprintf("review with: devsy agent diff %s, then devsy agent keep %s "+
-		"or devsy agent discard %s", ws, ws, ws)
+	return "review with: devsy agent review " + shellescape.Quote(ws) + " " +
+		shellescape.Quote(state.Name) +
+		"\n  Use the review ID with --review-id to keep or discard that task."
 }
 
 type View struct {
