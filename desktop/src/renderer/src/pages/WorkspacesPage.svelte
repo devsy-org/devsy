@@ -78,7 +78,9 @@ $effect(() => {
   void replace(`/workspaces${query}`)
 })
 let sortBy = $state($workspaceView.sortBy)
-let stateFilter = $state<"all" | "running" | "stopped" | "attention">($workspaceView.runningOnly ? "running" : "all")
+let stateFilter = $state<"all" | "running" | "stopped" | "attention">(
+  $workspaceView.runningOnly ? "running" : "all",
+)
 let providerFilter = $state("")
 let lastContext = $activeContext
 $effect(() => {
@@ -93,7 +95,9 @@ $effect(() => {
 $effect(() => {
   workspaceView.set({ search, sortBy, runningOnly: stateFilter === "running" })
 })
-let providers = $derived([...new Set($workspaces.map((ws) => ws.provider?.name || "Unknown"))].sort())
+let providers = $derived(
+  [...new Set($workspaces.map((ws) => ws.provider?.name || "Unknown"))].sort(),
+)
 
 function isActive(ws: Workspace): boolean {
   const job = $workspaceJobs[ws.id]
@@ -119,7 +123,8 @@ function needsAttention(ws: Workspace): boolean {
 let matching = $derived.by(() => {
   const q = search.toLowerCase()
   return $workspaces.filter((ws) => {
-    if (providerFilter && (ws.provider?.name || "Unknown") !== providerFilter) return false
+    if (providerFilter && (ws.provider?.name || "Unknown") !== providerFilter)
+      return false
     if (!q) return true
     return (
       workspaceMatchesQuery(ws, q) ||
@@ -133,12 +138,17 @@ let matching = $derived.by(() => {
   })
 })
 let runningCount = $derived(matching.filter(isActive).length)
-let stoppedCount = $derived(matching.filter((ws) => ws.status?.toLowerCase() === "stopped" && !isActive(ws)).length)
+let stoppedCount = $derived(
+  matching.filter(
+    (ws) => ws.status?.toLowerCase() === "stopped" && !isActive(ws),
+  ).length,
+)
 let attentionCount = $derived(matching.filter(needsAttention).length)
 let filtered = $derived.by(() => {
   let list = matching.filter((ws) => {
     if (stateFilter === "running") return isActive(ws)
-    if (stateFilter === "stopped") return ws.status?.toLowerCase() === "stopped" && !isActive(ws)
+    if (stateFilter === "stopped")
+      return ws.status?.toLowerCase() === "stopped" && !isActive(ws)
     if (stateFilter === "attention") return needsAttention(ws)
     return true
   })
