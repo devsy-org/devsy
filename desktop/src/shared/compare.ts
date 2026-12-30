@@ -110,6 +110,7 @@ export interface CompareMatrixResult
 }
 
 export interface CompareStartRequest {
+  context?: string
   name: string
   source: string
   task: string
@@ -119,6 +120,23 @@ export interface CompareStartRequest {
   candidateProviders?: Record<string, string>
   testCommand?: string
   includeUncommitted?: boolean
+}
+
+export interface ComparePlannedCandidate {
+  id: string
+  agent: string
+  try: number
+  workspace: string
+  provider: string
+}
+
+export interface ComparePlan {
+  name: string
+  source: string
+  tries: number
+  hasTests: boolean
+  parallel: number
+  candidates: ComparePlannedCandidate[]
 }
 
 export type CompareTone = "active" | "good" | "attention" | "bad" | "idle"
