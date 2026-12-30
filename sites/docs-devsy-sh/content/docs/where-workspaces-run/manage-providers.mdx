@@ -76,6 +76,21 @@ devsy provider add harvester
 
 The [Harvester provider](https://github.com/devsy-org/devsy-provider-harvester) needs a cluster kubeconfig, an imported guest image, and a VM network reachable from the Devsy client. The guest must run SSH and Docker. See the provider repository for cloud-init and image selection setup.
 
+### Incus
+
+On Linux, install the Incus client and initialize the local server. Check that `incus list local:` works and that the default profile has a root disk and network. Use only trusted profiles and repositories. Administrative access to Incus gives control over the host.
+
+```sh
+devsy provider add incus
+devsy workspace up . --provider incus --ide none
+```
+
+Devsy creates an unprivileged Ubuntu 24.04 system container, then runs your Docker dev container inside it. The outer container shares the host kernel. The provider enables nesting and the `mknod` and `setxattr` system call intercepts for Docker. It uses `incus exec` to reach the guest. You don't need a static IP or an SSH server.
+
+For a separate kernel, create a new workspace with `--provider-option INCUS_TYPE=vm`. The server needs KVM and the image needs the Incus agent. First boot can take several minutes. Check `incus list local:` and try `incus exec <instance> -- true` if Devsy cannot reach the guest.
+
+Set `INCUS_PROJECT` and `INCUS_PROFILE` to choose an existing project and profile. Both default to `default`. Set `INCUS_IMAGE` to use a different image, for example one with Docker preinstalled. Keep the project and local machine record until you delete the workspace. The [Incus provider guide](https://github.com/devsy-org/providers/tree/main/incus) lists the options and explains how the provider identifies a machine.
+
 ### MicroSandbox
 
 Install the external provider and create a workspace:
