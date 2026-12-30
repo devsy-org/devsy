@@ -53,6 +53,7 @@ If the client cannot find `devsy`, use its full path as the command.
 | `workspace_setup_status` | Check one startup with `name` and `run_id`, without returning log text. Optionally wait up to `timeout_seconds` (0–300). Require `passed: true`. |
 | `reproduce` | Run the steps of a bug report in a clean dev container and return the record. Devsy 1.33.0 or later. See [Reproduce a Bug](./reproduce-a-bug). |
 | `compare_start`, `compare_status`, `compare_diff` | Experimental. Give one task to several agents and read the results. `compare_diff` returns plain text and a structured result with `diff` and `truncated`. See [Compare coding agents](../coding-agents/compare-coding-agents). There is no tool to keep a result. |
+| `compare_matrix` | Experimental. Run a test command on one reviewed tree in fresh workspaces on the providers you name, then clean up the check workspaces. Does not keep the candidate. |
 | `agent_start`, `agent_status`, `agent_answer` | Experimental. Leave a coding agent working in a running workspace, check on it and answer its question. See [Background agents](../coding-agents/background-agents). Devsy 1.35.0 or later. |
 | `agent_inbox` | Find [agent tasks that need attention](./use-from-other-tools#find-agent-tasks). Both `workspace` and `group` (`waiting`, `review`, `working`) are optional. Check `unreachable` as well as `items`. |
 | `agent_logs` | Read recent `logs` from a running workspace by `workspace` and task `name`. This returns the observed `turn` and `status` without waiting for the task to finish. `max_bytes` defaults to 16 KiB and is capped at 256 KiB. If `truncated` is true, use `devsy agent logs WORKSPACE TASK` for the full log. |
@@ -64,7 +65,7 @@ If the client cannot find `devsy`, use its full path as the command.
 | `provider_delete` | Remove a provider. |
 | `provider_use` | Set the default provider. |
 
-These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default` (5m), `--exec-timeout-max` (30m), and `--exec-output-cap` (100 KiB per stream). `--mcp-max-concurrent-ops` (8) limits concurrent exec, create, start, and reproduce calls.
+These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default` (5m), `--exec-timeout-max` (30m), and `--exec-output-cap` (100 KiB per stream). `--mcp-max-concurrent-ops` (8) limits concurrent exec, create, start, reproduce, and matrix calls. Each matrix call takes one slot and has its own target parallelism limit.
 
 ## Find a previous setup run
 
@@ -105,6 +106,14 @@ With Devsy 1.32.0 or later, `workspace_create` accepts `machine_profile`, a name
 ## Compare agents on different providers
 
 Pass `candidate_providers` to `compare_start` to choose where each candidate runs. For example, with `agents: ["codex"]` and `tries: 2`, set `candidate_providers` to `{"codex-1":"docker","codex-2":"incus"}`. Install both providers in the current context first. Unmapped candidates use the default. If the server was started with `--provider`, it rejects other providers. Check `candidates[].provider` in `compare_status` before reviewing the results.
+
+## Test a reviewed candidate on named providers
+
+Call `compare_matrix` with `name`, `candidate`, `require_tree` (the full tree ID from a complete single-candidate `compare_diff`), `target_providers` (1–16 distinct, initialized provider names), and `test_command` (a shell command). A server started with `--provider` rejects other targets. `timeout_seconds` defaults to 3600 and accepts 1–3600 seconds for each target's startup and check. `parallel` defaults to 2 and accepts 1–16.
+
+The tool starts fresh workspaces, runs the command, and attempts to delete those workspaces even on failure or cancellation. It does not rerun the writing agent or keep the change. A stale tree or invalid provider list is rejected before workspace startup.
+
+The report includes the checked `tree`, an overall `passed` verdict, and `targets` in the requested order, with `ran` and `passed` for each target. If a test or workspace operation fails, the tool sets `isError: true`. When a matrix report is available, it is still returned with `passed: false`, so check the individual targets before interpreting the result.
 
 ## Keep only the change you reviewed
 

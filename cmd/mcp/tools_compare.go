@@ -292,8 +292,9 @@ func (cmd *ServeCmd) compareStatus(ctx context.Context, name string) (compareSta
 	c.Options.Task, c.Options.SetupCommand = "", ""
 	return compareStatusOutput{
 		Comparison: c, Running: running, Review: reviews,
-		Keep: "Keeping a result is the person's decision. Show them the candidates and " +
-			"suggest: devsy agent compare keep " + name + " <candidate>",
+		Keep: "Show the person a complete single-candidate compare_diff before they decide. " +
+			"If they choose to keep it, use the reviewed tree with: devsy agent compare keep " +
+			name + " <candidate> --require-tree=<tree>. Never omit the guard.",
 	}, nil
 }
 

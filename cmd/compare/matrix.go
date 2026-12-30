@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -14,8 +15,15 @@ import (
 	"github.com/spf13/cobra"
 )
 
+type MatrixSelection struct {
+	Name      string
+	Candidate string
+	Tree      string
+}
+
 func newMatrixCmd(global *flags.GlobalFlags) *cobra.Command {
 	var req compare.MatrixRequest
+	var selection MatrixSelection
 	cmd := &cobra.Command{
 		Use:   "matrix <name> <candidate> --require-tree <tree> --target-provider <provider> --test-cmd <command>",
 		Short: "Check the reviewed tree on each requested provider without running the writer",
@@ -25,13 +33,12 @@ func newMatrixCmd(global *flags.GlobalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := s.checkTargets(req.Providers); err != nil {
-				return err
-			}
-			return s.runMatrix(cmd, args, req)
+			selection.Name, selection.Candidate = args[0], args[1]
+			return s.showMatrixRun(cmd, selection, req)
 		},
 	}
-	cmd.Flags().String(requireTreeFlag, "", "Full tree ID of the reviewed change")
+	cmd.Flags().
+		StringVar(&selection.Tree, requireTreeFlag, "", "Full tree ID of the reviewed change")
 	_ = cmd.MarkFlagRequired(requireTreeFlag)
 	cliflags.Add(
 		cmd,
@@ -53,27 +60,16 @@ func newMatrixCmd(global *flags.GlobalFlags) *cobra.Command {
 	return cmd
 }
 
-func (s *session) runMatrix(cmd *cobra.Command, args []string, req compare.MatrixRequest) error {
+func (s *session) showMatrixRun(
+	cmd *cobra.Command, selection MatrixSelection, req compare.MatrixRequest,
+) error {
 	isJSON, err := s.jsonMode()
-	if err != nil {
-		return err
-	}
-	c, unlock, err := s.open(args[0])
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	candidate, err := reviewedCandidate(cmd, c, args[1])
-	if err != nil {
-		return err
-	}
-	runner, err := s.runner()
 	if err != nil {
 		return err
 	}
 	ctx, stop := up.WithSignals(cmd.Context())
 	defer stop()
-	result, err := runner.Matrix(ctx, c, candidate, req)
+	result, err := s.matrix(ctx, selection, req)
 	if result == nil {
 		return err
 	}
@@ -83,7 +79,51 @@ func (s *session) runMatrix(cmd *cobra.Command, args []string, req compare.Matri
 	return errors.Join(err, showMatrix(cmd, result))
 }
 
+func RunMatrix(
+	ctx context.Context,
+	global *flags.GlobalFlags,
+	selection MatrixSelection,
+	req compare.MatrixRequest,
+) (*compare.MatrixResult, error) {
+	s, err := newSession(global)
+	if err != nil {
+		return nil, err
+	}
+	return s.matrix(ctx, selection, req)
+}
+
+func (s *session) matrix(
+	ctx context.Context, selection MatrixSelection, req compare.MatrixRequest,
+) (*compare.MatrixResult, error) {
+	if err := s.checkTargets(req.Providers); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c, unlock, err := s.open(selection.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	candidate, err := c.Candidate(selection.Candidate)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireCandidateTree(candidate, selection.Tree); err != nil {
+		return nil, err
+	}
+	runner, err := s.runner()
+	if err != nil {
+		return nil, err
+	}
+	return runner.Matrix(ctx, c, candidate, req)
+}
+
 func (s *session) checkTargets(targets []string) error {
+	if len(targets) == 0 || len(targets) > compare.MaxCandidates {
+		return fmt.Errorf("specify between 1 and %d target providers", compare.MaxCandidates)
+	}
 	pm := config.NewReadOnlyPathManager()
 	cfg, err := config.LoadConfigWithPathManager(pm, s.context, "")
 	if err != nil {

@@ -187,6 +187,9 @@ agentTaskStates:
   - interrupted
 
 mcpTools:
+  compare_matrix:
+    required: [name, candidate, require_tree, target_providers, test_command]
+    optional: [timeout_seconds, parallel]
   workspace_setup_runs:
     optional: [name, after, limit]
   workspace_setup_status:
