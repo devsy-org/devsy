@@ -16,6 +16,7 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/internal/compress"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/devsy-org/devsy/internal/subprocess"
 	"github.com/devsy-org/devsy/pkg/command"
@@ -454,6 +455,7 @@ type Exec func(ctx context.Context, req ExecRequest) error
 type TunnelOptions struct {
 	Exec               Exec
 	RuntimeHealthCheck func(context.Context) error
+	WorkspaceExec      bool
 	User               string
 	Stdin              io.Reader
 	Stdout             io.Writer
@@ -491,6 +493,9 @@ func Tunnel(ctx context.Context, opts TunnelOptions) error {
 	}
 
 	command := sshServerCommand(remoteAgentPath)
+	if opts.WorkspaceExec {
+		command += " --" + names.WorkspaceExec
+	}
 	user := opts.User
 	if user == "" {
 		user = "root"

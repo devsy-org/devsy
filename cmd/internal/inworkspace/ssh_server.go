@@ -45,6 +45,7 @@ type sshServerCmd struct {
 	trackActivity    bool
 	reuseSSHAuthSock string
 	workdir          string
+	workspaceExec    bool
 	requireUID       int
 	requireGID       int
 	session          string
@@ -93,6 +94,13 @@ func NewSSHServerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	f.StringVar(&cmd.token, names.Token, "", "Base64 encoded token to use")
 	f.StringVar(&cmd.workdir, names.Workdir, "",
 		"Directory where commands will run on the host")
+	f.BoolVar(
+		&cmd.workspaceExec,
+		names.WorkspaceExec,
+		false,
+		"Use workspace exec credential handling",
+	)
+	_ = f.MarkHidden(names.WorkspaceExec)
 	return sshCmd
 }
 
@@ -125,10 +133,11 @@ func (cmd *sshServerCmd) run(ctx context.Context) error {
 	sshserver.SweepStaleAgentSockets()
 
 	server, err := sshserver.NewServer(address, sshserver.ServerOptions{
-		HostKey:   hostKey,
-		Keys:      keys,
-		Workdir:   cmd.workdir,
-		ReuseSock: cmd.reuseSSHAuthSock,
+		HostKey:       hostKey,
+		Keys:          keys,
+		Workdir:       cmd.workdir,
+		ReuseSock:     cmd.reuseSSHAuthSock,
+		WorkspaceExec: cmd.workspaceExec,
 
 		DisableKeepAlive: cmd.sessionHost,
 	})

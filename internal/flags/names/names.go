@@ -219,6 +219,7 @@ const (
 	User                 = "user"
 	RequireExisting      = "require-existing"
 	RequireRunning       = "require-running"
+	WorkspaceExec        = "workspace-exec"
 	NoStart              = "no-start"
 	Workdir              = "workdir"
 	Home                 = "home"
