@@ -44,6 +44,7 @@ var _ = ginkgo.Describe("test-only goals", ginkgo.Label("goal"), func() {
 		gomega.Expect(p.git(ctx, "rev-parse", "main")).To(gomega.Equal(base))
 		gomega.Expect(p.git(ctx, "show", "goal/library:version")).To(gomega.Equal("new"))
 		gomega.Expect(verify(ctx, f, record, 0).Matches).To(gomega.BeTrue())
+		verifyOfflineBundle(ctx, f, p, record)
 	}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 })
 

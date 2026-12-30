@@ -243,6 +243,26 @@ Use `devsy agent verify <folder> --require-delivered` when your script should
 continue only for a delivered change with matching evidence. It exits `3` for
 matching evidence of any other outcome. It does not deploy or recheck the site.
 
+## Hand off a delivery offline
+
+You can carry a change and its evidence to another machine without a remote. Use the result repository and the full commit you expect. The command checks the evidence and its link to that commit. It refuses an existing output file.
+
+```sh
+devsy agent bundle . pricing --require-commit "$expected_commit" --output pricing.bundle
+```
+
+The bundle includes reachable Git history and the saved report, logs and pictures. Treat it as private. Check the contents before sharing. On the receiving machine, use a new repository and the commit ID you obtained separately from a trusted source:
+
+```sh
+git init --bare received.git
+git -C received.git fetch --no-tags ../pricing.bundle \
+  refs/heads/goal/pricing:refs/heads/goal/pricing \
+  refs/devsy/goals/pricing/evidence:refs/devsy/goals/pricing/evidence
+devsy agent verify received.git --from-git pricing --require-commit "$expected_commit"
+```
+
+Verification does not establish authorship or rerun the checks. For a SHA-256 repository, initialize the receiving repository with `--object-format=sha256` too.
+
 ## When Devsy stops and asks
 
 - Nothing could show that the goal was met, or every goal check already passes. A planner's check that already passes is kept as a guard instead.
