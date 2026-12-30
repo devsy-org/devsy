@@ -74,6 +74,10 @@ The result covers `workspace up`. Later lifecycle hooks can still be running.
 Use `devsy workspace logs --source setup --run "$run_id"` with the returned
 `runId` when you need the hook results.
 
+For one machine-readable verdict without the logs, run `devsy workspace setup-status <workspace> --run "$run_id" --timeout 5m --result-format json`. Use the exact `runId` from `workspace up`. Omitting the timeout or passing zero checks once. A positive timeout waits for capture to finish. Expiry stops the wait, not the setup.
+
+Require exit 0 and `passed: true`. The verdict includes `runId`, `commandState`, `captureState`, `complete`, and two lists of invocation IDs: `failed` (including canceled steps) and `unresolved`. A skipped hook does not by itself fail setup. A failed command, incomplete capture, failed hook or unresolved step returns a nonzero exit with the verdict. A lookup error, interruption or timeout can leave no verdict. Do not resubmit work just because setup is still pending.
+
 ## Follow changes
 
 Instead of asking for the status again and again, keep one process running and read what changes. This needs Devsy 1.38.0 or later.
@@ -174,6 +178,8 @@ wait exits nonzero. Pass `--result-format text` for the previous behavior:
 no task on stdout, and interrupting the wait exits successfully.
 
 ## Verify a goal's evidence
+
+To verify a goal from its local Git evidence ref instead of a state folder, run `devsy agent verify <repository> --from-git <goal-id> --result-format json --no-status`. It uses the same verdict, exit codes and delivery checks. A missing ref or a record for another ID is an operational error. No fetch, checkout or live check runs.
 
 From Devsy 1.39.0, use `agent verify` with the `evidenceDir` returned by
 [`agent run`](../coding-agents/deliver-a-goal):

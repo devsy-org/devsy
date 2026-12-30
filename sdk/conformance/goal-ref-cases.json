@@ -1,0 +1,251 @@
+[
+  {
+    "name": "git ref accepts delivery of the required commit",
+    "input": {
+      "repository": "/a local repo; echo literal",
+      "goalId": "g1",
+      "requireCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "requireDelivered": true
+    },
+    "args": [
+      "agent",
+      "verify",
+      "--from-git=g1",
+      "--require-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "--require-delivered",
+      "--",
+      "/a local repo; echo literal"
+    ],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}"
+    },
+    "result": {
+      "id": "g1",
+      "outcome": "delivered",
+      "matches": true,
+      "problems": [],
+      "requirementsMet": true
+    }
+  },
+  {
+    "name": "git ref allows intact non-delivery without requirements",
+    "input": { "repository": "--local repo", "goalId": "g1" },
+    "args": ["agent", "verify", "--from-git=g1", "--", "--local repo"],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"rejected\",\"matches\":true,\"problems\":[]}"
+    },
+    "result": {
+      "id": "g1",
+      "outcome": "rejected",
+      "matches": true,
+      "problems": [],
+      "requirementsMet": true
+    }
+  },
+  {
+    "name": "git ref returns changed evidence even when delivery was required",
+    "input": {
+      "repository": "/repo",
+      "goalId": "g1",
+      "requireDelivered": true
+    },
+    "args": [
+      "agent",
+      "verify",
+      "--from-git=g1",
+      "--require-delivered",
+      "--",
+      "/repo"
+    ],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":false,\"problems\":[\"check output was changed\"]}",
+      "exit": 2
+    },
+    "result": {
+      "id": "g1",
+      "outcome": "delivered",
+      "matches": false,
+      "problems": ["check output was changed"],
+      "requirementsMet": false
+    }
+  },
+  {
+    "name": "git ref returns intact evidence for a rejected delivery",
+    "input": {
+      "repository": "/repo",
+      "goalId": "g1",
+      "requireDelivered": true
+    },
+    "args": [
+      "agent",
+      "verify",
+      "--from-git=g1",
+      "--require-delivered",
+      "--",
+      "/repo"
+    ],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"rejected\",\"matches\":true,\"problems\":[]}",
+      "exit": 3
+    },
+    "result": {
+      "id": "g1",
+      "outcome": "rejected",
+      "matches": true,
+      "problems": [],
+      "requirementsMet": false
+    }
+  },
+  {
+    "name": "git ref returns intact delivery of a different commit",
+    "input": {
+      "repository": "/repo",
+      "goalId": "g1",
+      "requireCommit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "args": [
+      "agent",
+      "verify",
+      "--from-git=g1",
+      "--require-commit=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "--",
+      "/repo"
+    ],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}",
+      "exit": 3
+    },
+    "result": {
+      "id": "g1",
+      "outcome": "delivered",
+      "matches": true,
+      "problems": [],
+      "requirementsMet": false
+    }
+  },
+  {
+    "name": "git ref keeps option-like goal IDs in the flag value",
+    "input": { "repository": "/repo", "goalId": "--help" },
+    "args": ["agent", "verify", "--from-git=--help", "--", "/repo"],
+    "reply": { "stderr": "invalid goal ID", "exit": 1 },
+    "error": { "code": "UNKNOWN", "exitCode": 1, "message": "invalid goal ID" }
+  },
+  {
+    "name": "git ref does not retry with an older CLI",
+    "input": { "repository": "/repo", "goalId": "g1" },
+    "args": ["agent", "verify", "--from-git=g1", "--", "/repo"],
+    "reply": { "stderr": "unknown flag: --from-git", "exit": 1 },
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1,
+      "message": "unknown flag: --from-git"
+    }
+  },
+  {
+    "name": "git ref does not accept a success verdict on operational failure",
+    "input": { "repository": "/repo", "goalId": "g1" },
+    "args": ["agent", "verify", "--from-git=g1", "--", "/repo"],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}",
+      "stderr": "read evidence ref failed",
+      "exit": 128
+    },
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 128,
+      "message": "read evidence ref failed"
+    }
+  },
+  {
+    "name": "git ref rejects another goal even if delivered",
+    "input": { "repository": "/repo", "goalId": "g1" },
+    "args": ["agent", "verify", "--from-git=g1", "--", "/repo"],
+    "reply": {
+      "stdout": "{\"id\":\"G1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}"
+    },
+    "error": { "invalid": true }
+  },
+  {
+    "name": "git ref rejects malformed mismatch output",
+    "input": { "repository": "/repo", "goalId": "g1" },
+    "args": ["agent", "verify", "--from-git=g1", "--", "/repo"],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":false,\"problems\":[null]}",
+      "exit": 2
+    },
+    "error": { "code": "UNKNOWN", "exitCode": 2 }
+  },
+  {
+    "name": "git ref rejects a matching verdict with a mismatch exit",
+    "input": { "repository": "/repo", "goalId": "g1" },
+    "args": ["agent", "verify", "--from-git=g1", "--", "/repo"],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}",
+      "exit": 2
+    },
+    "error": { "code": "UNKNOWN", "exitCode": 2 }
+  },
+  {
+    "name": "git ref rejects a non-delivered success when a commit was required",
+    "input": {
+      "repository": "/repo",
+      "goalId": "g1",
+      "requireCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "args": [
+      "agent",
+      "verify",
+      "--from-git=g1",
+      "--require-commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "--",
+      "/repo"
+    ],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"rejected\",\"matches\":true,\"problems\":[]}"
+    },
+    "error": { "invalid": true }
+  },
+  {
+    "name": "git ref rejects a delivery failure for intact delivered evidence without a commit requirement",
+    "input": {
+      "repository": "/repo",
+      "goalId": "g1",
+      "requireDelivered": true
+    },
+    "args": [
+      "agent",
+      "verify",
+      "--from-git=g1",
+      "--require-delivered",
+      "--",
+      "/repo"
+    ],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}",
+      "exit": 3
+    },
+    "error": { "code": "UNKNOWN", "exitCode": 3 }
+  },
+  {
+    "name": "git ref rejects a delivery failure when neither requirement was requested",
+    "input": { "repository": "/repo", "goalId": "g1" },
+    "args": ["agent", "verify", "--from-git=g1", "--", "/repo"],
+    "reply": {
+      "stdout": "{\"id\":\"g1\",\"outcome\":\"rejected\",\"matches\":true,\"problems\":[]}",
+      "exit": 3
+    },
+    "error": { "code": "UNKNOWN", "exitCode": 3 }
+  },
+  {
+    "name": "git ref requires a goal ID without falling back to a folder",
+    "input": { "repository": "/repo", "goalId": "" },
+    "args": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "git ref requires a repository",
+    "input": { "repository": "", "goalId": "g1" },
+    "args": null,
+    "error": { "invalid": true }
+  }
+]

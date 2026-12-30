@@ -1,0 +1,89 @@
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/stretchr/testify/require"
+)
+
+func TestStartupPlanOutput(t *testing.T) {
+	dir := t.TempDir()
+	content := `{"image":"private-image","hostRequirements":{"cpus":2,"memory":"4gb","gpu":"optional"},` +
+		`"privileged":true,"capAdd":["SYS_ADMIN","private-cap"],` +
+		`"mounts":["type=bind,source=/private-path,target=/target"],` +
+		`"initializeCommand":"touch private-command","postStartCommand":"private-command",` +
+		`"remoteEnv":{"TOKEN":"private-env"},"waitFor":"postCreateCommand"}`
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(content), 0o600),
+	)
+	const jsonFormat = "json"
+	for _, format := range []string{jsonFormat, "text"} {
+		t.Run(format, func(t *testing.T) {
+			var out bytes.Buffer
+			c := newPlanCmd(&flags.GlobalFlags{ResultFormat: format})
+			c.SetOut(&out)
+			c.SetArgs([]string{"--workspace-folder", dir})
+			require.NoError(t, c.Execute())
+			for _, secret := range []string{"private-image", "private-cap", "/private-path", "private-command", "private-env"} {
+				require.NotContains(t, out.String(), secret)
+			}
+			require.Contains(t, out.String(), "initializeCommand")
+			require.Contains(t, out.String(), "SYS_ADMIN")
+			require.Contains(t, out.String(), "postCreateCommand")
+			if format == jsonFormat {
+				var plan startupPlan
+				require.NoError(t, json.Unmarshal(out.Bytes(), &plan))
+				require.Equal(t, "image", plan.Source)
+				require.Equal(t, []string{"bind"}, plan.MountKinds)
+				require.True(t, plan.Lifecycle[0].Declared)
+				require.False(t, plan.Lifecycle[1].Declared)
+				require.True(t, plan.Lifecycle[4].Declared)
+				require.True(t, plan.Lifecycle[0].BeforeConnection)
+				require.False(t, plan.Lifecycle[4].BeforeConnection)
+				require.Equal(t, "host", plan.Lifecycle[0].Location)
+			}
+		})
+	}
+}
+
+func TestStartupPlanAllCapabilitiesAndHostBoundary(t *testing.T) {
+	plan, err := parseStartupPlan(
+		[]byte(`{"capAdd":["ALL","CHOWN DAC_OVERRIDE"],"waitFor":"initializeCommand"}`),
+	)
+	require.NoError(t, err)
+	require.Equal(t, []string{"ALL", "unknown"}, plan.Capabilities)
+	require.True(t, plan.Lifecycle[0].BeforeConnection)
+	require.False(t, plan.Lifecycle[1].BeforeConnection)
+}
+
+func TestStartupPlanRejectsUnsafeInputs(t *testing.T) {
+	for _, input := range []string{
+		`{"extends":"ghcr.io/a/b"}`, `{"extends":"${localEnv:SECRET}"}`, `{"waitFor":"secret"}`,
+		`{"hostRequirements":{"memory":"private"}}`, `{ invalid }`,
+	} {
+		_, err := parseStartupPlan([]byte(input))
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "SECRET")
+	}
+}
+
+func TestStartupPlanSourceAndDefaultBoundary(t *testing.T) {
+	for _, tc := range []struct{ input, source string }{
+		{`{"build":{"dockerfile":"Dockerfile"}}`, "dockerfile"},
+		{`{"dockerComposeFile":"compose.yml"}`, "compose"},
+		{`{}`, "unspecified"},
+	} {
+		plan, err := parseStartupPlan([]byte(tc.input))
+		require.NoError(t, err)
+		require.Equal(t, tc.source, plan.Source)
+		require.Equal(t, "updateContentCommand", plan.WaitFor)
+		require.True(t, plan.Lifecycle[2].BeforeConnection)
+		require.False(t, plan.Lifecycle[3].BeforeConnection)
+	}
+}

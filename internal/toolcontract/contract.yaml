@@ -52,6 +52,9 @@ commands:
   workspace status:
     container-status: bool "true"
     timeout: string "30s"
+  workspace setup-status:
+    run: string ""
+    timeout: duration "0s"
   workspace describe: {}
   workspace operation status: {}
   workspace operation list:
@@ -106,6 +109,7 @@ commands:
     branch: string ""
     source: string ""
   agent verify:
+    from-git: string ""
     require-delivered: bool "false"
     require-commit: string ""
   pool list: {}
@@ -191,11 +195,14 @@ mcpTools:
 sshHostSuffix: .devsy
 
 outputs:
-  forkResult:
-    id: string
-    provider: string
-    folder: string
-    commit: string
+  setupVerdict:
+    runId: string
+    commandState: string
+    captureState: string
+    complete: bool
+    passed: bool
+    failed: array
+    unresolved: array
   upResult:
     kind: string
     outcome: string

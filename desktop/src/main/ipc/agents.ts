@@ -88,12 +88,28 @@ export function registerAgentTaskIpc(
     await after(cli.runRaw(["agent", "resume", workspace, `--name=${name}`]))
   })
 
-  for (const verb of ["stop", "discard"] as const) {
-    ipcMain.handle(`agent_task_${verb}`, async (_event, args: Target) => {
+  ipcMain.handle("agent_task_stop", async (_event, args: Target) => {
+    const [workspace, name] = target(args)
+    await after(cli.runRaw(["agent", "stop", workspace, name]))
+  })
+
+  ipcMain.handle(
+    "agent_task_discard",
+    async (_event, args: Target & { reviewId: string }) => {
       const [workspace, name] = target(args)
-      await after(cli.runRaw(["agent", verb, workspace, name]))
-    })
-  }
+      if (typeof args.reviewId !== "string" || !args.reviewId.trim())
+        throw new Error("Review the complete changes before discarding them.")
+      await after(
+        cli.runRaw([
+          "agent",
+          "discard",
+          workspace,
+          name,
+          `--review-id=${args.reviewId}`,
+        ]),
+      )
+    },
+  )
 
   ipcMain.handle(
     "agent_task_keep",

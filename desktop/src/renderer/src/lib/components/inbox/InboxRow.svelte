@@ -49,6 +49,7 @@ let diff = $state<string>()
 let reviewId = $state("")
 let reviewGeneration = 0
 let discardOpen = $state(false)
+let discardKey = ""
 let output = $state<string>()
 let watching = $state(false)
 let outputElement = $state<HTMLPreElement>()
@@ -113,9 +114,21 @@ const WEEK_HOURS = 7 * 24
 function discard() {
   discardOpen = false
   const current = task
-  if (!current) return
+  if (
+    !current ||
+    blocked ||
+    !isCurrent(current) ||
+    discardKey !== reviewKey ||
+    !reviewId ||
+    diff === undefined
+  )
+    return
+  const id = reviewId
+  reviewId = ""
+  diff = undefined
+  reviewGeneration++
   mutate("discard", current, () =>
-    agentTaskDiscard(current.workspace, current.name),
+    agentTaskDiscard(current.workspace, current.name, id),
   )
 }
 
@@ -206,6 +219,7 @@ $effect(() => {
   reviewGeneration++
   diff = undefined
   reviewId = ""
+  discardOpen = false
 })
 
 function review() {
@@ -214,6 +228,7 @@ function review() {
     reviewGeneration++
     diff = undefined
     reviewId = ""
+    discardOpen = false
     return
   }
   if (!current || blocked || !isCurrent(current)) return
@@ -271,7 +286,7 @@ function keep(current: AgentTask) {
           {diff === undefined ? "Review changes" : "Hide changes"}
         </Button>
         <Button size="sm" disabled={blocked || !reviewId || diff === undefined} onclick={() => keep(task)}>Keep</Button>
-        <Button variant="ghost" size="sm" disabled={blocked} onclick={() => (discardOpen = true)}>Discard</Button>
+        <Button variant="ghost" size="sm" disabled={blocked || !reviewId || diff === undefined} onclick={() => { discardKey = reviewKey; discardOpen = true }}>Discard</Button>
       {:else}
         {#if item.kind === "expiry"}
           <Button size="sm" disabled={busy !== ""} onclick={keepLonger}>
@@ -306,7 +321,7 @@ function keep(current: AgentTask) {
     <section aria-label="Reviewed changes" class="space-y-3 rounded-lg border bg-muted/20 p-3">
       <div>
         <h3 class="text-sm font-semibold">Review changes</h3>
-        <p class="text-xs text-muted-foreground">This complete snapshot is the version Keep will save. If it changes, review it again.</p>
+        <p class="text-xs text-muted-foreground">This complete snapshot is the version Keep or Discard will use. If it changes, review it again.</p>
       </div>
       {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
     </section>

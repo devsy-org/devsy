@@ -32,6 +32,12 @@ function id(value: unknown): string {
   return value
 }
 
+function treeFlag(tree: unknown): string {
+  if (typeof tree !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(tree))
+    throw new Error("Review the saved change before keeping it.")
+  return `--require-tree=${tree}`
+}
+
 export function compareRunArgs(request: CompareStartRequest): string[] {
   const args = [
     "agent",
@@ -134,7 +140,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     "compare_diff",
     async (
       _event,
-      args: { name: string; candidate: string; other?: string },
+      args: { name: string; candidate: string; other?: string; tree?: string },
     ) => {
       return cli.runRaw([
         "agent",
@@ -143,6 +149,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         id(args.name),
         id(args.candidate),
         ...(args.other ? [id(args.other)] : []),
+        ...(args.tree === undefined ? [] : [treeFlag(args.tree)]),
       ])
     },
   )
@@ -198,7 +205,8 @@ export function registerCompareIpc(deps: IpcDependencies): void {
 
   ipcMain.handle(
     "compare_keep",
-    async (_event, args: { name: string; candidate: string }) => {
+    async (_event, args: { name: string; candidate: string; tree: string }) => {
+      const tree = treeFlag(args.tree)
       trackEvent("compare_keep", {})
       await cli.runRaw([
         "agent",
@@ -206,6 +214,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         "keep",
         id(args.name),
         id(args.candidate),
+        tree,
       ])
     },
   )

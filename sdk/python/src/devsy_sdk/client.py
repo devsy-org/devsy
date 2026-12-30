@@ -12,6 +12,7 @@ from functools import partial
 from typing import IO, Any, Literal, NoReturn
 
 from ._process import Input, Invocation, Outcome, Sink, Stdout, last_envelope, run
+from ._setup import SetupVerdict, parse_setup_verdict, setup_status_args
 from ._tar import Received, pack
 from .errors import DevsyError, ErrorCode, ExitError
 
@@ -24,6 +25,7 @@ class Workspace:
     container_id: str
     user: str
     folder: str
+    run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,11 @@ class GoalVerification:
     outcome: str
     matches: bool
     problems: list[str]
+
+
+@dataclass(frozen=True)
+class GoalRefVerification(GoalVerification):
+    requirements_met: bool
 
 
 @dataclass(frozen=True)
@@ -141,6 +148,15 @@ class Comparison:
 
 
 @dataclass(frozen=True)
+class CompareCheckResult:
+    comparison: str
+    candidate: str
+    tree: str
+    provider: str
+    passed: bool
+
+
+@dataclass(frozen=True)
 class TerminalCommand:
     command: str
     args: list[str]
@@ -152,8 +168,11 @@ _AgentTasks = list[AgentTask]
 _Args = list[str]
 
 _EVIDENCE_MISMATCH = 2
+_GOAL_NOT_DELIVERED = 3
 _NON_DONE_WAIT_STATES = ("waiting", "failed", "no_login", "stopped", "interrupted")
 _WORKSPACE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+_CHECK_PROVIDER = re.compile(r"[a-z0-9-]{1,32}")
+_CHECK_TREE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TYPED_SOURCE = re.compile(r"(git|image|local|container|snapshot):")
 
@@ -247,6 +266,28 @@ class Client:
         state: State = json.loads(out)["state"]
         return state
 
+    def setup_status(
+        self,
+        name: str,
+        run_id: str,
+        *,
+        wait_timeout_ms: int = 0,
+        timeout: float | None = None,
+    ) -> SetupVerdict:
+        _check_name(name)
+        args = setup_status_args(name, run_id, wait_timeout_ms)
+        outcome = self._invoke(Invocation(args, timeout))
+        error = outcome.error
+        not_passing = isinstance(error, DevsyError) and error.exit_code == 1
+        if error and not not_passing:
+            raise error
+        verdict = parse_setup_verdict(outcome.stdout, run_id)
+        if verdict and verdict.passed != not_passing:
+            return verdict
+        if error:
+            raise error
+        raise RuntimeError("devsy: invalid setup verdict for the requested run")
+
     def list(self, *, timeout: float | None = None) -> _Summaries:
         out = self._call(["workspace", "list", "--skip-platform"], timeout)
         return [
@@ -296,6 +337,26 @@ class Client:
             "devsy: read the verification (needs devsy 1.39.0 or later): "
             f"unexpected output {outcome.stdout!r}"
         )
+
+    def verify_goal_ref(
+        self,
+        repository: str | os.PathLike[str],
+        goal_id: str,
+        *,
+        require_commit: str = "",
+        require_delivered: bool = False,
+        timeout: float | None = None,
+    ) -> GoalRefVerification:
+        path = os.fspath(repository)
+        if not path or not goal_id:
+            raise ValueError("a local repository and a goal ID are required")
+        args = ["agent", "verify", f"--from-git={goal_id}"]
+        if require_commit:
+            args.append(f"--require-commit={require_commit}")
+        if require_delivered:
+            args.append("--require-delivered")
+        outcome = self._invoke(Invocation([*args, "--", path], timeout))
+        return _goal_ref_result(outcome, goal_id, require_commit, require_delivered)
 
     def pool_list(self, pool: str, *, timeout: float | None = None) -> PoolSessionList:
         result = json.loads(self._call(["pool", "list", "--", pool], timeout))
@@ -582,6 +643,41 @@ class Client:
             _check_name(each)
         return self._call(["agent", "compare", "diff", *names], timeout).decode()
 
+    def compare_check(
+        self,
+        name: str,
+        candidate: str,
+        *,
+        provider: str,
+        test_command: str,
+        check_timeout_ms: int = 0,
+        log: Sink | None = None,
+        timeout: float | None = None,
+    ) -> CompareCheckResult:
+        _check_name(name)
+        _check_name(candidate)
+        if not _CHECK_PROVIDER.fullmatch(provider):
+            raise ValueError("a valid provider is required for the comparison check")
+        if not test_command.strip():
+            raise ValueError("a test command is required for the comparison check")
+        if type(check_timeout_ms) is not int or check_timeout_ms < 0:
+            raise ValueError(
+                "check timeout must be a nonnegative number of milliseconds"
+            )
+        test_flag = f"--test-cmd={test_command}"
+        args = ["agent", "compare", "check", name, candidate, test_flag]
+        if check_timeout_ms:
+            args.append(f"--timeout={check_timeout_ms}ms")
+        outcome = self._invoke(Invocation(args, timeout, stderr=log), provider)
+        result = _parse_compare_check(outcome.stdout, name, candidate, provider)
+        if outcome.error:
+            if result and not result.passed:
+                outcome.error.check_result = result
+            raise outcome.error
+        if not result or not result.passed:
+            raise RuntimeError("devsy: invalid comparison check result")
+        return result
+
     def compare_keep(
         self,
         name: str,
@@ -758,6 +854,7 @@ class Client:
             container_id=result.get("containerId", ""),
             user=result.get("remoteUser", ""),
             folder=result.get("remoteWorkspaceFolder", ""),
+            run_id=result.get("runId") or None,
         )
 
     def _comparison(
@@ -1021,6 +1118,43 @@ def _parse_verification(out: bytes) -> GoalVerification | None:
     return verdict if valid else None
 
 
+def _goal_ref_result(
+    outcome: Outcome, goal_id: str, require_commit: str, require_delivered: bool
+) -> GoalRefVerification:
+    error = outcome.error
+    code = error.exit_code if isinstance(error, DevsyError) else 0
+    if error and code not in (_EVIDENCE_MISMATCH, _GOAL_NOT_DELIVERED):
+        raise error
+    verdict = _parse_verification(outcome.stdout)
+    if (
+        verdict
+        and verdict.id == goal_id
+        and _valid_goal_ref_verdict(
+            verdict, code, bool(require_commit), require_delivered
+        )
+    ):
+        return GoalRefVerification(
+            verdict.id, verdict.outcome, verdict.matches, verdict.problems, code == 0
+        )
+    if error:
+        raise error
+    raise RuntimeError(
+        "devsy: local Git evidence verification returned an invalid verdict"
+    )
+
+
+def _valid_goal_ref_verdict(
+    verdict: GoalVerification, code: int, commit_required: bool, delivery_required: bool
+) -> bool:
+    if not verdict.outcome or verdict.matches == bool(verdict.problems):
+        return False
+    if not verdict.matches:
+        return code == _EVIDENCE_MISMATCH
+    if verdict.outcome != "delivered" and (delivery_required or commit_required):
+        return code == _GOAL_NOT_DELIVERED
+    return code == 0 or (code == _GOAL_NOT_DELIVERED and commit_required)
+
+
 def _candidate_provider_flags(providers: Mapping[str, str] | None) -> list[str]:
     flags = []
     for candidate, provider in sorted((providers or {}).items()):
@@ -1067,6 +1201,31 @@ def _parse_comparison(out: bytes) -> Comparison | None:
         )
     except (ValueError, KeyError, TypeError):
         return None
+
+
+def _parse_compare_check(
+    out: bytes, name: str, candidate: str, provider: str
+) -> CompareCheckResult | None:
+    try:
+        reply = json.loads(out, parse_constant=_invalid_json_constant)
+    except ValueError:
+        return None
+    if not isinstance(reply, dict):
+        return None
+    if (
+        reply.get("comparison") != name
+        or reply.get("candidate") != candidate
+        or reply.get("provider") != provider
+    ):
+        return None
+    tree, passed = reply.get("tree"), reply.get("passed")
+    if (
+        isinstance(tree, str)
+        and _CHECK_TREE.fullmatch(tree)
+        and isinstance(passed, bool)
+    ):
+        return CompareCheckResult(name, candidate, tree, provider, passed)
+    return None
 
 
 def _change(item: Mapping[str, Any]) -> dict[str, Any]:
