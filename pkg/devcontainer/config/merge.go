@@ -113,8 +113,21 @@ func newMergedDevContainerConfig(
 	}
 }
 
+func mergeInit(entries []*ImageMetadata) *bool {
+	var value *bool
+	for _, entry := range entries {
+		if entry.Init != nil {
+			value = entry.Init
+			if *value {
+				return value
+			}
+		}
+	}
+	return value
+}
+
 func mergeRuntimeFields(mergedConfig *MergedDevContainerConfig, reversed []*ImageMetadata) {
-	mergedConfig.Init = some(reversed, func(entry *ImageMetadata) *bool { return entry.Init })
+	mergedConfig.Init = mergeInit(reversed)
 	mergedConfig.Privileged = some(
 		reversed,
 		func(entry *ImageMetadata) *bool { return entry.Privileged },
