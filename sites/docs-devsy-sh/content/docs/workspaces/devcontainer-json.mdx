@@ -126,6 +126,10 @@ devsy workspace up my-workspace --recreate
 
 Devsy builds and validates the new image before stopping or replacing the existing container. If the build fails, the existing workspace stays in its previous state, whether running or stopped. A later failure can leave the old container stopped or removed, depending on the provider. Pass `--recovery` to start a recovery container with features and lifecycle commands disabled if the build fails.
 
+## The container init process
+
+If any image metadata entry, Feature or project setting requests `init: true`, Devsy keeps that request when it merges the configuration. This follows the [dev container merge rules](https://containers.dev/implementors/spec/). To run without an init process, use an image and Features that do not require one. A later `init: false` cannot cancel an earlier request.
+
 ## postStartCommand and waitFor
 
 `waitFor` names the lifecycle hook that `devsy workspace up` waits for before it returns. The default is `updateContentCommand`, so `postStartCommand` can finish after `up` returns.

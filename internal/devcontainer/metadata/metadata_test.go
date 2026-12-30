@@ -24,6 +24,26 @@ func TestValidateImageMetadata(t *testing.T) {
 	}
 }
 
+func TestFeatureInitCannotBeClearedByProject(t *testing.T) {
+	project := &config.DevContainerConfig{}
+	project.Init, project.OverrideCommand = new(false), new(false)
+	image := &config.ImageMetadata{}
+	image.OverrideCommand = new(true)
+	feature := FeatureConfigToImageMetadata(&config.FeatureConfig{Init: new(true)})
+	entries := []*config.ImageMetadata{image, feature, DevContainerConfigToImageMetadata(project)}
+	merged, err := config.MergeConfiguration(project, entries)
+	require.NoError(t, err)
+	require.Equal(t, new(true), merged.Init)
+	require.Equal(t, new(false), merged.OverrideCommand)
+	feature.Init = nil
+	merged, err = config.MergeConfiguration(project, entries)
+	require.NoError(t, err)
+	require.Equal(t, new(false), merged.Init)
+	merged, err = config.MergeConfiguration(&config.DevContainerConfig{}, nil)
+	require.NoError(t, err)
+	require.Nil(t, merged.Init)
+}
+
 func TestFeatureConfigToImageMetadata_ExcludesContainerEnv(t *testing.T) {
 	feature := &config.FeatureConfig{
 		ContainerEnv: map[string]string{

@@ -408,7 +408,7 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 		func(ctx context.Context) {
 			f := framework.NewDefaultFramework(initialDir + "/bin")
 
-			metadataLabel := `[{"remoteUser":"dockerpathuser"}]`
+			metadataLabel := `[{"init":true},{"remoteUser":"dockerpathuser","init":false}]`
 			out, err := exec.CommandContext(ctx, "docker", "run", "-d",
 				"--label", "devcontainer.metadata="+metadataLabel,
 				"ghcr.io/devsy-org/test-images/base:ubuntu",
@@ -425,9 +425,10 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 			result, err := f.ExecCommandJSON(ctx, []string{
 				cmdConfig, cmdRead,
 				flagContainerID, containerID,
-				"--docker-path", "docker",
+				"--docker-path", "docker", includeMergedConfiguration,
 			})
 			framework.ExpectNoError(err)
+			gomega.Expect(result["mergedConfiguration"]).To(gomega.HaveKeyWithValue("init", true))
 
 			config, ok := result["configuration"].(map[string]any)
 			gomega.Expect(ok).To(gomega.BeTrue())
