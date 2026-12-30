@@ -220,6 +220,14 @@ record lists still matches. It does not rerun the checks or inspect the live
 site. If a check and its file were both removed from the record, compare with
 the evidence saved in the repository.
 
+If the state folder is gone, verify the saved evidence directly in the local Git repository. For example, to check the goal `pricing` in the current repository:
+
+```sh
+devsy agent verify . --from-git pricing --require-delivered
+```
+
+Devsy reads `refs/devsy/goals/pricing/evidence` once and checks the files in that commit without checking it out. It does not fetch the ref. The result tells you whether the saved record agrees with its evidence, not who created it. Only use evidence refs from a source you trust.
+
 From Devsy 1.39.0, pass `--result-format json` for one verdict with `id`,
 `outcome`, `matches` and `problems`. With the default `auto` format, the verdict
 is also JSON when stdout is piped or redirected. Pass `--result-format text`
