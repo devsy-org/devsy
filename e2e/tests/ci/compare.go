@@ -38,7 +38,7 @@ type comparedCandidate struct {
 
 func compared(ctx context.Context, f *framework.Framework) map[string]comparedCandidate {
 	stdout, _, err := f.ExecCommandCapture(ctx, []string{
-		agentCommand, compareCommand, "status", compareName, "--result-format=json",
+		agentCommand, compareCommand, "status", compareName, resultFormatJSONFlag,
 	})
 	framework.ExpectNoError(err)
 	var state struct {
@@ -54,7 +54,7 @@ func compared(ctx context.Context, f *framework.Framework) map[string]comparedCa
 
 func comparisonWorkspaceProviders(ctx context.Context, f *framework.Framework) map[string]string {
 	stdout, _, err := f.ExecCommandCapture(ctx, []string{
-		"workspace", "list", "--skip-platform", "--result-format=json",
+		"workspace", "list", "--skip-platform", resultFormatJSONFlag,
 	})
 	framework.ExpectNoError(err)
 	var workspaces []provider.WorkspaceListEntry
