@@ -104,6 +104,27 @@ var _ = ginkgo.DescribeTable(
 	),
 )
 
+func checkSavedCandidate(ctx context.Context, f *framework.Framework) {
+	before := comparisonWorkspaceProviders(ctx, f)
+	for _, command := range []string{"exit 7", "grep -q 'add notes' stand-in/task.txt"} {
+		out, _, err := f.ExecCommandCapture(ctx, []string{
+			agentCommand, compareCommand, "check", compareName, goodCandidate,
+			"--provider=" + alternateName, "--test-cmd=" + command, resultFormatJSONFlag,
+		})
+		var result struct {
+			Passed   bool   `json:"passed"`
+			Provider string `json:"provider"`
+			Tree     string `json:"tree"`
+		}
+		framework.ExpectNoError(json.Unmarshal([]byte(out), &result))
+		gomega.Expect(result.Passed).To(gomega.Equal(command != "exit 7"))
+		gomega.Expect(err == nil).To(gomega.Equal(result.Passed))
+		gomega.Expect(result.Provider).To(gomega.Equal(alternateName))
+		gomega.Expect(result.Tree).NotTo(gomega.BeEmpty())
+		gomega.Expect(comparisonWorkspaceProviders(ctx, f)).To(gomega.Equal(before))
+	}
+}
+
 var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordered, func() {
 	ginkgo.It("should run stand-in agents in their own copies and keep one as a branch",
 		func(ctx context.Context) {
@@ -189,6 +210,8 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			})
 			framework.ExpectNoError(err)
 			gomega.Expect(diff).To(gomega.ContainSubstring("+add notes"))
+
+			checkSavedCandidate(ctx, f)
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
 				agentCommand, compareCommand, "keep", compareName, goodCandidate,
