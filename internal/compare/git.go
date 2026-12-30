@@ -243,7 +243,8 @@ func (s Store) Diff(ctx context.Context, c *Comparison, cand, other *Candidate) 
 		return "", nil
 	}
 	return gitOutput(ctx, s.source(c.Name),
-		"diff", "--stat", "--patch", "--no-color", "--no-ext-diff", "--no-textconv", from, to)
+		"diff", "--stat", "--patch", "--no-color", "--no-ext-diff", "--no-textconv",
+		"--ignore-submodules=none", "--submodule=short", from, to)
 }
 
 type KeepRequest struct {

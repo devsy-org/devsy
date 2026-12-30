@@ -42,10 +42,10 @@ var _ = ginkgo.Describe("reusing goal evidence", ginkgo.Label("goal"), func() {
 			const command = "agent"
 			args := []string{
 				command,
-				"run",
+				runGoalCommand,
 				"--file",
 				file,
-				"--state",
+				goalStateFlag,
 				p.state,
 				"--result-format=json",
 			}

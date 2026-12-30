@@ -208,6 +208,46 @@ func (c *client) named(
 	return reply.State, nil
 }
 
+func (c *client) discard(ctx context.Context, ref TaskRef, reviewID string) error {
+	var state *agenttask.State
+	var err error
+	if reviewID == "" {
+		state, err = c.named(ctx, ref.Workspace, "discard", ref.Name)
+	} else {
+		state, err = c.discardReviewed(ctx, ref, reviewID)
+	}
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(os.Stderr,
+		"The discarded result can be recovered inside the workspace from %s\n",
+		agenttask.DiscardedRef(state.Name))
+	return c.print(os.Stdout, []View{{Workspace: ref.Workspace, State: state}})
+}
+
+func (c *client) discardReviewed(
+	ctx context.Context,
+	ref TaskRef,
+	reviewID string,
+) (*agenttask.State, error) {
+	reply, err := c.call(ctx, ref.Workspace, "", agenttask.GuardedDiscard,
+		ref.Name, names.FlagValue(names.ReviewID, reviewID))
+	if errors.Is(err, agenttask.ErrNoReply) {
+		return nil, fmt.Errorf(
+			"%w; run 'devsy workspace up %s' to update it",
+			errOldHelper,
+			ref.Workspace,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if reply.State == nil || reply.State.Name != ref.Name || !reply.State.Discarded {
+		return nil, errors.New("workspace did not confirm discard for the requested task")
+	}
+	return reply.State, nil
+}
+
 func (c *client) list(ctx context.Context, workspace string) ([]*agenttask.State, error) {
 	reply, err := c.call(ctx, workspace, "", "status")
 	if err != nil {

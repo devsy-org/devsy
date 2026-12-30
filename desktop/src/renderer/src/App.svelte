@@ -70,6 +70,7 @@ import SettingsPage from "./pages/SettingsPage.svelte"
 import SshKeysPage from "./pages/SshKeysPage.svelte"
 import TerminalsPage from "./pages/TerminalsPage.svelte"
 import ComparePage from "./pages/ComparePage.svelte"
+import EvidencePage from "./pages/EvidencePage.svelte"
 import CompareDetailPage from "./pages/CompareDetailPage.svelte"
 import NotFoundPage from "./pages/NotFoundPage.svelte"
 
@@ -91,6 +92,7 @@ const routes = {
   "/terminals": TerminalsPage,
   ...(showPools ? { "/pools": PoolsPage } : {}),
   "/compare": ComparePage,
+  "/evidence": EvidencePage,
   "/compare/:name": CompareDetailPage,
   "*": NotFoundPage,
 }

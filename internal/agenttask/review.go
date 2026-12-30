@@ -2,11 +2,19 @@ package agenttask
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
 
-const ReviewLimit = 200 << 10
+const (
+	ReviewLimit    = 200 << 10
+	GuardedDiscard = "discard-guarded"
+)
+
+var errStaleReview = errors.New(
+	"the task or its files changed after review; review the change again",
+)
 
 type Review struct {
 	State *State `json:"state"`
@@ -31,12 +39,12 @@ type KeepOptions struct {
 	ReviewID string
 }
 
-type keepSnapshot struct {
+type taskSnapshot struct {
 	state *State
 	tree  string
 }
 
-func (p keepSnapshot) id() string {
+func (p taskSnapshot) id() string {
 	return fmt.Sprintf(
 		"%s:%d:%d:%s",
 		p.state.Name,
@@ -46,16 +54,23 @@ func (p keepSnapshot) id() string {
 	)
 }
 
-func (s Store) snapshotForKeep(ctx context.Context, name string) (keepSnapshot, error) {
+func (p taskSnapshot) checkReview(id string) error {
+	if id != "" && (p.state.Discarded || id != p.id()) {
+		return errStaleReview
+	}
+	return nil
+}
+
+func (s Store) snapshotForKeep(ctx context.Context, name string) (taskSnapshot, error) {
 	state, err := s.Resolve(name)
 	if err != nil {
-		return keepSnapshot{}, err
+		return taskSnapshot{}, err
 	}
 	if err := keepable(state); err != nil {
-		return keepSnapshot{}, err
+		return taskSnapshot{}, err
 	}
 	tree, err := (repo{dir: state.Dir}).snapshot(ctx, s.taskDir(state.Name))
-	return keepSnapshot{state: state, tree: tree}, err
+	return taskSnapshot{state: state, tree: tree}, err
 }
 
 func (s Store) Review(ctx context.Context, name string) (*Review, error) {

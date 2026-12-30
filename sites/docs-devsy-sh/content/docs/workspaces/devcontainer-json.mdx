@@ -18,6 +18,7 @@ devsy workspace up ./my-project
 ```
 
 Devsy uses the [open `devcontainer.json` standard](https://containers.dev/). VS Code and GitHub Codespaces use the same format.
+For a single-container workspace, Devsy checks the merged `hostRequirements` from image metadata, project configuration, and the workspace overlay before replacing an existing container. `--skip-host-requirements` turns unmet requirements into warnings; providers that schedule host requirements handle them directly.
 
 If a project has no configuration, Devsy detects the language and uses a default.
 

@@ -31,8 +31,8 @@ var (
 	// coverageStringConst matches a bare `name = "value"` assignment (not a
 	// field such as `fixture.label = ...`), used to resolve labels passed as
 	// named constants such as Label(suiteLabel).
-	coverageStringConst = regexp.MustCompile(`(?m)(?:^|[^.\w])([A-Za-z_]\w*)\s*=\s*"([^"]+)"`)
-	coverageSelector    = regexp.MustCompile(`\.[A-Za-z_]\w*`)
+	coverageStringConst = regexp.MustCompile(`(?m)(?:^|[\t (])([A-Za-z_]\w*)\s*=\s*"([^"\r\n]+)"`)
+	coverageSelector    = regexp.MustCompile(`\b[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)+`)
 	coverageIdent       = regexp.MustCompile(`[A-Za-z_]\w*`)
 	// coverageNonUnitDir matches directories whose tests are not unit tests.
 	// It mirrors the rule the unit tier uses to discover packages.
@@ -50,6 +50,21 @@ type coverageSuite struct {
 
 func TestCoverageSuite(t *testing.T) {
 	suite.Run(t, new(coverageSuite))
+}
+
+func (s *coverageSuite) TestLabelSources() {
+	dir := s.T().TempDir()
+	data := []byte(`package sample
+const suiteLabel = "ci"
+const provider = "not-a-label"
+const label = "also-not-a-label"
+var args = []string{"--suiteLabel="}
+var _ = ginkgo.Label(provider.label, suiteLabel, "smoke")
+`)
+	s.Require().NoError(os.WriteFile(filepath.Join(dir, "sample.go"), data, 0o600))
+	labels, err := coverageScanLabels(dir)
+	s.Require().NoError(err)
+	s.Equal([]string{"ci", "smoke"}, sortedKeys(labels))
 }
 
 func (s *coverageSuite) SetupSuite() {

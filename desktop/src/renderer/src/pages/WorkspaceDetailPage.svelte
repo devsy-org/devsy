@@ -35,6 +35,7 @@ import LogTable from "$lib/components/log/LogTable.svelte"
 import WorkspaceRunLogs from "$lib/components/log/WorkspaceRunLogs.svelte"
 import FailedHookNotice from "$lib/components/workspace/FailedHookNotice.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
+import ForkWorkspace from "$lib/components/workspace/ForkWorkspace.svelte"
 import ExposeRemotely from "$lib/components/gateway/ExposeRemotely.svelte"
 import {
   workspaceJobBusy,
@@ -164,6 +165,7 @@ let sshHost = $derived(
 let isPlatformWorkspace = $derived(Boolean(workspace?.pro))
 
 let isRunning = $derived(workspace?.status?.toLowerCase() === "running")
+let forkOpen = $state(false)
 let isStopped = $derived(
   !workspace?.status ||
     workspace.status.toLowerCase() === "stopped" ||
@@ -897,6 +899,7 @@ async function savePresentation() {
       <Button variant="outline" size="sm" onclick={() => goto("/workspaces")}>Show all workspaces</Button>
     </div>
   {:else}
+    <ForkWorkspace bind:open={forkOpen} source={id} running={isRunning} />
     <section aria-label="Workspace status and actions" class="space-y-4">
       <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div class="min-w-0 space-y-1">
@@ -943,6 +946,9 @@ async function savePresentation() {
           </Button>
         {/if}
         {#if isRunning}
+          <Button variant="outline" size="sm" onclick={() => (forkOpen = true)} disabled={operationRunning}>
+            <GitBranch class="h-4 w-4" /> Fork
+          </Button>
           <Button variant={currentIde === "none" ? "default" : "outline"} size="sm" onclick={handleConnect} disabled={connecting}>
             {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
             Terminal

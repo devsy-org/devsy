@@ -150,4 +150,5 @@ func (cmd *ServeCmd) registerTools(s *sdkmcp.Server, sem *opSemaphore) {
 	registerCompareTools(s, cmd)
 	registerLandTool(s, cmd)
 	registerAgentTools(s, cmd)
+	registerGoalVerification(s)
 }

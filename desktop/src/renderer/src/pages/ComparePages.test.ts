@@ -7,6 +7,7 @@ import {
 } from "@testing-library/svelte"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  compareCheck,
   compareDiff,
   compareKeep,
   compareList,
@@ -15,13 +16,14 @@ import {
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
 import { providers, providersLoading } from "$lib/stores/providers.js"
-import type { Comparison } from "$shared/compare.js"
+import type { CompareCheckResult, Comparison } from "$shared/compare.js"
 import CompareDetailPage from "./CompareDetailPage.svelte"
 import ComparePage from "./ComparePage.svelte"
 
 vi.mock("$lib/ipc/commands.js", () => ({
   compareList: vi.fn(),
   compareStatus: vi.fn(),
+  compareCheck: vi.fn(),
   compareDiff: vi.fn(),
   compareStart: vi.fn(),
   compareKeep: vi.fn(),
@@ -157,6 +159,145 @@ describe("compare screens", () => {
     expect(
       screen.getAllByRole("button", { name: "Keep this one" }),
     ).toHaveLength(1)
+  })
+
+  it("runs only on request and clears the result when inputs change", async () => {
+    vi.mocked(compareCheck).mockResolvedValue({
+      comparison: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      passed: true,
+    })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    expect(compareCheck).not.toHaveBeenCalled()
+    await fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "docker" },
+    })
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "npm test" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    expect(await screen.findByText(/Passed on docker for quick/)).toBeTruthy()
+    expect(compareCheck).toHaveBeenCalledWith({
+      name: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      command: "npm test",
+    })
+    expect(compareKeep).not.toHaveBeenCalled()
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "false" },
+    })
+    expect(screen.queryByText(/Passed on docker for quick/)).toBeNull()
+  })
+
+  it("does not show a discarded or stale check as passing", async () => {
+    const { promise, resolve } = Promise.withResolvers<CompareCheckResult>()
+    vi.mocked(compareCheck).mockReturnValue(promise)
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "docker" },
+    })
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "npm test" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Discard result" }),
+    )
+    resolve({
+      comparison: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      passed: true,
+    })
+    await waitFor(() => expect(screen.queryByText("Checking...")).toBeNull())
+    expect(screen.queryByText(/Passed on docker/)).toBeNull()
+    vi.mocked(compareCheck).mockResolvedValue({
+      comparison: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      passed: true,
+    })
+    vi.mocked(compareStatus).mockResolvedValue({
+      ...finished,
+      candidates: [{ ...finished.candidates[0], tree: "b".repeat(40) }],
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    await waitFor(() =>
+      expect(screen.queryByText(/Passed on docker/)).toBeNull(),
+    )
+    expect(await screen.findByText(/no longer matches/)).toBeTruthy()
+  })
+
+  it("hides checks when viewing two candidates and discards a late result", async () => {
+    const { promise, resolve } = Promise.withResolvers<CompareCheckResult>()
+    vi.mocked(compareCheck).mockReturnValue(promise)
+    vi.mocked(compareStatus).mockResolvedValue({
+      ...finished,
+      candidates: [
+        finished.candidates[0],
+        { ...finished.candidates[0], id: "slow", tree: "b".repeat(40) },
+      ],
+    })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "docker" },
+    })
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "npm test" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    await fireEvent.click(screen.getByRole("button", { name: "slow" }))
+    expect(screen.queryByRole("form", { name: "Recheck candidate" })).toBeNull()
+    resolve({
+      comparison: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      passed: true,
+    })
+    await waitFor(() =>
+      expect(compareDiff).toHaveBeenCalledWith(
+        "tax",
+        "quick",
+        "slow",
+        undefined,
+      ),
+    )
+    expect(screen.queryByText(/Passed on docker/)).toBeNull()
+  })
+
+  it("shows failed checks and errors without a pass", async () => {
+    vi.mocked(compareCheck)
+      .mockResolvedValueOnce({
+        comparison: "tax",
+        candidate: "quick",
+        tree: "a".repeat(40),
+        provider: "docker",
+        passed: false,
+      })
+      .mockRejectedValueOnce(new Error("command failed"))
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "docker" },
+    })
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "false" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    expect(await screen.findByText(/Failed on docker/)).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    expect(await screen.findByText("command failed")).toBeTruthy()
+    expect(screen.queryByText(/Passed on docker/)).toBeNull()
   })
 
   it("keeps a candidate only after confirming", async () => {

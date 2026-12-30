@@ -34,6 +34,7 @@ const GROUPS: { id: InboxGroup; label: string }[] = [
 
 let query = $state("")
 let selected = $state<InboxGroup | "all">("all")
+let provider = $state("all")
 let searchInput = $state<HTMLInputElement | null>(null)
 
 let loading = $derived(
@@ -51,24 +52,42 @@ let needsProvider = $derived(
 let running = $derived(
   $workspaces.filter((ws) => ws.status?.toLowerCase() === "running").length,
 )
+let needle = $derived(query.trim().toLowerCase())
+let providerNames = $derived(
+  [
+    ...new Set(
+      $inboxItems
+        .map((item) => item.workspace?.provider?.name?.trim() || item.provider)
+        .filter((name): name is string => !!name),
+    ),
+  ].sort(),
+)
+let eligible = $derived(
+  $inboxItems.filter((item) => {
+    const name = item.workspace?.provider?.name?.trim() || item.provider
+    return (
+      (provider === "all" ||
+        (provider === "unknown" ? !name : `provider:${name}` === provider)) &&
+      [item.title, item.detail, item.note].some((text) =>
+        text?.toLowerCase().includes(needle),
+      )
+    )
+  }),
+)
 let groups = $derived(
   GROUPS.map((group) => ({
     ...group,
     items: $inboxItems.filter((item) => item.group === group.id),
+    count: eligible.filter((item) => item.group === group.id).length,
   })),
 )
-let needle = $derived(query.trim().toLowerCase())
-let filtering = $derived(needle !== "" || selected !== "all")
+let filtering = $derived(
+  needle !== "" || selected !== "all" || provider !== "all",
+)
 let matches = $derived(
   new Set(
-    $inboxItems
-      .filter(
-        (item) =>
-          (selected === "all" || item.group === selected) &&
-          [item.title, item.detail, item.note].some((text) =>
-            text?.toLowerCase().includes(needle),
-          ),
-      )
+    eligible
+      .filter((item) => selected === "all" || item.group === selected)
       .map((item) => item.key),
   ),
 )
@@ -84,6 +103,7 @@ let sections = $derived(
 function clearFilters() {
   query = ""
   selected = "all"
+  provider = "all"
   searchInput?.focus()
 }
 
@@ -91,6 +111,7 @@ $effect(() => {
   void $activeContext
   query = ""
   selected = "all"
+  provider = "all"
 })
 
 $effect(() => {
@@ -152,7 +173,8 @@ onMount(() => {
     {/if}
 
     {#if $inboxItems.length > 0 || filtering}
-      <div role="search" aria-label="Inbox" class="flex flex-wrap items-center gap-2 p-1">
+      <div class="space-y-3 rounded-lg border bg-muted/20 p-3">
+        <div role="search" aria-label="Inbox" class="flex flex-wrap items-center gap-2">
         <Input
           bind:ref={searchInput}
           bind:value={query}
@@ -161,13 +183,23 @@ onMount(() => {
           placeholder="Search by workspace, question or task"
           class="h-8 min-w-48 flex-1 text-sm"
         />
-        <div role="group" aria-label="Filter by group" class="flex flex-wrap gap-1">
-          <Button variant={selected === "all" ? "secondary" : "ghost"} size="sm" aria-pressed={selected === "all"} onclick={() => (selected = "all")}>All</Button>
-          {#each groups as group (group.id)}
-            <Button variant={selected === group.id ? "secondary" : "ghost"} size="sm" aria-pressed={selected === group.id} onclick={() => (selected = group.id)}>
-              {group.label}
-              <span class="font-mono text-xs tabular-nums text-muted-foreground">{group.items.length}</span>
-            </Button>
+        <label class="flex items-center gap-2 text-xs text-muted-foreground">
+          Provider
+          <select bind:value={provider} aria-label="Filter by provider" class="h-8 min-w-36 rounded-md border bg-background px-2 text-sm text-foreground">
+            <option value="all">All providers</option>
+            {#each providerNames as name (name)}
+              <option value="provider:{name}">{name}</option>
+            {/each}
+            <option value="unknown">Unspecified or mixed</option>
+          </select>
+        </label>
+        </div>
+        <div role="group" aria-label="Filter by group" class="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {#each [{ id: "all" as const, label: "All", count: eligible.length }, ...groups] as group (group.id)}
+            <button type="button" class="flex flex-col-reverse rounded-md border bg-background px-3 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-accent" aria-pressed={selected === group.id} onclick={() => (selected = group.id)}>
+              <span class="text-sm text-muted-foreground">{group.label}</span>
+              <span aria-hidden={group.id === "all"} class="text-xl font-semibold tabular-nums">{group.count}</span>
+            </button>
           {/each}
         </div>
         <p role="status" class="sr-only">
@@ -203,7 +235,7 @@ onMount(() => {
     {:else if matches.size === 0}
       <div class="rounded-lg border border-dashed p-8 text-center">
         <p class="text-sm font-medium">No matching items</p>
-        <p class="mt-1 text-sm text-muted-foreground">Nothing in the Inbox matches this search and group.</p>
+        <p class="mt-1 text-sm text-muted-foreground">Nothing in the Inbox matches these filters.</p>
         <Button variant="link" onclick={clearFilters}>Clear filters</Button>
       </div>
     {/if}

@@ -92,6 +92,7 @@ type resolveParams struct {
 	parsedConfig        *config.SubstitutedConfig
 	substitutionContext *config.SubstitutionContext
 	options             UpOptions
+	imageHostWarnings   []string
 }
 
 func (r *runner) runSingleContainer(
@@ -459,7 +460,7 @@ func (r *runner) resolveNewContainer(
 	ctx context.Context,
 	p *resolveParams,
 ) (*resolvedContainer, error) {
-	hostWarnings, err := r.newContainerHostWarnings(p)
+	hostWarnings, err := r.hostWarnings(p, p.parsedConfig.Config.HostRequirements)
 	if err != nil {
 		return nil, err
 	}
@@ -468,6 +469,7 @@ func (r *runner) resolveNewContainer(
 	if err != nil {
 		return nil, err
 	}
+	hostWarnings = append(hostWarnings, p.imageHostWarnings...)
 
 	imageEntrypoint := buildInfo.Dockerless == nil &&
 		usesImageEntrypoint(mergedConfig, buildInfo.ImageDetails)
@@ -629,12 +631,9 @@ func (r *runner) buildNewContainerConfig(
 	if err := r.validateImageRun(p, activeConfig.Config, mergedConfig, buildInfo); err != nil {
 		return nil, nil, err
 	}
-	if p.options.Recreate {
-		if err := r.deleteForRecreate(ctx); err != nil {
-			return nil, nil, err
-		}
+	if err := r.preflightNewContainer(ctx, p, mergedConfig); err != nil {
+		return nil, nil, err
 	}
-
 	return buildInfo, mergedConfig, nil
 }
 
@@ -715,16 +714,63 @@ func (r *runner) validateImageRun(
 	)
 }
 
-// newContainerHostWarnings validates host requirements for a new container,
-// returning warnings. Unmet requirements error unless SkipHostRequirements is
-// set, in which case the error is downgraded to a warning.
-func (r *runner) newContainerHostWarnings(p *resolveParams) ([]string, error) {
+func (r *runner) preflightNewContainer(
+	ctx context.Context,
+	p *resolveParams,
+	mergedConfig *config.MergedDevContainerConfig,
+) error {
+	reqs := inheritedRequirements(
+		p.parsedConfig.Config.HostRequirements,
+		mergedConfig.HostRequirements,
+	)
+	warnings, err := r.hostWarnings(p, reqs)
+	if err != nil {
+		return err
+	}
+	p.imageHostWarnings = warnings
+	if p.options.Recreate {
+		return r.deleteForRecreate(ctx)
+	}
+	return nil
+}
+
+func inheritedRequirements(project, merged *config.HostRequirements) *config.HostRequirements {
+	if project == nil || merged == nil {
+		return merged
+	}
+	extra := *merged
+	if extra.CPUs <= project.CPUs {
+		extra.CPUs = 0
+	}
+	if extra.Memory == project.Memory {
+		extra.Memory = ""
+	}
+	if extra.Storage == project.Storage {
+		extra.Storage = ""
+	}
+	if sameGPURequirement(extra.GPU, project.GPU) {
+		extra.GPU = nil
+	}
+	if extra == (config.HostRequirements{}) {
+		return nil
+	}
+	return &extra
+}
+
+func sameGPURequirement(a, b *config.GPURequirement) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func (r *runner) hostWarnings(p *resolveParams, reqs *config.HostRequirements) ([]string, error) {
+	if reqs == nil {
+		return nil, nil
+	}
 	if _, ok := r.driver.(driver.HostRequirementsScheduler); ok {
 		return nil, nil
 	}
 
 	hostWarnings, hostErr := config.ValidateHostRequirements(
-		p.parsedConfig.Config.HostRequirements,
+		reqs,
 		config.SystemHostInfo{},
 		p.substitutionContext.LocalWorkspaceFolder,
 	)

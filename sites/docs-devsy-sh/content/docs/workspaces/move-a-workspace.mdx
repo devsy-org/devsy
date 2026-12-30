@@ -33,6 +33,12 @@ Undoing a completed move deletes the copy and anything you did in it, so it asks
 
 Finish or undo a move before you delete the workspace. Deleting it first leaves the original behind.
 
+## Fork a workspace in Desktop
+
+To create a separate workspace from a running workspace's committed Git HEAD, open its details and choose **Fork**. Review the full commit ID, enter a new workspace ID, choose an initialized target provider and select the parent directory for the new checkout. Confirm **Fork workspace** to start it, then open it from the dialog.
+
+The new folder must not already exist. Uncommitted and untracked changes are not copied. If the source commit or context changes, review HEAD again before retrying. Fork requires a CLI version that supports `workspace fork`; failures can leave the new checkout on disk, so check the reported error before retrying.
+
 ## What a move does
 
 1. Checks that the move can work: both machines have the same processor type, the other machine has none of the workspace's names and enough disk, and its project folder is empty. A refusal here leaves the workspace running. If the other machine has no Docker, Devsy installs it when the provider allows that, as `devsy workspace up` does. Otherwise the move is refused and you install Docker there first.

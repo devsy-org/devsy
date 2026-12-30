@@ -24,7 +24,7 @@ const (
 
 type Runner struct {
 	Store       Store
-	Workspaces  batch.Workspaces
+	Workspaces  func(provider string) batch.Workspaces
 	RetryFailed bool
 	Secret      SecretLookup
 	Progress    func(candidate Candidate, step string)
@@ -84,7 +84,7 @@ func (r *Runner) Answer(ctx context.Context, c *Comparison, cand *Candidate, ans
 func (r *Runner) Delete(ctx context.Context, c *Comparison, log io.Writer) error {
 	var failures []error
 	for _, cand := range c.Candidates {
-		if err := r.Workspaces.Delete(ctx, cand.Workspace, log); err != nil {
+		if err := r.Workspaces(c.ProviderFor(cand)).Delete(ctx, cand.Workspace, log); err != nil {
 			failures = append(failures, fmt.Errorf("delete workspace %s: %w", cand.Workspace, err))
 		}
 	}
@@ -152,7 +152,10 @@ func (r *Runner) open(cand *Candidate, env []string, mode int) (*candidateRun, f
 	}
 	tail := &tailWriter{}
 	log := batch.NewMaskedWriter(io.MultiWriter(file, tail), env)
-	run := &candidateRun{runner: r, cand: cand, paths: p, env: env, log: log, tail: tail}
+	run := &candidateRun{
+		runner: r, cand: cand, workspaces: r.Workspaces(r.c.ProviderFor(cand)),
+		paths: p, env: env, log: log, tail: tail,
+	}
 	return run, func() {
 		log.Flush()
 		_ = file.Close()
@@ -172,7 +175,7 @@ func (r *Runner) runCandidate(
 	err := r.update(cand, func(cand *Candidate) {
 		*cand = Candidate{
 			ID: cand.ID, Agent: cand.Agent, Try: cand.Try, Workspace: cand.Workspace,
-			State: StateRunning,
+			Provider: cand.Provider, State: StateRunning,
 		}
 	}, "starting")
 	if err != nil {

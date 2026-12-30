@@ -59,6 +59,44 @@ func TestKeepRefusesAnExplicitlyEmptyReviewID(t *testing.T) {
 	require.ErrorContains(t, cmd.Execute(), "--review-id cannot be empty")
 }
 
+func TestReviewedDiscardFailsClosedWithAnOlderHelper(t *testing.T) {
+	for _, response := range []struct {
+		name  string
+		reply func(batch.Streams) error
+	}{
+		{"unknown command", failing(`unknown command "discard-guarded" for "devsy internal agent-task"`)},
+		{"help with no reply", func(s batch.Streams) error {
+			_, err := s.Stdout.Write([]byte("Usage: devsy internal agent-task <subcommand>\n"))
+			return err
+		}},
+	} {
+		t.Run(response.name, func(t *testing.T) {
+			c, fake := testClient(response.reply)
+			err := c.discard(t.Context(), TaskRef{Workspace: "ws", Name: fixName}, "observed")
+			require.ErrorIs(t, err, errOldHelper)
+			require.ErrorContains(t, err, "devsy workspace up ws")
+			require.Len(t, fake.scripts, 1)
+			require.Contains(t, fake.scripts[0], "'discard-guarded' 'fix' '--review-id=observed'")
+		})
+	}
+}
+
+func TestDiscardRefusesAMissingGuardOrTask(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"ws", fixName, "--review-id="}, "--review-id cannot be empty"},
+		{[]string{"ws", fixName, "--review-id=  "}, "--review-id cannot be empty"},
+		{[]string{"ws", fixName, "--review-id"}, "flag needs an argument: --review-id"},
+		{[]string{"ws", "--review-id=observed"}, "--review-id requires a task name"},
+	} {
+		cmd := newDiscardCmd(nil)
+		cmd.SetArgs(tc.args)
+		require.ErrorContains(t, cmd.Execute(), tc.want)
+	}
+}
+
 func TestReviewRejectsADifferentTask(t *testing.T) {
 	c, _ := testClient(reply(agenttask.Reply{Review: &agenttask.Review{
 		State: &agenttask.State{Name: otherName}, ID: "earlier",
