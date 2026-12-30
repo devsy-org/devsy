@@ -139,11 +139,13 @@ devsy --result-format json agent keep <id> fix --branch agent/fix --source <loca
 
 `start`, `answer` and `keep` print one task object. `status` prints a list of them. The `status` field of a task is `running`, `waiting`, `done`, `failed`, `no_login`, `stopped` or `interrupted`. A `waiting` task has a `question` and a `questionId`, and may list `options`. Pass the ID to `agent answer --question-id` (`question_id` in MCP) to have a reply to an older question refused. If the workspace helper cannot check the ID, Devsy refuses the reply. Run `devsy workspace up <workspace>` to update the helper.
 
-To approve a specific change, run `devsy --result-format json agent review <id> fix` on an inactive task. Show the returned `diff` and pass the same response's `id` to `agent keep <id> fix --review-id=<review-id>`. The `state` object describes the task. If the diff exceeds 200 KiB, the response contains a preview and no `id`. Stop there. If the task, turn or files change, get a fresh review and ask for approval again. Never retry without the flag. An older helper may need `devsy workspace up <id>` first.
+To approve a specific change, run `devsy --result-format json agent review <id> fix` on an inactive task. Show the returned `diff`. Once approved, pass the same response's `id` to `agent keep <id> fix --review-id=<review-id>` or `agent discard <id> fix --review-id=<review-id>`. The `state` object describes the task. If the diff exceeds 200 KiB, the response contains a preview and no `id`. Stop there. If the task, turn or files change, get a fresh review and ask for approval again. Never retry without the flag. An older helper may need `devsy workspace up <id>` first.
+
+A successful `discard` prints a list containing one task object with `discarded: true`. The workspace keeps the discarded result at `refs/devsy/agent-tasks/<task>/discarded`. With `--review-id`, you must name the task and supply a nonempty ID.
 
 `keep --branch` brings the branch to your local repository, also from a remote machine or a workspace made from a Git URL, and `deliveredTo` says where. Then [`devsy branch merge`](../coding-agents/land-agent-results) can take it.
 
-The same calls are [MCP tools](./mcp-server) (`agent_start`, `agent_status`, `agent_answer`, `agent_review`, `agent_keep`) and methods of the [SDKs](./go-sdk#agent-tasks). The MCP tools pass only the built-in agents' sign-in variables to an agent.
+Start, status, answer, review and keep are also [MCP tools](./mcp-server) (`agent_start`, `agent_status`, `agent_answer`, `agent_review`, `agent_keep`) and methods of the [SDKs](./go-sdk#agent-tasks). The MCP tools pass only the built-in agents' sign-in variables to an agent.
 
 ### Wait for a task
 

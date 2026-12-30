@@ -98,6 +98,8 @@ commands:
   agent diff:
     stat: bool "false"
   agent review: {}
+  agent discard:
+    review-id: string ""
   agent keep:
     review-id: string ""
     branch: string ""
@@ -269,6 +271,7 @@ outputs:
     kept: bool?
     keptBranch: string?
     keptCommit: string?
+    discarded: bool?
     deliveredTo: string?
   agentReview:
     state: object
