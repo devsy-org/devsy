@@ -93,10 +93,12 @@ cannot preview or resume an existing run.
 
 ```sh
 devsy agent compare status fix-login
-devsy agent compare diff fix-login claude-2
 devsy agent compare diff fix-login claude-1 claude-2
-devsy agent compare keep fix-login claude-2
 ```
+
+A comparison between two candidates shows how they differ. Before keeping one,
+[review it against the original tree](#keep-the-same-files-you-reviewed) and
+use its full tree ID for both `diff` and `keep`.
 
 `status` shows each candidate's provider, state, size of change, test result, and time.
 Under the table it lists the files each one changed and what deserves a closer

@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -165,7 +166,10 @@ func TestStatusTableSaysWhatToDoNext(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, c.print(&out, []View{
 		{Workspace: "ws", State: &agenttask.State{
-			Name: "ask", Status: agenttask.StatusWaiting, Question: "which way?",
+			Name:       "ask",
+			Status:     agenttask.StatusWaiting,
+			Question:   "which way?",
+			QuestionID: "ask-1",
 		}},
 		{Workspace: "ws", State: &agenttask.State{
 			Name: "older", Status: agenttask.StatusDone, BaseTree: "t", Files: 1,
@@ -183,10 +187,63 @@ func TestStatusTableSaysWhatToDoNext(t *testing.T) {
 	text := out.String()
 	assert.Contains(t, text, "which way?")
 	assert.Contains(t, text, "2 files +5 -1")
-	assert.Contains(t, text, `ask: answer with: devsy agent answer ws "..."`)
-	assert.Contains(t, text, "fix: review with: devsy agent diff other")
+	assert.Contains(
+		t,
+		text,
+		`ask: answer with: devsy agent answer ws --name=ask --question-id=ask-1 "..."`,
+	)
+	assert.Contains(t, text, "fix: review with: devsy agent review other fix\n")
+	assert.Contains(t, text, "Use the review ID with --review-id to keep or discard that task.")
+	assert.NotContains(t, text, "devsy agent keep")
+	assert.NotContains(t, text, "devsy agent discard")
 	assert.NotContains(t, text, "older: review")
 	assert.Contains(t, text, "not checked: off")
+}
+
+func TestNamedStatusHints(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state agenttask.State
+		want  string
+	}{
+		{
+			"failed",
+			agenttask.State{Status: agenttask.StatusFailed, Files: 1},
+			"run it again with: devsy agent resume 'other workspace' --name=fix",
+		},
+		{
+			"no login",
+			agenttask.State{Status: agenttask.StatusNoLogin},
+			"sign in and run again: devsy agent resume 'other workspace' --name=fix --pass-env NAME",
+		},
+		{"unchanged", agenttask.State{Status: agenttask.StatusDone}, ""},
+		{"kept", agenttask.State{Status: agenttask.StatusDone, Files: 1, Kept: true}, ""},
+		{"discarded", agenttask.State{Status: agenttask.StatusDone, Files: 1, Discarded: true}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.state.Name = fixName
+			assert.Equal(t, tc.want, hint("other workspace", &tc.state))
+		})
+	}
+}
+
+func TestStatusJSONHasNoTextHints(t *testing.T) {
+	c, _ := testClient()
+	c.flags.ResultFormat = "json"
+	views := []View{
+		{
+			Workspace: otherName,
+			State:     &agenttask.State{Name: fixName, Status: agenttask.StatusDone, Files: 2},
+		},
+		{Workspace: "off", Unreachable: "stopped"},
+	}
+	var out bytes.Buffer
+	require.NoError(t, c.print(&out, views))
+	var decoded []View
+	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
+	assert.Equal(t, views, decoded)
+	assert.Contains(t, out.String(), `"files": 2`)
+	assert.NotContains(t, out.String(), "review with:")
 }
 
 func TestSlug(t *testing.T) {

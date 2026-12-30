@@ -9,6 +9,8 @@ Use the Devsy CLI from a script, editor or orchestrator to create a workspace, r
 
 Pass `--result-format json` to read results from standard output. Add `--no-status` to leave progress lines out. Errors and logs go to standard error.
 
+Help groups commands by the work you want to do. The headings and next steps printed by `agent status` are for people and can change. Use the JSON fields below in scripts.
+
 ```sh
 devsy --result-format json --no-status workspace up <source> --id <id> --ide-launch skip
 devsy --result-format json workspace list

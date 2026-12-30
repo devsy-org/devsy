@@ -13,7 +13,7 @@ import (
 
 func newTestRoot(t *testing.T) *cobra.Command {
 	t.Helper()
-	root := &cobra.Command{Use: "devsy", Short: "Devsy", Long: "Devsy long description."}
+	root := &cobra.Command{Use: "demo", Short: "Devsy", Long: "Devsy long description."}
 
 	pf := root.PersistentFlags()
 	pf.String("provider", "", "The provider to use")
@@ -57,10 +57,10 @@ func TestRender_RootSections(t *testing.T) {
 
 	assert.Contains(t, out, "Devsy long description.")
 	assert.Contains(t, out, "USAGE:")
-	assert.Contains(t, out, "devsy [global-flags] <subcommand>")
+	assert.Contains(t, out, "demo [global-flags] <subcommand>")
 	assert.Contains(t, out, "SUBCOMMANDS:")
 	assert.Contains(t, out, "GLOBAL OPTIONS:")
-	assert.Contains(t, out, "Run \"devsy <subcommand> --help\"")
+	assert.Contains(t, out, "Run \"demo <subcommand> --help\"")
 }
 
 func TestRender_SubcommandsAreFlatAndSorted(t *testing.T) {
@@ -72,6 +72,21 @@ func TestRender_SubcommandsAreFlatAndSorted(t *testing.T) {
 	assert.Less(t, strings.Index(body, "loose"), strings.Index(body, "workspace"))
 	assert.NotContains(t, out, "CORE COMMANDS:")
 	assert.NotContains(t, out, "ADDITIONAL COMMANDS:")
+}
+
+func TestRender_OptionalInboxAndUnclassifiedCommands(t *testing.T) {
+	root := newTestRoot(t)
+	root.Use = "devsy"
+	withoutInbox := renderHelp(t, root)
+	assert.NotContains(t, withoutInbox, "REVIEW AND VERIFY:")
+	assert.Contains(t, sectionBody(t, withoutInbox, "OTHER COMMANDS:"), "loose")
+
+	root.AddCommand(
+		&cobra.Command{Use: "inbox [workspace]", Run: func(*cobra.Command, []string) {}},
+	)
+	withInbox := renderHelp(t, root)
+	assert.Equal(t, "inbox", strings.TrimSpace(sectionBody(t, withInbox, "REVIEW AND VERIFY:")))
+	assert.Contains(t, sectionBody(t, withInbox, "WORKSPACES AND TOOLS:"), "workspace (ws)")
 }
 
 func TestRender_EnvVarOnSignatureLine(t *testing.T) {
@@ -95,7 +110,7 @@ func TestRender_RootPersistentFlagsAreGlobal(t *testing.T) {
 func TestRender_LeafSeparatesLocalFromGlobal(t *testing.T) {
 	out := renderHelp(t, newTestRoot(t), "workspace", "list")
 
-	assert.Contains(t, out, "devsy workspace list [flags]")
+	assert.Contains(t, out, "demo workspace list [flags]")
 	assert.Contains(t, sectionBody(t, out, "OPTIONS:"), "--skip-platform")
 	assert.Contains(t, sectionBody(t, out, "GLOBAL OPTIONS:"), "--provider")
 	// A leaf has no subcommands, so the footer hint would be a dead end.
@@ -166,7 +181,7 @@ func TestRender_AliasesSection(t *testing.T) {
 	root := newTestRoot(t)
 
 	body := sectionBody(t, renderHelp(t, root, "workspace", "list"), "ALIASES:")
-	assert.Equal(t, "devsy workspace ls", strings.TrimSpace(body))
+	assert.Equal(t, "demo workspace ls", strings.TrimSpace(body))
 	assert.NotContains(t, renderHelp(t, root, "loose"), "ALIASES:")
 }
 
