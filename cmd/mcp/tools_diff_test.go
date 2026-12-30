@@ -52,6 +52,21 @@ func TestClipDiffReportsTruncationAndPreservesUTF8(t *testing.T) {
 	assert.Contains(t, text.Text, `"diff": "`+prefix+`\n... diff cut at 200 KiB"`)
 }
 
+func TestReviewTreeOnlyForACompleteSingleCandidate(t *testing.T) {
+	candidate := &compare.Candidate{Tree: strings.Repeat("a", 40), State: compare.StateChanged}
+	const patch = "diff --git a/one b/one\n+line"
+	assert.Equal(t, candidate.Tree, reviewedDiff(candidate, nil, patch).Tree)
+	assert.Empty(t, reviewedDiff(candidate, candidate, patch).Tree)
+	for _, text := range []string{
+		"", patch + "\nBinary files a/a and b/a differ", patch + "\x1b",
+		strings.Repeat("s", maxCompareDiffBytes+1),
+	} {
+		assert.Empty(t, reviewedDiff(candidate, nil, text).Tree)
+	}
+	candidate.Unsaved = true
+	assert.Empty(t, reviewedDiff(candidate, nil, patch).Tree)
+}
+
 func TestCompareDiffKeepsPlainText(t *testing.T) {
 	const candidateID = "unchanged"
 	t.Setenv("DEVSY_HOME", t.TempDir())

@@ -98,6 +98,8 @@ With Devsy 1.32.0 or later, `workspace_create` accepts `machine_profile`, a name
 
 ## Keep only the change you reviewed
 
+For comparisons, show the person the single candidate's `compare_diff` result. If the structured response includes `tree` and `devsy agent compare keep --help` lists `--require-tree`, the person can use `devsy agent compare keep <name> <candidate> --require-tree=<tree>`. Otherwise, update the CLI and review again. Never retry without the guard. A truncated, filtered, binary or two-candidate view is not an approval. The MCP server cannot keep comparison candidates.
+
 Call `agent_review` with `workspace`, `name` and `for_keep: true` after the
 agent stops working. Review the diff and ask the person responsible for the
 change to decide. If they want to keep it, pass the returned `review_id` to
