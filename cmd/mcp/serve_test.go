@@ -69,6 +69,7 @@ func TestServer_ListsAllTools(t *testing.T) {
 		"compare_start",
 		"compare_status",
 		"compare_diff",
+		"compare_matrix",
 		"branch_merge",
 		"agent_start",
 		"agent_inbox",

@@ -82,6 +82,10 @@ func requireTree(cmd *cobra.Command, candidate *compare.Candidate) error {
 	if err != nil {
 		return err
 	}
+	return requireCandidateTree(candidate, tree)
+}
+
+func requireCandidateTree(candidate *compare.Candidate, tree string) error {
 	if (len(tree) != 40 && len(tree) != 64) || !batch.IsObject(tree) {
 		return errors.New("--require-tree needs a full Git tree ID from comparison status")
 	}
