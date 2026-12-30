@@ -160,8 +160,20 @@ function invalidateCheck() {
 async function runCheck() {
   const candidate = selected
   const tree = reviewed?.tree ?? ""
-  const request = { name, candidate, tree, provider: checkProvider, command: checkCommand }
-  if (!canKeep(candidate, tree) || !request.provider || !request.command.trim() || checking) return
+  const request = {
+    name,
+    candidate,
+    tree,
+    provider: checkProvider,
+    command: checkCommand,
+  }
+  if (
+    !canKeep(candidate, tree) ||
+    !request.provider ||
+    !request.command.trim() ||
+    checking
+  )
+    return
   const seq = ++checkSeq
   checkResult = undefined
   checkError = ""
@@ -172,11 +184,18 @@ async function runCheck() {
     const current = await compareStatus(request.name)
     if (seq !== checkSeq || statusSeq !== loadSeq) return
     comparison = current
-    if (!canKeep(candidate, tree) || name !== request.name ||
-      result.comparison !== request.name || result.candidate !== candidate ||
-      result.tree !== tree || result.provider !== request.provider || typeof result.passed !== "boolean") {
+    if (
+      !canKeep(candidate, tree) ||
+      name !== request.name ||
+      result.comparison !== request.name ||
+      result.candidate !== candidate ||
+      result.tree !== tree ||
+      result.provider !== request.provider ||
+      typeof result.passed !== "boolean"
+    ) {
       invalidateCheck()
-      checkError = "The change or check result no longer matches. Review it again."
+      checkError =
+        "The change or check result no longer matches. Review it again."
       return
     }
     checkResult = result
@@ -327,7 +346,10 @@ $effect(() => {
   if (first) showDiff(first.id)
 })
 
-onDestroy(() => { invalidateCheck(); clearInterval(timer) })
+onDestroy(() => {
+  invalidateCheck()
+  clearInterval(timer)
+})
 </script>
 
 <div class="mx-auto flex w-full min-h-0 max-w-6xl flex-1 flex-col gap-5 overflow-y-auto">
