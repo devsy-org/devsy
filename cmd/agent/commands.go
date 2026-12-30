@@ -201,8 +201,44 @@ func newDiscardCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		"Return the folder to how it was when the task started; the result is kept under a git ref")
 }
 
+func newReviewCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	return &cobra.Command{
+		Use:   "review <workspace> <task>",
+		Short: "Show a task's diff and the review ID for keeping exactly that change",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			tasks, err := Open(globalFlags)
+			if err != nil {
+				return err
+			}
+			ref := TaskRef{Workspace: args[0], Name: args[1]}
+			review, err := tasks.Review(cmd.Context(), ref)
+			if err != nil {
+				return err
+			}
+			return tasks.client.printReview(cmd.OutOrStdout(), review)
+		},
+	}
+}
+
+func (c *client) printReview(out io.Writer, review *agenttask.Review) error {
+	isJSON, err := c.jsonMode()
+	if err != nil {
+		return err
+	}
+	if isJSON {
+		return printJSON(out, review)
+	}
+	if review.ID == "" {
+		_, err = fmt.Fprintf(out, "%s\nDiff truncated. No review ID available.\n", review.Diff)
+	} else {
+		_, err = fmt.Fprintf(out, "%s\nReview ID: %s\n", review.Diff, review.ID)
+	}
+	return err
+}
+
 func newKeepCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	var branch, source string
+	var request KeepRequest
 	c := &cobra.Command{
 		Use:   "keep <workspace> [task]",
 		Short: "Mark a task's result as kept and record it as a commit, optionally on a new branch",
@@ -214,17 +250,23 @@ the branch is also brought to your local repository, where 'devsy branch merge' 
 take it. Nothing is checked out and an existing branch is never changed.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			if cobraCmd.Flags().Changed(names.ReviewID) && strings.TrimSpace(request.ReviewID) == "" {
+				return errors.New("--review-id cannot be empty")
+			}
 			c, err := newClient(globalFlags)
 			if err != nil {
 				return err
 			}
-			return c.keep(cobraCmd.Context(), [2]string{args[0], taskArg(args)}, branch, source)
+			request.TaskRef = TaskRef{Workspace: args[0], Name: taskArg(args)}
+			return c.keep(cobraCmd.Context(), request)
 		},
 	}
 	cliflags.Add(c,
-		cliflags.String(&branch, names.Branch, "",
+		cliflags.String(&request.ReviewID, names.ReviewID, "",
+			"Keep only the task and change shown by agent review"),
+		cliflags.String(&request.Branch, names.Branch, "",
 			"Keep the result as this branch in the workspace and bring a copy to this machine"),
-		cliflags.String(&source, names.Source, "",
+		cliflags.String(&request.Source, names.Source, "",
 			"Local Git repository that receives the branch (default: the current repository if it "+
 				"holds the start commit, otherwise Devsy's repository for the workspace origin)"),
 	)

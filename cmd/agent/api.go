@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"time"
@@ -143,6 +144,9 @@ func (t *Tasks) Review(ctx context.Context, ref TaskRef) (*agenttask.Review, err
 		return nil, err
 	}
 	reply, err := t.client.call(ctx, ref.Workspace, "", "review", ref.Name)
+	if errors.Is(err, agenttask.ErrNoReply) {
+		return nil, fmt.Errorf("%w; run 'devsy workspace up %s' to update it", errOldHelper, ref.Workspace)
+	}
 	if err != nil {
 		return nil, err
 	}

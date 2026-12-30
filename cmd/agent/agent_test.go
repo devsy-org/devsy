@@ -224,18 +224,20 @@ func TestKeepBringsTheBranchToTheLocalRepositoryWithoutOverwriting(t *testing.T)
 	before := reply(agenttask.Reply{State: &agenttask.State{Name: fixName, BaseHead: base}})
 
 	c, fake := testClient(before, kept, bundle)
-	require.NoError(t, c.keep(t.Context(), [2]string{"ws", fixName}, "agent/fix", local))
+	request := KeepRequest{TaskRef: TaskRef{Workspace: "ws", Name: fixName}, Branch: "agent/fix", Source: local}
+	require.NoError(t, c.keep(t.Context(), request))
 	assert.Equal(t, state.KeptCommit, hostGit(t, local, "rev-parse", "agent/fix"))
 	assert.Equal(t, "main", hostGit(t, local, "rev-parse", "--abbrev-ref", "HEAD"))
 	assert.Contains(t, fake.scripts[2], "'bundle' '--have' '"+base+"'")
 
 	c, fake = testClient(kept, reply(agenttask.Reply{State: state}))
-	require.NoError(t, c.keep(t.Context(), [2]string{"ws", fixName}, "agent/fix", local))
+	require.NoError(t, c.keep(t.Context(), request))
 	assert.Len(t, fake.scripts, 2)
 
 	hostGit(t, local, "branch", "mine", base)
 	c, fake = testClient(before)
-	err := c.keep(t.Context(), [2]string{"ws", fixName}, "mine", local)
+	request.Branch = "mine"
+	err := c.keep(t.Context(), request)
 	require.ErrorContains(t, err, "already exists")
 	assert.Len(t, fake.scripts, 1)
 	assert.Equal(t, base, hostGit(t, local, "rev-parse", "mine"))

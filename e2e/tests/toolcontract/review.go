@@ -36,12 +36,26 @@ func (t *tool) checkReviewedKeep(ctx context.Context) {
 		framework.ExpectNoError(err)
 		return !failed
 	}
+	cliReview := func() string {
+		result := decode[map[string]any](t.succeed(ctx, "agent", "review", t.workspace, taskName))
+		t.expectOutput("agentReview", result)
+		id, ok := result["id"].(string)
+		gomega.Expect(ok).To(gomega.BeTrue())
+		gomega.Expect(id).NotTo(gomega.BeEmpty())
+		return "--review-id=" + id
+	}
+	guard := cliReview()
 	before := review()
 	gomega.Expect(before[diffField]).To(gomega.ContainSubstring("+done"))
 	t.succeed(ctx, workspaceField, "ssh", t.workspace, "--command", "echo edited > result.txt")
 	gomega.Expect(keep(before)).To(gomega.BeFalse())
+	stale := t.run(ctx, "agent", "keep", t.workspace, taskName, guard)
+	gomega.Expect(stale.exit).NotTo(gomega.BeZero())
+	gomega.Expect(t.agentTask(ctx, taskName)["kept"]).NotTo(gomega.BeTrue())
+	current := cliReview()
 	after := review()
 	gomega.Expect(after[diffField]).To(gomega.ContainSubstring("+edited"))
 	gomega.Expect(keep(after)).To(gomega.BeTrue())
+	t.succeed(ctx, "agent", "keep", t.workspace, taskName, current)
 	gomega.Expect(t.agentTask(ctx, taskName)["kept"]).To(gomega.BeTrue())
 }
