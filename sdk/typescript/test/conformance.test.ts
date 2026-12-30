@@ -44,6 +44,9 @@ interface Input {
   requestId?: string
   runId?: string
   timeoutMs?: number
+  requireTree?: string
+  providers?: string[]
+  parallel?: number
   id?: string
   folder?: string
   commit?: string
@@ -113,6 +116,25 @@ function comparisonCandidates(comparison: Comparison) {
 }
 
 const operations = {
+  compareMatrix: (
+    client,
+    {
+      name,
+      candidate = "",
+      requireTree = "",
+      providers = [],
+      testCommand = "",
+      parallel,
+      timeoutMs,
+    },
+  ) =>
+    client.compareMatrix(name, candidate, {
+      requireTree,
+      providers,
+      testCommand,
+      parallel,
+      timeoutMs,
+    }),
   status: (client, { name }) => client.status(name),
   setupStatus: (client, { name, runId = "", timeoutMs }) =>
     client.setupStatus(name, runId, { timeoutMs }),
@@ -219,6 +241,7 @@ async function readCases(name: string): Promise<Case[]> {
 const cases = [
   ...(await readCases("cases.json")),
   ...(await readCases("setup-status.json")),
+  ...(await readCases("matrix.json")),
   ...(await readCases("fork-cases.json")),
 ]
 
@@ -241,6 +264,20 @@ test("agent wait preserves cancellation", async () => {
   const client = new Client({ binary })
   await assert.rejects(
     client.agentWait("ws", "fix", { signal: controller.signal }),
+    (error) => error === reason,
+  )
+})
+
+test("compare matrix preserves caller cancellation", async () => {
+  const reason = new Error("caller cancelled")
+  const client = new Client({ binary })
+  await assert.rejects(
+    client.compareMatrix("demo", "a", {
+      requireTree: "a".repeat(40),
+      providers: ["incus"],
+      testCommand: "make test",
+      signal: AbortSignal.abort(reason),
+    }),
     (error) => error === reason,
   )
 })
@@ -293,7 +330,7 @@ for (const item of cases) {
       if (error instanceof DevsyError && error.comparison) {
         result = comparisonCandidates(error.comparison)
       } else if (error instanceof DevsyError || error instanceof ExitError) {
-        result = error.checkResult
+        result = error.checkResult ?? error.matrixResult
       }
     }
 

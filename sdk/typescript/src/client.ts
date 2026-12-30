@@ -247,6 +247,22 @@ export interface CompareCheckResult {
   passed: boolean
 }
 
+export interface CompareMatrixOptions extends CallOptions {
+  requireTree: string
+  providers: readonly string[]
+  testCommand: string
+  parallel?: number
+  timeoutMs?: number
+}
+export interface CompareMatrixTarget {
+  provider: string
+  ran: boolean
+  passed: boolean
+}
+export type MatrixResult = Omit<CompareCheckResult, "provider"> & {
+  targets: CompareMatrixTarget[]
+}
+
 export interface Candidate {
   id: string
   agent: string
@@ -896,6 +912,32 @@ export class Client {
     })
   }
 
+  async compareMatrix(
+    name: string,
+    candidate: string,
+    options: CompareMatrixOptions,
+  ): Promise<MatrixResult> {
+    checkName(name)
+    checkName(candidate)
+    const flags = matrixFlags(options)
+    const args = ["agent", "compare", "matrix", name, candidate, ...flags]
+    const request = { ...options, providers: [...options.providers] }
+    let out = ""
+    const { signal } = options
+    try {
+      await this.invoke({ args, signal, received: (text) => (out = text) })
+    } catch (error) {
+      if (error instanceof DevsyError || error instanceof ExitError) {
+        const result = parseMatrix(out, name, candidate, request)
+        if (result && !result.passed) error.matrixResult = result
+      }
+      throw error
+    }
+    const result = parseMatrix(out, name, candidate, request)
+    if (!result?.passed) throw new Error("invalid comparison matrix result")
+    return result
+  }
+
   async compareDelete(
     name: string,
     options: DeleteOptions = {},
@@ -1411,6 +1453,53 @@ function parseCompareCheck(
     return undefined
   }
   return undefined
+}
+
+function matrixFlags(opts: CompareMatrixOptions): string[] {
+  const { requireTree: tree, providers, testCommand: cmd } = opts
+  const parallel = opts.parallel ?? 0
+  const ms = opts.timeoutMs ?? 0
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(tree) || !cmd?.trim())
+    throw new Error("a full reviewed tree and test command are required")
+  if (!Array.isArray(providers) || !providers.length || providers.length > 16)
+    throw new Error("specify between 1 and 16 target providers")
+  if (!Number.isInteger(parallel) || parallel < 0 || parallel > 16)
+    throw new Error("parallelism must be between 1 and 16, or zero")
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > 9_223_372_036_854)
+    throw new Error("invalid per-target timeout in milliseconds")
+  return [
+    `--require-tree=${tree}`,
+    `--test-cmd=${cmd}`,
+    ...providers.map((p) => `--target-provider=${p}`),
+    ...flag("--parallel", parallel ? String(parallel) : undefined),
+    ...flag("--timeout", ms ? `${ms}ms` : undefined),
+  ]
+}
+
+function parseMatrix(
+  out: string,
+  name: string,
+  id: string,
+  opts: CompareMatrixOptions,
+): MatrixResult | undefined {
+  try {
+    const reply: MatrixResult = JSON.parse(out)
+    if (reply.comparison !== name || reply.candidate !== id) return undefined
+    if (reply.tree !== opts.requireTree) return undefined
+    const { passed, targets } = reply
+    if (typeof passed !== "boolean" || !Array.isArray(targets)) return undefined
+    if (targets.length !== opts.providers.length) return undefined
+    const invalid = targets.some((t, i) => {
+      if (t?.provider !== opts.providers[i]) return true
+      if (typeof t.ran !== "boolean" || typeof t.passed !== "boolean")
+        return true
+      return (t.passed && !t.ran) || (passed && !t.passed)
+    })
+    if (invalid) return undefined
+    return reply
+  } catch {
+    return undefined
+  }
 }
 
 function trustFlag(trusted: boolean | undefined): string {

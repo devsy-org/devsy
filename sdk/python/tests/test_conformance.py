@@ -41,6 +41,7 @@ def fork_cases() -> list[dict[str, Any]]:
 CASES = [
     *json.loads((CONFORMANCE / "cases.json").read_text()),
     *json.loads((CONFORMANCE / "setup-status.json").read_text()),
+    *json.loads((CONFORMANCE / "matrix.json").read_text()),
     *fork_cases(),
 ]
 
@@ -159,6 +160,17 @@ def setup_status(
 
 
 OPERATIONS: dict[str, Operation] = {
+    "compareMatrix": lambda c, i, _: asdict(
+        c.compare_matrix(
+            i["name"],
+            i["candidate"],
+            require_tree=i.get("requireTree", ""),
+            providers=i["providers"],
+            test_command=i["testCommand"],
+            parallel=i.get("parallel", 0),
+            check_timeout_ms=i.get("timeoutMs", 0),
+        )
+    ),
     "status": lambda c, i, _: c.status(i["name"]),
     "setupStatus": setup_status,
     "list": lambda c, i, _: [
@@ -281,6 +293,23 @@ def test_agent_wait_preserves_timeout(tmp_path: Path) -> None:
         client.agent_wait("ws", "fix", timeout=0)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")
+def test_compare_matrix_preserves_timeout(tmp_path: Path) -> None:
+    (tmp_path / "replies.json").write_text(json.dumps([{"delay": 5}]))
+    client = Client(
+        binary=fake(tmp_path), env={**os.environ, "FAKE_DEVSY_DIR": str(tmp_path)}
+    )
+    with pytest.raises(TimeoutError, match="devsy did not finish"):
+        client.compare_matrix(
+            "demo",
+            "a",
+            require_tree="a" * 40,
+            providers=["incus"],
+            test_command="make test",
+            timeout=0.05,
+        )
+
+
 def check(failure: BaseException, want: dict[str, Any]) -> None:
     if want.get("invalid"):
         assert isinstance(failure, ValueError | RuntimeError), failure
@@ -353,6 +382,8 @@ def test_case(case: dict[str, Any], tmp_path: Path) -> None:
             result = comparison_candidates(error.comparison)
         elif isinstance(error, DevsyError | ExitError) and error.check_result:
             result = asdict(error.check_result)
+        elif isinstance(error, DevsyError | ExitError) and error.matrix_result:
+            result = asdict(error.matrix_result)
 
     if "error" in case:
         assert failure is not None
