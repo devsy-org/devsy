@@ -69,6 +69,27 @@ agent process exit code. Both are `undefined` when the CLI does not report them.
 Check `status` before acting. A task can still need an answer when its
 process exits with `0`.
 
+## Recheck a saved candidate
+
+```ts
+const result = await client.compareCheck("demo", "a", {
+  provider: "incus",
+  testCommand: "make test",
+  timeoutMs: 120_000,
+})
+```
+
+This runs the test command against the saved tree in a fresh workspace on the
+named provider. It does not rerun the agent or keep a branch. Omit `timeoutMs` or
+set it to zero to use the CLI default. The result identifies the comparison,
+candidate, tree and provider, and reports `passed`.
+
+A failed check rejects with a CLI error (`DevsyError` or `ExitError`) whose
+`checkResult` can contain a result with `passed: false`. If the CLI cannot run
+the check, or its reply is invalid or does not match the request, there is no
+result. The SDK does not retry. This needs a CLI that supports JSON
+`devsy agent compare check`.
+
 ## Verify a goal
 
 `client.verifyGoal(dir)` checks that the record of a `devsy agent run` still

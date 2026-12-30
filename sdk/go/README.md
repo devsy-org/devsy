@@ -64,6 +64,26 @@ agent process exit code. Both are `*int` and are `nil` when the CLI does not
 report them. Check `Status` before acting. A task can still need an answer
 when its process exits with `0`.
 
+## Recheck a saved candidate
+
+```go
+result, err := client.CompareCheck(ctx, "demo", "a", devsy.CompareCheckOptions{
+	Provider:    "incus",
+	TestCommand: "make test",
+	Timeout:     2 * time.Minute,
+})
+```
+
+This runs the test command against the saved tree in a fresh workspace on the
+named provider. It does not rerun the agent or keep a branch. A zero `Timeout`
+uses the CLI default. The result identifies the comparison, candidate, tree and
+provider, and reports `Passed`.
+
+A failed check can return `result.Passed == false` alongside a CLI error. If the
+CLI cannot run the check, or its reply is invalid or does not match the request,
+there is no result. Treat the check as passed only if `err == nil`. The SDK does
+not retry. This needs a CLI that supports JSON `devsy agent compare check`.
+
 ## Verify a goal
 
 `client.VerifyGoal(ctx, dir)` checks that the record of a `devsy agent run` still

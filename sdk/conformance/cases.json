@@ -1511,6 +1511,509 @@
     }
   },
   {
+    "name": "compare check passes with an explicit provider and timeout",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test ARGS='a b'",
+      "timeoutMs": 250
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test ARGS='a b'",
+        "--timeout=250ms"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "provider": "incus",
+      "passed": true
+    }
+  },
+  {
+    "name": "compare check preserves a failed result with a CLI error",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":false}\n",
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"check failed\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "provider": "incus",
+      "passed": false
+    },
+    "error": { "code": "UNKNOWN", "message": "check failed", "exitCode": 1 }
+  },
+  {
+    "name": "compare check preserves a failed result with a command exit error",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":false}\n",
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"SSH command failed with exit code 7\"}\n",
+        "exit": 7
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "provider": "incus",
+      "passed": false
+    },
+    "error": { "commandExit": 7 }
+  },
+  {
+    "name": "compare check does not retry a provider startup failure",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"start check workspace: provider unavailable\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "code": "UNKNOWN",
+      "message": "start check workspace: provider unavailable",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "compare check does not report a pass after cleanup failure",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n",
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"delete check workspace failed\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "code": "UNKNOWN",
+      "message": "delete check workspace failed",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "compare check rejects a failed result on a successful exit",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a missing pass field even on failure",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "compare check rejects a non-boolean pass field",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":\"true\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects an invalid tree",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef123456789\",\"provider\":\"incus\",\"passed\":true}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a second JSON value",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n{}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a different comparison",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"other\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a different candidate",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"b\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a different provider on failure",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"docker\",\"passed\":false}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "compare check requires a provider before invoking the CLI",
+    "operation": "compareCheck",
+    "input": { "name": "demo", "candidate": "a", "testCommand": "make test" },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check requires a test command before invoking the CLI",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": " \t"
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a negative timeout before invoking the CLI",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test",
+      "timeoutMs": -1
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
     "name": "compare status",
     "operation": "compareStatus",
     "input": {

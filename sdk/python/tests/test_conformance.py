@@ -180,6 +180,15 @@ OPERATIONS: dict[str, Operation] = {
     "compareDiff": lambda c, i, _: c.compare_diff(
         i["name"], i.get("candidate", ""), i.get("other")
     ),
+    "compareCheck": lambda c, i, _: asdict(
+        c.compare_check(
+            i["name"],
+            i.get("candidate", ""),
+            provider=i.get("provider", ""),
+            test_command=i.get("testCommand", ""),
+            check_timeout_ms=i.get("timeoutMs", 0),
+        )
+    ),
     "compareKeep": lambda c, i, _: c.compare_keep(
         i["name"], i.get("candidate", ""), i.get("branch")
     ),
@@ -280,6 +289,8 @@ def test_case(case: dict[str, Any], tmp_path: Path) -> None:
         failure = error
         if isinstance(error, DevsyError) and error.comparison:
             result = states(error.comparison)
+        elif isinstance(error, DevsyError | ExitError) and error.check_result:
+            result = asdict(error.check_result)
 
     if "error" in case:
         assert failure is not None

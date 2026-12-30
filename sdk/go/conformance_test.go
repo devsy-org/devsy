@@ -156,6 +156,7 @@ var operations = map[string]operation{
 	"agentWait":     agentWaitOperation,
 	"compare":       compareOperation,
 	"compareStatus": compareStatusOperation,
+	"compareCheck":  compareCheckOperation,
 	"compareDiff": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		diff, err := c.CompareDiff(ctx, in.Name, in.Candidate, in.Other)
 		o.result = diff
@@ -371,6 +372,17 @@ func compareOperation(
 		TestCommand: in.TestCommand, TrustSource: in.TrustSource,
 	})
 	o.result = candidateStates(result)
+	return err
+}
+
+func compareCheckOperation(
+	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
+) error {
+	result, err := c.CompareCheck(ctx, in.Name, in.Candidate, CompareCheckOptions{
+		Provider: in.Provider, TestCommand: in.TestCommand,
+		Timeout: time.Duration(in.TimeoutMS) * time.Millisecond,
+	})
+	o.result = result
 	return err
 }
 
