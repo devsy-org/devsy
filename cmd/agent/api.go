@@ -11,6 +11,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
 )
 
 type Tasks struct {
@@ -40,6 +41,7 @@ type StartRequest struct {
 	Replace     bool
 	WaitingExit int
 	LoginExit   int
+	Setup       cliflags.SetupGate
 }
 
 type KeepRequest struct {
@@ -72,7 +74,9 @@ func (t *Tasks) Start(ctx context.Context, in StartRequest) (View, error) {
 	if err != nil {
 		return view, err
 	}
-	view.State, err = t.client.request(ctx, in.Workspace, "start", request)
+	caller := *t.client
+	caller.setup = in.Setup
+	view.State, err = caller.request(ctx, in.Workspace, "start", request)
 	if err != nil {
 		return view, err
 	}
