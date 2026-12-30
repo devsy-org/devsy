@@ -157,6 +157,8 @@ no task on stdout, and interrupting the wait exits successfully.
 
 ## Verify a goal's evidence
 
+To verify a goal from its local Git evidence ref instead of a state folder, run `devsy agent verify <repository> --from-git <goal-id> --result-format json --no-status`. It uses the same verdict, exit codes and delivery checks. A missing ref or a record for another ID is an operational error. No fetch, checkout or live check runs.
+
 From Devsy 1.39.0, use `agent verify` with the `evidenceDir` returned by
 [`agent run`](../coding-agents/deliver-a-goal):
 

@@ -98,6 +98,7 @@ commands:
     branch: string ""
     source: string ""
   agent verify:
+    from-git: string ""
     require-delivered: bool "false"
     require-commit: string ""
   pool list: {}
