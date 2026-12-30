@@ -156,6 +156,7 @@ download_preferred() {
 }
 
 download_binary() {
+    echo "downloading"
     if download_preferred; then
         return 0
     fi

@@ -23,7 +23,9 @@ import (
 const (
 	statusDone           = "done"
 	statusCurrent        = "current"
+	statusDownloading    = "downloading"
 	defaultInjectTimeout = 20 * time.Second
+	downloadTimeout      = 10 * time.Minute
 )
 
 //go:embed inject.sh
@@ -255,7 +257,7 @@ func (s *session) handshakeAndBridge(
 	}
 	log.Debugf("handshake complete elapsed=%s", time.Since(injectStart))
 
-	line, err = readLine(handshakeCtx, s.stdout.r)
+	line, err = s.readSignal(ctx, handshakeCtx)
 	if err != nil {
 		return false, fmt.Errorf("read inject signal: %w", err)
 	}
@@ -334,7 +336,18 @@ func (s *session) sendBinary(ctx context.Context, signal string) error {
 	}
 	ack, cancel := context.WithTimeout(ctx, s.opts.Timeout)
 	defer cancel()
-	return awaitDone(ack, s.stdout.r)
+	return s.awaitDone(ctx, ack)
+}
+
+func (s *session) readSignal(ctx, signalCtx context.Context) (string, error) {
+	line, err := readLine(signalCtx, s.stdout.r)
+	if err != nil || strings.TrimSpace(line) != statusDownloading {
+		return line, err
+	}
+	log.Debugf("waiting for the remote agent download")
+	downloadCtx, cancel := context.WithTimeout(ctx, max(s.opts.Timeout, downloadTimeout))
+	defer cancel()
+	return readLine(downloadCtx, s.stdout.r)
 }
 
 // binarySize returns the size of the binary if r is a *os.File, otherwise false.
@@ -350,8 +363,8 @@ func binarySize(r io.Reader) (int64, bool) {
 	return info.Size(), true
 }
 
-func awaitDone(ctx context.Context, stdout io.ReadCloser) error {
-	line, err := readLine(ctx, stdout)
+func (s *session) awaitDone(ctx, ackCtx context.Context) error {
+	line, err := s.readSignal(ctx, ackCtx)
 	if err != nil {
 		return fmt.Errorf("read binary done: %w", err)
 	}
