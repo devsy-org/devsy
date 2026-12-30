@@ -76,6 +76,16 @@ agent process exit code. Both are `undefined` when the CLI does not report them.
 Check `status` before acting. A task can still need an answer when its
 process exits with `0`.
 
+## Fork a workspace
+
+Call `await client.fork({ source, id, provider, folder, commit, signal })` with a
+running source, an unused workspace ID, and a new local folder whose parent already
+exists. Supply an installed target provider and the source's full lowercase 40- or
+64-character Git commit ID. The SDK resolves relative folders from the caller's
+working directory and checks the returned ID, provider, folder and commit.
+Use a CLI that supports `devsy workspace fork --result-format=json`. The SDK
+throws CLI errors without retrying; a failed startup can leave the checkout behind.
+
 ## Verify a goal
 
 `client.verifyGoal(dir)` checks that the record of a `devsy agent run` still

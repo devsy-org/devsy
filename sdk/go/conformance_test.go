@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -49,6 +50,9 @@ type conformanceInput struct {
 	Other               string            `json:"other"`
 	Branch              string            `json:"branch"`
 	ReviewID            string            `json:"reviewId"`
+	ID                  string            `json:"id"`
+	Folder              string            `json:"folder"`
+	Commit              string            `json:"commit"`
 	Agent               string            `json:"agent"`
 	Answer              string            `json:"answer"`
 	Directory           string            `json:"directory"`
@@ -80,6 +84,26 @@ func TestConformance(t *testing.T) {
 	check(t, err)
 	var cases []conformanceCase
 	check(t, json.Unmarshal(data, &cases))
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) { runCase(t, c) })
+	}
+}
+
+func TestForkConformance(t *testing.T) {
+	data, err := os.ReadFile("../conformance/fork-cases.json")
+	check(t, err)
+	cwd, err := os.Getwd()
+	check(t, err)
+	path, err := json.Marshal(filepath.Join(cwd, "fork checkout"))
+	check(t, err)
+	escaped, err := json.Marshal(string(path))
+	check(t, err)
+	fixture := strings.NewReplacer(
+		`\"@checkout@\"`, string(escaped[1:len(escaped)-1]),
+		`@checkout@`, string(path[1:len(path)-1]),
+	).Replace(string(data))
+	var cases []conformanceCase
+	check(t, json.Unmarshal([]byte(fixture), &cases))
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) { runCase(t, c) })
 	}
@@ -237,6 +261,17 @@ var operations = map[string]operation{
 	"verifyGoal": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		verdict, err := c.VerifyGoal(ctx, in.Directory)
 		o.result = verdict
+		return err
+	},
+	"fork": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		result, err := c.Fork(ctx, ForkOptions{
+			Source:   in.Source,
+			ID:       in.ID,
+			Provider: in.Provider,
+			Folder:   in.Folder,
+			Commit:   in.Commit,
+		})
+		o.result = result
 		return err
 	},
 	"start": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {

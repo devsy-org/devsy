@@ -71,6 +71,16 @@ agent process exit code. Both are `*int` and are `nil` when the CLI does not
 report them. Check `Status` before acting. A task can still need an answer
 when its process exits with `0`.
 
+## Fork a workspace
+
+Call `client.Fork(ctx, devsy.ForkOptions{Source: source, ID: newID, Provider: provider, Folder: folder, Commit: commit})`
+with a running source, an unused workspace ID, and a new local folder whose parent
+already exists. Supply an installed target provider and the source's full lowercase
+40- or 64-character Git commit ID. The SDK resolves relative folders from the
+caller's working directory and checks the returned ID, provider, folder and commit.
+Use a CLI that supports `devsy workspace fork --result-format=json`. The SDK
+returns CLI errors without retrying; a failed startup can leave the checkout behind.
+
 ## Verify a goal
 
 `client.VerifyGoal(ctx, dir)` checks that the record of a `devsy agent run` still

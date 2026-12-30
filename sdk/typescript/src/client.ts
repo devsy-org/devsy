@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs"
 import { stat } from "node:fs/promises"
+import { resolve } from "node:path"
 import { Readable } from "node:stream"
 import { DevsyError, ErrorCode, ExitError } from "./errors.ts"
 import {
@@ -41,6 +42,21 @@ export interface CreateOptions extends UpOptions {
   env?: Record<string, string>
   expiresAfterSeconds?: number
   deleteOnExpiry?: boolean
+}
+
+export interface ForkOptions extends CallOptions {
+  source: string
+  id: string
+  provider: string
+  folder: string
+  commit: string
+}
+
+export interface ForkResult {
+  id: string
+  provider: string
+  folder: string
+  commit: string
 }
 
 export interface DeleteOptions extends CallOptions {
@@ -294,6 +310,51 @@ export class Client {
       }
       throw error
     }
+  }
+
+  async fork(options: ForkOptions): Promise<ForkResult> {
+    const { source, id, provider, commit, signal } = options
+    checkForkName(source, 48, "source workspace ID")
+    checkForkName(id, 48, "new workspace ID")
+    checkForkName(provider, 32, "target provider")
+    if (id === source) throw new Error("a different workspace ID is required")
+    if (
+      typeof commit !== "string" ||
+      !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)
+    ) {
+      throw new Error("a full lowercase Git commit ID is required")
+    }
+    if (
+      typeof options.folder !== "string" ||
+      !options.folder.trim() ||
+      options.folder.includes("\0")
+    ) {
+      throw new Error("a new checkout folder is required")
+    }
+    const folder = resolve(options.folder)
+    const out = await this.invoke({
+      args: [
+        "workspace",
+        "fork",
+        `--id=${id}`,
+        `--to=${provider}`,
+        `--workspace-folder=${folder}`,
+        `--require-commit=${commit}`,
+        "--",
+        source,
+      ],
+      signal,
+    })
+    const got = JSON.parse(out) as Partial<ForkResult> | null
+    if (
+      got?.id !== id ||
+      got.provider !== provider ||
+      got.folder !== folder ||
+      got.commit !== commit
+    ) {
+      throw new Error("devsy: workspace fork returned an unexpected result")
+    }
+    return { id, provider, folder, commit }
   }
 
   async start(name: string, options: UpOptions = {}): Promise<Workspace> {
@@ -954,6 +1015,16 @@ function poolSession(record: PoolRecord): PoolSession {
     endReason: record.end_reason,
     endedAt: record.ended_at ? new Date(record.ended_at) : undefined,
     exitCode: record.exit_code,
+  }
+}
+
+function checkForkName(value: string, maxLength: number, label: string): void {
+  if (
+    typeof value !== "string" ||
+    value.length > maxLength ||
+    !/^[a-z0-9-]+$/.test(value)
+  ) {
+    throw new Error(`a valid ${label} is required`)
   }
 }
 

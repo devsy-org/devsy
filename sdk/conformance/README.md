@@ -1,6 +1,6 @@
 # SDK conformance cases
 
-`cases.json` is the shared description of how the SDKs drive the `devsy` CLI.
+`cases.json` and `fork-cases.json` describe how the SDKs drive the `devsy` CLI.
 The Go, TypeScript and Python test suites run every case against a fake CLI, so a change
 to one SDK's behavior fails until the case and the other SDKs match it.
 
@@ -11,6 +11,9 @@ to one SDK's behavior fails until the case and the other SDKs match it.
 | `replies` | What the fake CLI prints and how it exits, one per run |
 | `calls` | The arguments of each run, in order |
 | `result`, `error`, `stderr` | What the caller must see |
+
+The fork cases use `@checkout@` for the absolute path to `fork checkout` under
+each test runner's working directory. The fake CLI does not create that folder.
 
 ## Verify evidence with the real CLI
 
