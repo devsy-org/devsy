@@ -195,6 +195,11 @@ mcpTools:
 sshHostSuffix: .devsy
 
 outputs:
+  forkResult:
+    id: string
+    provider: string
+    folder: string
+    commit: string
   setupVerdict:
     runId: string
     commandState: string

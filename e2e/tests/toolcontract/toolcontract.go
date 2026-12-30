@@ -67,12 +67,12 @@ var _ = ginkgo.Describe(
 
 		ginkgo.It("creates once and refuses to reuse the workspace", func(ctx context.Context) {
 			args := []string{
-				"workspace", "up", project, "--create-only", "--id", caller.workspace,
+				workspaceCommand, "up", project, "--create-only", "--id", caller.workspace,
 				"--ide-launch", "skip", "--ssh-config", caller.sshConfig, "--no-status",
 			}
 			first := lastObject(caller.succeed(ctx, args...))
 			gomega.Expect(first["outcome"]).To(gomega.Equal("success"))
-			caller.succeed(ctx, "workspace", "stop", caller.workspace)
+			caller.succeed(ctx, workspaceCommand, "stop", caller.workspace)
 			for _, extra := range [][]string{nil, {"--detach"}} {
 				refused := caller.run(ctx, append(args, extra...)...)
 				gomega.Expect(refused.exit).NotTo(gomega.BeZero())
@@ -85,17 +85,17 @@ var _ = ginkgo.Describe(
 			caller.create(ctx, project)
 			const dest = "contract-fork"
 			ginkgo.DeferCleanup(func(ctx context.Context) {
-				caller.succeed(ctx, "workspace", "delete", dest, "--ignore-not-found")
+				caller.succeed(ctx, workspaceCommand, "delete", dest, "--ignore-not-found")
 			})
 			sha := strings.TrimSpace(
-				caller.succeed(ctx, "workspace", "ssh", caller.workspace, "--command",
+				caller.succeed(ctx, workspaceCommand, "ssh", caller.workspace, "--command",
 					"git init -q && echo committed > version && git add -A && "+
 						"git -c user.name=e2e -c user.email=e2e@example.com commit -qm start && "+
 						"echo dirty > version && git rev-parse HEAD"),
 			)
 			folder := filepath.Join(ginkgo.GinkgoT().TempDir(), "fork")
 			args := []string{
-				"workspace", "fork", caller.workspace, "--id", dest, "--to", "docker",
+				workspaceCommand, "fork", caller.workspace, "--id", dest, "--to", "docker",
 				"--workspace-folder", folder, "--require-commit",
 			}
 			refused := caller.run(ctx, append(args, strings.Repeat("a", 40))...)
@@ -104,10 +104,10 @@ var _ = ginkgo.Describe(
 			out := lastObject(caller.succeed(ctx, append(args, sha)...))
 			caller.expectOutput("forkResult", out)
 			gomega.Expect(out["commit"]).To(gomega.Equal(sha))
-			gomega.Expect(caller.succeed(ctx, "workspace", "ssh", dest, "--command", "cat version")).
+			gomega.Expect(caller.succeed(ctx, workspaceCommand, "ssh", dest, "--command", "cat version")).
 				To(
 					gomega.Equal("committed\n"))
-			gomega.Expect(caller.succeed(ctx, "workspace", "ssh", caller.workspace, "--command", "cat version")).
+			gomega.Expect(caller.succeed(ctx, workspaceCommand, "ssh", caller.workspace, "--command", "cat version")).
 				To(
 					gomega.Equal("dirty\n"))
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
