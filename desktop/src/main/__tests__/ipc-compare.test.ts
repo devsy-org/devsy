@@ -136,6 +136,7 @@ describe("guarded comparison IPC", () => {
       "one",
       "--test-cmd=npm test",
       "--provider=remote",
+      `--require-tree=${tree}`,
       "--result-format=json",
     ])
     for (const invalid of [

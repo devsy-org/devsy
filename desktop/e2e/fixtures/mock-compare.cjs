@@ -136,7 +136,7 @@ module.exports = function compare(args, out) {
   if (verb === "check") {
     const entry = comparison.candidates.find((item) => item.id === candidate)
     const provider = args.find((arg) => arg.startsWith("--provider="))?.slice(11)
-    if (!entry?.tree || !provider || !args.some((arg) => arg.startsWith("--test-cmd="))) fail("invalid check")
+    if (!entry?.tree || guard !== `--require-tree=${entry.tree}` || !provider || !args.some((arg) => arg.startsWith("--test-cmd="))) fail("invalid check")
     return out(JSON.stringify({ comparison: name, candidate, tree: entry.tree, provider, passed: true }))
   }
   if (verb === "diff")

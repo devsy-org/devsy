@@ -166,7 +166,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
       const provider = request.provider
       if (typeof provider !== "string" || !/^[a-z0-9-]{1,32}$/.test(provider))
         throw new Error("Choose a valid provider.")
-      treeFlag(request.tree)
+      const guard = treeFlag(request.tree)
       if (typeof request.command !== "string" || !request.command.trim())
         throw new Error("Enter a test command.")
       const result = await cli.run<unknown>([
@@ -177,6 +177,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         candidate,
         `--test-cmd=${request.command}`,
         `--provider=${provider}`,
+        guard,
         "--result-format=json",
       ])
       if (!result || typeof result !== "object" || Array.isArray(result))
