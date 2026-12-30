@@ -32,6 +32,20 @@ Without `--no-status`, `up`, `stop` and `delete` also print one JSON object per 
 
 `workspace status` returns `state` as `Running`, `Stopped`, `Busy` or `NotFound`.
 
+## Fork a running workspace
+
+To try the same Git commit on another provider, choose a new local folder and workspace ID. The folder's parent must exist. Use the commit you reviewed, or read the current one from the running workspace:
+
+```sh
+commit=$(devsy workspace exec api -- git rev-parse HEAD)
+devsy workspace fork api --id api-check --to incus --workspace-folder ./api-check \
+  --require-commit "$commit" --result-format json
+```
+
+The new checkout has a local `fork` branch and no configured remote. Devsy transfers the checked-out commit and its history, without uncommitted edits, untracked files, other branches, installed packages, running processes or workspace secrets. Use a trusted project and provider. Startup runs the project setup in restricted mode without forwarding host credentials. Setup can change files after checkout. This is not a filesystem snapshot.
+
+The result contains `id`, `provider`, `folder` and `commit`. Keep the folder while you use the workspace. If the commit changed or the folder exists, Devsy refuses the fork. A failed startup leaves the checkout for inspection. Check `workspace list` before retrying or removing any workspace.
+
 ## Wait for a background start
 
 `workspace up --detach --result-format json` returns a task object. Save its
