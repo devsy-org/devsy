@@ -118,6 +118,12 @@ const CREATE_ITEMS = [
 
 const PAGE_ITEMS = [
   page("dashboard", "Inbox", "What needs you", "/"),
+  page(
+    "evidence",
+    "Verify delivery evidence",
+    "Check a local Git evidence ref",
+    "/evidence",
+  ),
   page("workspaces", "Workspaces", "", "/workspaces"),
   page("terminals", "Terminals", "", "/terminals"),
   ...(showPools
