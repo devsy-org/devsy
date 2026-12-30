@@ -99,6 +99,25 @@ there are no items. It lists workspaces the scan could not check, including
 when you filter by group. A failed lookup for a named workspace or an invalid
 CLI response is an error, not an empty queue.
 
+## Preview workspace startup
+
+Use a CLI that supports `devsy config plan --workspace-folder` with JSON output.
+Pass a local folder and, if needed, a config path relative to that folder:
+
+| SDK | Preview with an explicit config |
+| --- | --- |
+| Go | `client.WorkspaceStartupPlan(ctx, "./repo", devsy.WorkspaceStartupPlanOptions{Config: ".devcontainer/alternate.json"})` |
+| TypeScript | `await client.workspaceStartupPlan("./repo", { config: ".devcontainer/alternate.json" })` |
+| Python | `client.workspace_startup_plan("./repo", config=".devcontainer/alternate.json")` |
+
+Leave out the config (use `devsy.WorkspaceStartupPlanOptions{}` in Go) to let
+Devsy find it in the folder. The plan reports the declared source type, host
+requirements, access and lifecycle steps in startup order. The `waitFor`
+boundary includes the named step. It applies even when that step has no command.
+The preview does not start a workspace, pull an image or run hooks, and it does
+not return command bodies, environment values or mount paths. A missing folder,
+CLI failure or invalid response returns or raises an error.
+
 ## Check a workspace's setup
 
 Setup status needs a CLI with `devsy workspace setup-status`. Pass the workspace

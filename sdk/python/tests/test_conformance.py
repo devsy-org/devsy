@@ -42,6 +42,7 @@ CASES = [
     *json.loads((CONFORMANCE / "cases.json").read_text()),
     *json.loads((CONFORMANCE / "setup-status.json").read_text()),
     *json.loads((CONFORMANCE / "inbox-cases.json").read_text()),
+    *json.loads((CONFORMANCE / "startup-plan-cases.json").read_text()),
     *json.loads((CONFORMANCE / "discard-cases.json").read_text()),
     *json.loads((CONFORMANCE / "matrix.json").read_text()),
     *fork_cases(),
@@ -180,7 +181,38 @@ def agent_inbox(
     }
 
 
+def startup_plan(
+    client: Client, given: dict[str, Any], _: bytearray
+) -> dict[str, object]:
+    plan = client.workspace_startup_plan(
+        given.get("folder", ""), config=given.get("config")
+    )
+    return {
+        "source": plan.source,
+        "hostRequirements": {
+            key: value
+            for key, value in asdict(plan.host_requirements).items()
+            if value is not None
+        },
+        "privileged": plan.privileged,
+        "capabilities": plan.capabilities,
+        "mountKinds": plan.mount_kinds,
+        "lifecycle": [
+            {
+                "name": step.name,
+                "location": step.location,
+                "declared": step.declared,
+                "beforeConnection": step.before_connection,
+            }
+            for step in plan.lifecycle
+        ],
+        "waitFor": plan.wait_for,
+        "otherAccessDeclared": plan.other_access_declared,
+    }
+
+
 OPERATIONS: dict[str, Operation] = {
+    "workspaceStartupPlan": startup_plan,
     "agentInbox": agent_inbox,
     "compareMatrix": lambda c, i, _: asdict(
         c.compare_matrix(

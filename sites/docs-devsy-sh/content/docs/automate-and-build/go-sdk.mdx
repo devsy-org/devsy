@@ -93,6 +93,27 @@ finally:
 
 The [Python README](https://github.com/devsy-org/devsy/tree/main/sdk/python) lists every call.
 
+## Preview workspace startup
+
+With a CLI that supports JSON output from `devsy config plan`, preview a local
+folder before you start a workspace:
+
+| Language | Preview the folder |
+| --- | --- |
+| Go | `plan, err := client.WorkspaceStartupPlan(ctx, "./repo", devsy.WorkspaceStartupPlanOptions{})` |
+| TypeScript | `const plan = await client.workspaceStartupPlan("./repo")` |
+| Python | `plan = client.workspace_startup_plan("./repo")` |
+
+To choose a particular devcontainer file, pass a path relative to the folder.
+Set `Config` on the Go options, pass `{ config: "path/to/devcontainer.json" }`
+in TypeScript, or set the `config` keyword argument in Python.
+
+The plan lists declared host requirements, access and lifecycle steps in
+startup order. It marks which steps are on the host or in the container and
+which are at or before `waitFor`, even when no hook is declared for a step.
+Use it to inspect what the config declares. It does not run hooks, start a
+workspace or verify that setup will succeed.
+
 ## Compare coding agents
 
 With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](../coding-agents/compare-coding-agents.mdx).

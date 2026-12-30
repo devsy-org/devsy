@@ -1,5 +1,6 @@
 from ._inbox import AgentInboxGroup, AgentInboxItem, AgentInboxResult
 from ._setup import SetupVerdict
+from ._startup_plan import StartupHostRequirements, StartupPlan, StartupPlanStep
 from .client import (
     AgentDiscardReceipt,
     AgentReview,
@@ -50,6 +51,9 @@ __all__ = [
     "PoolSession",
     "PoolSessionList",
     "SetupVerdict",
+    "StartupHostRequirements",
+    "StartupPlan",
+    "StartupPlanStep",
     "State",
     "Summary",
     "TerminalCommand",
