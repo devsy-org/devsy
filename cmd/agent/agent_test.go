@@ -16,7 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const fixName = "fix"
+const (
+	fixName   = "fix"
+	otherName = "other"
+)
 
 type fakeWorkspaces struct {
 	scripts []string
@@ -153,7 +156,7 @@ func TestStatusTableSaysWhatToDoNext(t *testing.T) {
 		{Workspace: "ws", State: &agenttask.State{
 			Name: "older", Status: agenttask.StatusDone, BaseTree: "t", Files: 1,
 		}},
-		{Workspace: "other", State: &agenttask.State{
+		{Workspace: otherName, State: &agenttask.State{
 			Name:     fixName,
 			Status:   agenttask.StatusDone,
 			BaseTree: "t",

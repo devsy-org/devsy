@@ -24,7 +24,7 @@ func TestRecentOutputReadsOnlyOnePageOfTheNamedTask(t *testing.T) {
 }
 
 func TestRecentOutputRejectsTheWrongTask(t *testing.T) {
-	other := &agenttask.PollResult{State: &agenttask.State{Name: "other"}}
+	other := &agenttask.PollResult{State: &agenttask.State{Name: otherName}}
 	c, _ := testClient(reply(agenttask.Reply{Poll: other}), failing("unavailable"))
 	tasks := Tasks{client: c}
 	ref := TaskRef{Workspace: "ws", Name: fixName}

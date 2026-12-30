@@ -24,7 +24,7 @@ func TestReviewedKeepDoesNotFallBackToAnOlderHelper(t *testing.T) {
 
 func TestReviewRejectsADifferentTask(t *testing.T) {
 	c, _ := testClient(reply(agenttask.Reply{Review: &agenttask.Review{
-		State: &agenttask.State{Name: "other"}, ID: "earlier",
+		State: &agenttask.State{Name: otherName}, ID: "earlier",
 	}}))
 	_, err := (&Tasks{client: c}).Review(t.Context(), TaskRef{Workspace: "ws", Name: fixName})
 	require.ErrorContains(t, err, "requested task")
