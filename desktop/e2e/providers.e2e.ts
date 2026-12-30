@@ -100,6 +100,24 @@ test.describe("Providers Page", () => {
     ).toBeVisible()
   })
 
+  test("shows the Incus preset only on Linux", async () => {
+    await page
+      .getByRole("button", { name: "Add provider", exact: true })
+      .click()
+    const wizard = page.getByRole("dialog", {
+      name: "Add provider",
+      exact: true,
+    })
+    await expect(wizard).toBeVisible()
+    const incus = wizard.getByRole("button", { name: /^incus\b/i })
+    await expect(incus).toHaveCount(process.platform === "linux" ? 1 : 0)
+    if (process.platform === "linux") {
+      await incus.scrollIntoViewIfNeeded()
+      await expect(incus).toBeVisible()
+    }
+    await page.keyboard.press("Escape")
+  })
+
   test("discovers additional providers and reviews optional settings before initialization", async () => {
     const window = await app.browserWindow(page)
     const bounds = await window.evaluate((browserWindow) =>
