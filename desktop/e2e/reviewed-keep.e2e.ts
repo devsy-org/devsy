@@ -44,7 +44,7 @@ test("reviews a task before keeping it", async () => {
     const section = page.locator('[data-slot="background-agents"]')
     await expect(section.getByText("Review the greeting")).toBeVisible()
     const keep = section.getByRole("button", { name: "Keep changes" })
-    await expect(keep).toBeDisabled()
+    await expect(keep).toHaveCount(0)
     await section.getByRole("button", { name: "Review changes" }).click()
     await expect(section.getByText("+Hello")).toBeVisible()
     await expect(keep).toBeEnabled()
@@ -53,7 +53,7 @@ test("reviews a task before keeping it", async () => {
     tasks[0].revision = 1
     writeFileSync(file, JSON.stringify(tasks))
     await keep.click()
-    await expect(keep).toBeDisabled()
+    await expect(keep).toHaveCount(0)
     expect(JSON.parse(readFileSync(file, "utf8"))[0].kept).toBeUndefined()
     await section.getByRole("button", { name: "Review changes" }).click()
     await expect(keep).toBeEnabled()
@@ -141,7 +141,7 @@ for (const failure of ["oldHelper", "large"] as const) {
       ).toBeEnabled()
       await expect(
         section.getByRole("button", { name: "Keep changes" }),
-      ).toBeDisabled()
+      ).toHaveCount(0)
       expect(JSON.parse(readFileSync(file, "utf8"))[0].kept).toBeUndefined()
     } finally {
       await app.close()
