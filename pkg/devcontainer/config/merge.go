@@ -67,7 +67,7 @@ func MergeConfiguration(
 	mergedConfig.Mounts = MergeMounts(imageMetadataEntries)
 	mergeLifecycleHookFields(mergedConfig, reversed)
 	mergeUserFields(mergedConfig, reversed)
-	mergeEnvironment(mergedConfig, imageMetadataEntries, copiedConfig)
+	mergeLayeredSettings(mergedConfig, imageMetadataEntries, copiedConfig)
 	mergePortsAndShutdownFields(mergedConfig, reversed, copiedConfig)
 
 	return mergedConfig, nil
@@ -113,8 +113,21 @@ func newMergedDevContainerConfig(
 	}
 }
 
+func mergeInit(entries []*ImageMetadata) *bool {
+	var value *bool
+	for _, entry := range entries {
+		if entry.Init != nil {
+			value = entry.Init
+			if *value {
+				return value
+			}
+		}
+	}
+	return value
+}
+
 func mergeRuntimeFields(mergedConfig *MergedDevContainerConfig, reversed []*ImageMetadata) {
-	mergedConfig.Init = some(reversed, func(entry *ImageMetadata) *bool { return entry.Init })
+	mergedConfig.Init = mergeInit(reversed)
 	mergedConfig.Privileged = some(
 		reversed,
 		func(entry *ImageMetadata) *bool { return entry.Privileged },
@@ -173,23 +186,29 @@ func mergeUserFields(mergedConfig *MergedDevContainerConfig, reversed []*ImageMe
 	)
 }
 
-func mergeEnvironment(
+func mergeLayeredSettings(
 	merged *MergedDevContainerConfig, entries []*ImageMetadata, project *DevContainerConfig,
 ) {
 	merged.RemoteEnv = make(map[string]*string)
 	merged.ContainerEnv = make(map[string]string)
-	for _, entry := range entries {
-		if !entry.Overlay {
-			maps.Copy(merged.RemoteEnv, entry.RemoteEnv)
-			maps.Copy(merged.ContainerEnv, entry.ContainerEnv)
+	merged.PortsAttributes = make(map[string]PortAttribute)
+	apply := func(base *DevContainerConfigBase, containerEnv map[string]string) {
+		maps.Copy(merged.RemoteEnv, base.RemoteEnv)
+		maps.Copy(merged.ContainerEnv, containerEnv)
+		maps.Copy(merged.PortsAttributes, base.PortsAttributes)
+		if base.OtherPortsAttributes != nil {
+			merged.OtherPortsAttributes = base.OtherPortsAttributes
 		}
 	}
-	maps.Copy(merged.RemoteEnv, project.RemoteEnv)
-	maps.Copy(merged.ContainerEnv, project.ContainerEnv)
+	for _, entry := range entries {
+		if !entry.Overlay {
+			apply(&entry.DevContainerConfigBase, entry.ContainerEnv)
+		}
+	}
+	apply(&project.DevContainerConfigBase, project.ContainerEnv)
 	for _, entry := range slices.Backward(entries) {
 		if entry.Overlay {
-			maps.Copy(merged.RemoteEnv, entry.RemoteEnv)
-			maps.Copy(merged.ContainerEnv, entry.ContainerEnv)
+			apply(&entry.DevContainerConfigBase, entry.ContainerEnv)
 		}
 	}
 }
@@ -199,15 +218,10 @@ func mergePortsAndShutdownFields(
 	reversed []*ImageMetadata,
 	copiedConfig *DevContainerConfig,
 ) {
-	mergedConfig.PortsAttributes = mergeMaps(
-		reversed,
-		func(entry *ImageMetadata) map[string]PortAttribute { return entry.PortsAttributes },
-	)
 	mergedConfig.OverrideCommand = some(
 		reversed,
 		func(entry *ImageMetadata) *bool { return entry.OverrideCommand },
 	)
-	mergedConfig.OtherPortsAttributes = mergeOtherPortsAttributes(reversed)
 	mergedConfig.ShutdownAction = firstString(
 		reversed,
 		func(entry *ImageMetadata) string { return entry.ShutdownAction },
@@ -243,28 +257,6 @@ func defaultShutdownAction(copiedConfig *DevContainerConfig) string {
 	default:
 		return ShutdownActionStopContainer
 	}
-}
-
-func mergeOtherPortsAttributes(entries []*ImageMetadata) *PortAttribute {
-	for _, entry := range entries {
-		if entry.OtherPortsAttributes != nil {
-			return entry.OtherPortsAttributes
-		}
-	}
-	return nil
-}
-
-func mergeMaps[K any](
-	entries []*ImageMetadata,
-	m func(entry *ImageMetadata) map[string]K,
-) map[string]K {
-	retMap := map[string]K{}
-	for _, entry := range entries {
-		entryMap := m(entry)
-		maps.Copy(retMap, entryMap)
-	}
-
-	return retMap
 }
 
 func firstString(entries []*ImageMetadata, m func(entry *ImageMetadata) string) string {

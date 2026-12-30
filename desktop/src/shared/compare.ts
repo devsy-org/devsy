@@ -25,6 +25,7 @@ export interface CompareCandidate {
   tests?: string
   agentSeconds?: number
   branch?: string
+  tree?: string
   unsaved?: boolean
   outcome?: CandidateState
   outcomeError?: string

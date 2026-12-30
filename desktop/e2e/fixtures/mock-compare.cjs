@@ -29,7 +29,9 @@ function positionals(args) {
   const found = []
   for (let index = 0; index < args.length; index++) {
     if (args[index] === "--force") continue
-    if (args[index].startsWith("--")) index++
+    if (args[index].startsWith("--")) {
+      if (!args[index].includes("=")) index++
+    }
     else found.push(args[index])
   }
   return found
@@ -51,7 +53,7 @@ function finish(name, state) {
     ...candidate,
     state,
     ...(state === "changed"
-      ? { files: 1, insertions: 1, deletions: 1, agentSeconds: 2 }
+      ? { files: 1, insertions: 1, deletions: 1, agentSeconds: 2, tree: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
       : {}),
   }))
   comparison.review =
@@ -128,6 +130,9 @@ module.exports = function compare(args, out) {
   }
   const comparison = state.comparisons[name]
   if (!comparison) fail(`comparison ${name} not found`)
+  const guard = args.find((arg) => arg.startsWith("--require-tree="))
+  if ((verb === "diff" || verb === "keep") && guard && comparison.candidates.find((entry) => entry.id === candidate)?.tree !== guard.slice("--require-tree=".length)) fail("candidate changed; review again")
+  if (verb === "keep" && !guard) fail("tree guard required")
   if (verb === "diff")
     return out(
       'diff --git a/greet.py b/greet.py\n-    return "Hi"\n+    return "Hello"',

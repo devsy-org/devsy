@@ -105,6 +105,8 @@ test.describe("Background agents", () => {
     await page.screenshot({
       path: testInfo.outputPath("inbox-cached-recovered.png"),
     })
+    await row.getByRole("button", { name: "Review changes" }).click()
+    await expect(row.getByRole("button", { name: "Discard" })).toBeEnabled()
     await row.getByRole("button", { name: "Discard" }).click()
     await expect(
       page.getByRole("button", { name: "Discard changes" }),
@@ -129,6 +131,8 @@ test.describe("Background agents", () => {
     await expect(row.getByText("Last known state")).toHaveCount(0)
     await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
     await page.screenshot({ path: testInfo.outputPath("inbox-recovered.png") })
+    await row.getByRole("button", { name: "Review changes" }).click()
+    await expect(row.getByRole("button", { name: "Discard" })).toBeEnabled()
     await row.getByRole("button", { name: "Discard" }).click()
     writeFileSync(FAILED, "")
     await page.evaluate(() => window.electronAPI.invoke("agent_task_refresh"))

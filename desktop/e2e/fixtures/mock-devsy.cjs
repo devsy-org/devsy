@@ -140,6 +140,23 @@ const contextIndex = rawArgs.indexOf("--context")
 const variableContext = contextIndex >= 0 ? rawArgs[contextIndex + 1] : "default"
 if (contextIndex >= 0) rawArgs.splice(contextIndex, 2)
 
+if (rawArgs.includes("workspace") && rawArgs.includes("exec") && rawArgs.includes("rev-parse")) {
+  process.stdout.write(`${"a".repeat(40)}\n`)
+  process.exit(0)
+}
+if (rawArgs.includes("workspace") && rawArgs.includes("fork")) {
+  const value = (flag) => rawArgs[rawArgs.indexOf(flag) + 1]
+  if (value("--require-commit") !== "a".repeat(40)) {
+    process.stderr.write("reviewed commit changed\n")
+    process.exit(1)
+  }
+  const id = value("--id")
+  state.workspaces.push({ id, uid: `fork-${id}`, context: variableContext, status: "Running", provider: { name: value("--to") } })
+  saveState(state)
+  process.stdout.write(JSON.stringify({ id, provider: value("--to"), folder: value("--workspace-folder"), commit: value("--require-commit") }))
+  process.exit(0)
+}
+
 if (rawArgs[0] === "config" && rawArgs[1] === "plan") {
   out({
     source: rawArgs.includes("--config") ? "dockerfile" : "image",

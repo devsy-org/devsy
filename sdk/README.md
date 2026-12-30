@@ -38,6 +38,30 @@ Python (3.10 or later):
 pip install "devsy-sdk @ git+https://github.com/devsy-org/devsy#subdirectory=sdk/python"
 ```
 
+## Verify a goal from a local Git ref
+
+Use a local repository path and the exact goal ID to check the saved evidence
+at `refs/devsy/goals/<id>/evidence`. This needs a CLI that supports
+`devsy agent verify --from-git`. The SDK never falls back to folder verification.
+
+| SDK | Call with delivery and commit requirements | Result flag |
+| --- | --- | --- |
+| Go | `client.VerifyGoalRef(ctx, repo, id, devsy.GoalRefOptions{RequireDelivered: true, RequireCommit: commit})` | `RequirementsMet` |
+| Python | `client.verify_goal_ref(repo, id, require_delivered=True, require_commit=commit)` | `requirements_met` |
+| TypeScript | `await client.verifyGoalRef(repo, id, { requireDelivered: true, requireCommit: commit })` | `requirementsMet` |
+
+Both requirements are optional. The commit requirement takes a full lowercase
+Git object ID (40 or 64 hex characters) and implies delivery. The result flag
+is true only if the evidence matches and every requested requirement passes.
+For example, an intact delivered record for a different commit still matches,
+but its result flag is false. Without a delivery requirement, intact evidence
+for a rejected goal can pass verification; check the outcome before treating it
+as delivered.
+
+An evidence mismatch is a verdict with problems. An unreadable or missing ref,
+unsupported CLI, or invalid response is an error. The existing folder
+verification methods do not change.
+
 ## Versions
 
 The SDKs have their own version number, the same for all three, separate from the
@@ -51,6 +75,32 @@ Every SDK needs `devsy` 1.33.0 or later, and `compare` needs a CLI that has
 you to update. Agent task calls need Devsy 1.35.0 or later. Read-only pool
 queries need Devsy 1.38.0 or later and a running local Linux pool. Waiting for a
 pool job's outcome needs Devsy 1.39.0 or later.
+
+## Check a workspace's setup
+
+Setup status needs a CLI with `devsy workspace setup-status`. Pass the workspace
+name and the exact run ID from `workspace up`. The SDK exposes that ID on the
+workspace returned by create or start when the CLI records setup history. If
+there is no ID, there is no exact run to check. `latest` is not accepted.
+
+| SDK | Check with a five-second wait |
+| --- | --- |
+| Go | `client.SetupStatus(ctx, workspace.Name, workspace.RunID, devsy.SetupStatusOptions{Timeout: 5 * time.Second})` |
+| TypeScript | `await client.setupStatus(workspace.name, runId, { timeoutMs: 5000 })` |
+| Python | `client.setup_status(workspace.name, run_id, wait_timeout_ms=5000)` |
+
+In TypeScript, take `runId` from `workspace.runId` after checking it is defined.
+In Python, check that `workspace.run_id` is not `None` before using it as
+`run_id`. Go returns an empty `workspace.RunID` if the CLI supplies no ID.
+Omit the wait or use zero to check once. A positive wait uses whole milliseconds
+and never starts or stops setup.
+
+Check `Passed` in Go or `passed` in TypeScript and Python. A valid nonpassing
+verdict is returned normally, even though the CLI exits 1. It includes the
+command and capture states, whether capture is complete, and the failed and
+unresolved invocation IDs. A timeout, a failed lookup, or an invalid verdict
+returns or raises an error. You can check again with the same ID without
+restarting the workspace.
 
 ## Release
 

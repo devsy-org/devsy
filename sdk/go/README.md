@@ -37,6 +37,7 @@ Import it as `devsy "github.com/devsy-org/devsy/sdk/go"`. A runnable program is 
 | `Create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
 | `Start`, `Stop`, `Delete` | Change an existing workspace |
 | `Status`, `List` | Read state |
+| `SetupStatus` | [Check the setup verdict for an exact `Workspace.RunID`](../README.md#check-a-workspaces-setup) |
 | `Exec`, `Output` | Run a command, with separate stdin, stdout and stderr |
 | `CopyTo`, `CopyFrom` | Copy a file or folder in or out |
 | `Terminal` | Get an `*exec.Cmd` for an interactive shell |
@@ -70,6 +71,26 @@ result, with `Branch` also as a git branch in your local repository, ready for
 agent process exit code. Both are `*int` and are `nil` when the CLI does not
 report them. Check `Status` before acting. A task can still need an answer
 when its process exits with `0`.
+
+## Recheck a saved candidate
+
+```go
+result, err := client.CompareCheck(ctx, "demo", "a", devsy.CompareCheckOptions{
+	Provider:    "incus",
+	TestCommand: "make test",
+	Timeout:     2 * time.Minute,
+})
+```
+
+This runs the test command against the saved tree in a fresh workspace on the
+named provider. It does not rerun the agent or keep a branch. A zero `Timeout`
+uses the CLI default. The result identifies the comparison, candidate, tree and
+provider, and reports `Passed`.
+
+A failed check can return `result.Passed == false` alongside a CLI error. If the
+CLI cannot run the check, or its reply is invalid or does not match the request,
+there is no result. Treat the check as passed only if `err == nil`. The SDK does
+not retry. This needs a CLI that supports JSON `devsy agent compare check`.
 
 ## Verify a goal
 

@@ -43,6 +43,7 @@ A runnable program is in [examples/quickstart.ts](examples/quickstart.ts):
 | `create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
 | `start`, `stop`, `delete` | Change an existing workspace |
 | `status`, `list` | Read state |
+| `setupStatus` | [Check the setup verdict for an exact `workspace.runId`](../README.md#check-a-workspaces-setup) |
 | `exec`, `output` | Run a command, with separate stdin, stdout and stderr |
 | `copyTo`, `copyFrom` | Copy a file or folder in or out |
 | `terminal` | Get the command and arguments for an interactive shell |
@@ -75,6 +76,27 @@ result, with `branch` also as a git branch in your local repository, ready for
 agent process exit code. Both are `undefined` when the CLI does not report them.
 Check `status` before acting. A task can still need an answer when its
 process exits with `0`.
+
+## Recheck a saved candidate
+
+```ts
+const result = await client.compareCheck("demo", "a", {
+  provider: "incus",
+  testCommand: "make test",
+  timeoutMs: 120_000,
+})
+```
+
+This runs the test command against the saved tree in a fresh workspace on the
+named provider. It does not rerun the agent or keep a branch. Omit `timeoutMs` or
+set it to zero to use the CLI default. The result identifies the comparison,
+candidate, tree and provider, and reports `passed`.
+
+A failed check rejects with a CLI error (`DevsyError` or `ExitError`) whose
+`checkResult` can contain a result with `passed: false`. If the CLI cannot run
+the check, or its reply is invalid or does not match the request, there is no
+result. The SDK does not retry. This needs a CLI that supports JSON
+`devsy agent compare check`.
 
 ## Verify a goal
 

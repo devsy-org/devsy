@@ -46,6 +46,9 @@ commands:
   workspace status:
     container-status: bool "true"
     timeout: string "30s"
+  workspace setup-status:
+    run: string ""
+    timeout: duration "0s"
   workspace describe: {}
   workspace operation status: {}
   workspace operation list:
@@ -186,6 +189,14 @@ mcpTools:
 sshHostSuffix: .devsy
 
 outputs:
+  setupVerdict:
+    runId: string
+    commandState: string
+    captureState: string
+    complete: bool
+    passed: bool
+    failed: array
+    unresolved: array
   upResult:
     kind: string
     outcome: string
