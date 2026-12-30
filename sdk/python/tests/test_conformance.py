@@ -297,7 +297,7 @@ def test_case(case: dict[str, Any], tmp_path: Path) -> None:
     except Exception as error:
         failure = error
         if isinstance(error, DevsyError) and error.comparison:
-            result = states(error.comparison)
+            result = comparison_candidates(error.comparison)
         elif isinstance(error, DevsyError | ExitError) and error.check_result:
             result = asdict(error.check_result)
 

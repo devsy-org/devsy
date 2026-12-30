@@ -255,7 +255,7 @@ for (const item of cases) {
     } catch (error) {
       failure = error
       if (error instanceof DevsyError && error.comparison) {
-        result = states(error.comparison)
+        result = comparisonCandidates(error.comparison)
       } else if (error instanceof DevsyError || error instanceof ExitError) {
         result = error.checkResult
       }

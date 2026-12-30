@@ -1085,6 +1085,22 @@ function compareFlags(options: CompareOptions): string[] {
   ]
 }
 
+function candidateProviderFlags(
+  providers: Readonly<Record<string, string>> = {},
+): string[] {
+  return Object.keys(providers)
+    .sort()
+    .map((candidate) => {
+      const provider = providers[candidate]
+      if (!candidate.trim() || !provider.trim()) {
+        throw new Error(
+          "candidate provider mappings require a nonempty selector and provider",
+        )
+      }
+      return `--candidate-provider=${candidate}=${provider}`
+    })
+}
+
 function compareCheckFlags(options: CompareCheckOptions): string[] {
   if (
     typeof options.provider !== "string" ||
