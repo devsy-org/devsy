@@ -97,6 +97,10 @@ Image builds and lifecycle commands can take longer than an MCP client waits for
 
 With Devsy 1.32.0 or later, `workspace_create` accepts `machine_profile`, a name from `provider_profiles`, and `expires_after`, a duration such as `8h`. `on_expiry` is `stop` by default. With `delete`, the workspace is removed after it expires, including work that was not pushed. The server checks for [expired workspaces](../workspaces/stop-and-delete-a-workspace.mdx#expire-a-workspace) every minute while it runs.
 
+## Compare agents on different providers
+
+Pass `candidate_providers` to `compare_start` to choose where each candidate runs. For example, with `agents: ["codex"]` and `tries: 2`, set `candidate_providers` to `{"codex-1":"docker","codex-2":"incus"}`. Install both providers in the current context first. Unmapped candidates use the default. If the server was started with `--provider`, it rejects other providers. Check `candidates[].provider` in `compare_status` before reviewing the results.
+
 ## Keep only the change you reviewed
 
 For comparisons, show the person the single candidate's `compare_diff` result. If the structured response includes `tree` and `devsy agent compare keep --help` lists `--require-tree`, the person can use `devsy agent compare keep <name> <candidate> --require-tree=<tree>`. Otherwise, update the CLI and review again. Never retry without the guard. A truncated, filtered, binary or two-candidate view is not an approval. The MCP server cannot keep comparison candidates.

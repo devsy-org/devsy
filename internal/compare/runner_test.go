@@ -28,7 +28,10 @@ type localWorkspaces struct {
 	dropping      bool
 }
 
-var errDown = errors.New("cannot connect to the Docker daemon")
+var (
+	errDown          = errors.New("cannot connect to the Docker daemon")
+	errTestWorkspace = errors.New("workspace never started on this provider")
+)
 
 func (w *localWorkspaces) Up(_ context.Context, request batch.UpRequest) error {
 	w.mu.Lock()
@@ -51,12 +54,11 @@ func (w *localWorkspaces) Exec(ctx context.Context, id string, streams batch.Str
 	if down {
 		return errDown
 	}
-	if w.slowSnapshots > 0 && streams.Script == batch.SnapshotScript {
-		select {
-		case <-time.After(w.slowSnapshots):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	if dir == "" {
+		return errTestWorkspace
+	}
+	if err := w.delaySnapshot(ctx, streams.Script); err != nil {
+		return err
 	}
 	cmd := exec.CommandContext(ctx, "sh", "-s")
 	cmd.Dir = dir
@@ -74,6 +76,18 @@ func (w *localWorkspaces) Delete(_ context.Context, id string, _ io.Writer) erro
 	}
 	w.deleted = append(w.deleted, id)
 	return nil
+}
+
+func (w *localWorkspaces) delaySnapshot(ctx context.Context, script string) error {
+	if w.slowSnapshots <= 0 || script != batch.SnapshotScript {
+		return nil
+	}
+	select {
+	case <-time.After(w.slowSnapshots):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (w *localWorkspaces) setDownAfterAgent() {
@@ -133,7 +147,10 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	workspaces := &localWorkspaces{dirs: map[string]string{}}
 	return &fixture{
-		runner:     &Runner{Store: Store{Root: t.TempDir()}, Workspaces: workspaces},
+		runner: &Runner{
+			Store:      Store{Root: t.TempDir()},
+			Workspaces: func(string) batch.Workspaces { return workspaces },
+		},
 		workspaces: workspaces,
 		source:     sourceRepo(t),
 	}

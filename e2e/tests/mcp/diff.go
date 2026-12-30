@@ -18,6 +18,30 @@ import (
 const largeDiff = "large"
 
 var _ = ginkgo.Describe("MCP comparison diffs", ginkgo.Label("mcp"), func() {
+	ginkgo.It(
+		"rejects empty candidate providers before creating a comparison",
+		func(ctx context.Context) {
+			home := ginkgo.GinkgoT().TempDir()
+			ginkgo.GinkgoT().Setenv("DEVSY_HOME", home)
+			client, err := framework.NewDefaultFramework("bin").StartMCPServer(ctx)
+			framework.ExpectNoError(err)
+			defer func() { _ = client.Close() }()
+			_, failed, err := client.CallTool(ctx, "compare_start", map[string]any{
+				argName:               "placement",
+				"source":              home,
+				"task":                "test",
+				"agents":              []string{"one=true"},
+				"candidate_providers": map[string]string{"one": ""},
+			})
+			framework.ExpectNoError(err)
+			gomega.Expect(failed).To(gomega.BeTrue())
+			store, err := comparecmd.OpenStore(&flags.GlobalFlags{})
+			framework.ExpectNoError(err)
+			gomega.Expect(filepath.Join(store.Root, "placement")).NotTo(gomega.BeADirectory())
+		},
+		ginkgo.SpecTimeout(framework.TimeoutShort()),
+	)
+
 	ginkgo.It("tells a caller when only part of a change is visible", func(ctx context.Context) {
 		ginkgo.GinkgoT().Setenv("DEVSY_HOME", ginkgo.GinkgoT().TempDir())
 		saveComparison(ctx)

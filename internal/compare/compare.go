@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -82,6 +83,7 @@ type Candidate struct {
 	Agent         string  `json:"agent"`
 	Try           int     `json:"try"`
 	Workspace     string  `json:"workspace"`
+	Provider      string  `json:"provider,omitempty"`
 	State         State   `json:"state"`
 	Step          string  `json:"step,omitempty"`
 	Error         string  `json:"error,omitempty"`
@@ -229,6 +231,10 @@ func (c *Comparison) Candidate(id string) (*Candidate, error) {
 	}
 	return nil, fmt.Errorf("no candidate %q in %s: candidates are %s",
 		id, c.Name, strings.Join(ids, ", "))
+}
+
+func (c *Comparison) ProviderFor(candidate *Candidate) string {
+	return cmp.Or(candidate.Provider, c.Options.Provider)
 }
 
 func (c *Comparison) Unfinished() int {

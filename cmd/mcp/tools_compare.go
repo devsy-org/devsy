@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,18 +26,19 @@ import (
 const maxCompareDiffBytes = agenttask.ReviewLimit
 
 type compareStartInput struct {
-	Name               string   `json:"name"                          jsonschema:"required"`
-	Source             string   `json:"source"                        jsonschema:"required"`
-	Task               string   `json:"task"                          jsonschema:"required"`
-	Agents             []string `json:"agents"                        jsonschema:"required"`
-	Tries              int      `json:"tries,omitempty"`
-	TestCommand        string   `json:"test_command,omitempty"`
-	SetupCommand       string   `json:"setup_command,omitempty"`
-	Secrets            []string `json:"secrets,omitempty"`
-	Parallel           int      `json:"parallel,omitempty"`
-	TimeoutSeconds     int      `json:"timeout_seconds,omitempty"`
-	IncludeUncommitted bool     `json:"include_uncommitted,omitempty"`
-	TrustRepository    bool     `json:"trust_repository,omitempty"`
+	Name               string            `json:"name"                          jsonschema:"required"`
+	Source             string            `json:"source"                        jsonschema:"required"`
+	Task               string            `json:"task"                          jsonschema:"required"`
+	Agents             []string          `json:"agents"                        jsonschema:"required"`
+	CandidateProviders map[string]string `json:"candidate_providers,omitempty"`
+	Tries              int               `json:"tries,omitempty"`
+	TestCommand        string            `json:"test_command,omitempty"`
+	SetupCommand       string            `json:"setup_command,omitempty"`
+	Secrets            []string          `json:"secrets,omitempty"`
+	Parallel           int               `json:"parallel,omitempty"`
+	TimeoutSeconds     int               `json:"timeout_seconds,omitempty"`
+	IncludeUncommitted bool              `json:"include_uncommitted,omitempty"`
+	TrustRepository    bool              `json:"trust_repository,omitempty"`
 }
 
 type compareStartOutput struct {
@@ -81,6 +83,7 @@ func (in compareStartInput) args() []string {
 	for _, agent := range in.Agents {
 		args = append(args, names.FlagValue(names.Agent, agent))
 	}
+	args = in.appendPlacements(args)
 	for _, secret := range in.Secrets {
 		args = append(args, names.FlagValue(names.Secret, secret))
 	}
@@ -110,6 +113,26 @@ func (in compareStartInput) args() []string {
 	return args
 }
 
+func (in compareStartInput) appendPlacements(args []string) []string {
+	for _, id := range slices.Sorted(maps.Keys(in.CandidateProviders)) {
+		args = append(args, names.FlagValue("candidate-provider", id+"="+in.CandidateProviders[id]))
+	}
+	return args
+}
+
+func (in compareStartInput) checkProviders(fixed string) error {
+	for id, provider := range in.CandidateProviders {
+		if id == "" || provider == "" || strings.ContainsAny(id, "=\x00") ||
+			strings.ContainsAny(provider, "=\x00") {
+			return errors.New("invalid candidate or provider name")
+		}
+		if fixed != "" && provider != fixed {
+			return fmt.Errorf("server provider is fixed to %q", fixed)
+		}
+	}
+	return nil
+}
+
 func positive(value int) string {
 	if value <= 0 {
 		return ""
@@ -128,6 +151,7 @@ func (cmd *ServeCmd) compareStart(
 	if err := errors.Join(
 		checkAgentSecrets(in.Secrets),
 		compare.ValidateName(in.Name),
+		in.checkProviders(cmd.Provider),
 	); err != nil {
 		return compareStartOutput{}, err
 	}
@@ -351,6 +375,8 @@ func registerCompareTools(s *sdkmcp.Server, cmd *ServeCmd) {
 			"source: path of a local git repository. agents: built-in names (claude, codex, " +
 			"gemini, copilot, opencode) or name=command; the command runs in the copy with " +
 			"DEVSY_TASK, DEVSY_CANDIDATE and DEVSY_TRY set and no input.\n" +
+			"candidate_providers: map candidate IDs (such as claude-2 for try 2) to installed " +
+			"provider names. Omit to use the server default. A fixed server provider wins.\n" +
 			"secrets: stored Devsy secrets the agents sign in with; only the built-in " +
 			"agents' sign-in variables, such as ANTHROPIC_API_KEY.\n" +
 			"There is no tool to keep a result: choosing one is the person's decision.\n" +

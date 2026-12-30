@@ -22,12 +22,13 @@ import (
 const maxFailureReason = 1000
 
 type candidateRun struct {
-	runner *Runner
-	cand   *Candidate
-	paths  paths
-	env    []string
-	log    *batch.MaskedWriter
-	tail   *tailWriter
+	runner     *Runner
+	cand       *Candidate
+	workspaces batch.Workspaces
+	paths      paths
+	env        []string
+	log        *batch.MaskedWriter
+	tail       *tailWriter
 }
 
 func (run *candidateRun) step(name string) error {
@@ -87,7 +88,7 @@ func (run *candidateRun) startFailed(parent context.Context, err error) error {
 }
 
 func (run *candidateRun) copy(ctx context.Context) error {
-	if err := run.runner.Workspaces.Delete(ctx, run.cand.Workspace, run.log); err != nil {
+	if err := run.workspaces.Delete(ctx, run.cand.Workspace, run.log); err != nil {
 		return fmt.Errorf("remove a leftover workspace: %w", err)
 	}
 	if err := run.step("copying"); err != nil {
@@ -104,7 +105,7 @@ func (run *candidateRun) up(ctx context.Context) error {
 		return err
 	}
 	options := run.runner.c.Options
-	return run.runner.Workspaces.Up(ctx, batch.UpRequest{
+	return run.workspaces.Up(ctx, batch.UpRequest{
 		ID: run.cand.Workspace, Dir: run.paths.checkout, Log: run.log,
 		Options: batch.Options{
 			Trusted:         options.Trusted,
@@ -122,9 +123,6 @@ func upExtra(options Options) []string {
 	var extra []string
 	if options.Trusted {
 		extra = append(extra, names.Flag(names.Trust))
-	}
-	if options.Provider != "" {
-		extra = append(extra, names.FlagValue(names.Provider, options.Provider))
 	}
 	if options.PrebuildRepo != "" {
 		extra = append(extra, names.FlagValue(names.PrebuildRepo, options.PrebuildRepo))
@@ -162,7 +160,7 @@ func (run *candidateRun) checkSource() error {
 }
 
 func (run *candidateRun) exec(ctx context.Context, script string, stdout io.Writer) error {
-	return run.runner.Workspaces.Exec(ctx, run.cand.Workspace, batch.Streams{
+	return run.workspaces.Exec(ctx, run.cand.Workspace, batch.Streams{
 		Script: script, Stdout: stdout, Stderr: run.log,
 	})
 }
@@ -366,7 +364,7 @@ func (run *candidateRun) test(ctx context.Context) (result string, seconds float
 func (run *candidateRun) remove() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer cancel()
-	err := run.runner.Workspaces.Delete(ctx, run.cand.Workspace, run.log)
+	err := run.workspaces.Delete(ctx, run.cand.Workspace, run.log)
 	if err == nil {
 		err = os.RemoveAll(run.paths.checkout)
 	}
