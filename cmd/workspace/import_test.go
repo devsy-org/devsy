@@ -70,6 +70,7 @@ func setupImportTestHome(t *testing.T) *config.Config {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv(config.EnvHome, "")
 	config.ResetPathManager()
 	t.Cleanup(config.ResetPathManager)
 
