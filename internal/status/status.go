@@ -4,6 +4,7 @@ package status
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
@@ -152,8 +153,6 @@ func ErrorFrom(err error) *ErrorInfo {
 
 type operationContextKey struct{}
 
-var operationSequence atomic.Uint64
-
 // Operation identifies a scoped status operation.
 type Operation struct {
 	Pipeline Pipeline
@@ -189,7 +188,7 @@ func Run(
 	if reporter == nil {
 		reporter = Nop()
 	}
-	id := fmt.Sprintf("op-%d", operationSequence.Add(1))
+	id := "op-" + rand.Text()
 	parent, _ := ctx.Value(operationContextKey{}).(string)
 	started := Event{
 		Pipeline:          operation.Pipeline,

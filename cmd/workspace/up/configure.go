@@ -73,10 +73,6 @@ func (cmd *UpCmd) openIDE(
 	client client2.BaseWorkspaceClient,
 	wctx *workspaceContext,
 ) (string, error) {
-	if cmd.IDELaunch == opener.LaunchSkip {
-		return "", nil
-	}
-
 	ideConfig := client.WorkspaceConfig().IDE
 	return opener.Open(ctx, ideConfig.Name, ideConfig.Options, cmd.buildIDEParams(
 		devsyConfig,
