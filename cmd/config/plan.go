@@ -4,22 +4,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/internal/devcontainer/jsoncdepth"
 	"github.com/devsy-org/devsy/internal/devcontainer/setup"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/output"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/spf13/cobra"
-	"github.com/tailscale/hujson"
 )
 
-type startupPlan struct {
+type StartupPlan struct {
 	Source           string           `json:"source"`
 	HostRequirements planRequirements `json:"hostRequirements"`
 	Privileged       bool             `json:"privileged"`
@@ -67,7 +64,7 @@ func newPlanCmd(f *flags.GlobalFlags) *cobra.Command {
 }
 
 func (p *planCommand) run(c *cobra.Command, _ []string) error {
-	plan, err := p.load()
+	plan, err := PlanStartup(p.folder, p.config)
 	if err != nil {
 		return err
 	}
@@ -81,30 +78,15 @@ func (p *planCommand) run(c *cobra.Command, _ []string) error {
 	return writePlan(c, plan)
 }
 
-func (p *planCommand) load() (startupPlan, error) {
-	info, err := os.Stat(p.folder)
-	if err != nil || !info.IsDir() {
-		return startupPlan{}, errors.New("workspace folder is not a directory")
-	}
-	path, err := devcconfig.ResolveDevContainerPath(
-		p.folder,
-		p.config,
-		devcconfig.ParseOptions{Selector: devcconfig.SelectSingle(p.folder)},
-	)
+func PlanStartup(folder, configPath string) (StartupPlan, error) {
+	cfg, err := devcconfig.ParseStaticDevContainerJSON(folder, configPath)
 	if err != nil {
-		return startupPlan{}, errors.New("cannot select devcontainer configuration")
+		return StartupPlan{}, err
 	}
-	if path == "" {
-		return startupPlan{}, errors.New("no devcontainer configuration found")
-	}
-	data, err := os.ReadFile(path) //nolint:gosec // the user selected this configuration
-	if err != nil {
-		return startupPlan{}, errors.New("cannot read devcontainer configuration")
-	}
-	return parseStartupPlan(data)
+	return buildStartupPlan(cfg)
 }
 
-func writePlan(c *cobra.Command, plan startupPlan) error {
+func writePlan(c *cobra.Command, plan StartupPlan) error {
 	_, err := fmt.Fprintf(
 		c.OutOrStdout(),
 		"Source: %s\nHost requirements: CPUs %d, memory %s, storage %s, GPU %s\n"+
@@ -138,23 +120,12 @@ func writePlan(c *cobra.Command, plan startupPlan) error {
 	return nil
 }
 
-func parseStartupPlan(data []byte) (startupPlan, error) {
-	p := startupPlan{
+func buildStartupPlan(cfg *devcconfig.DevContainerConfig) (StartupPlan, error) {
+	p := StartupPlan{
 		Source:       "unspecified",
 		WaitFor:      string(setup.DefaultWaitFor),
 		Capabilities: []string{},
 		MountKinds:   []string{},
-	}
-	normalized, err := normalizePlanJSON(data)
-	if err != nil {
-		return p, errors.New("invalid devcontainer configuration")
-	}
-	var cfg *devcconfig.DevContainerConfig
-	if json.Unmarshal(normalized, &cfg) != nil || cfg == nil {
-		return p, errors.New("invalid devcontainer configuration")
-	}
-	if !cfg.Extends.IsEmpty() {
-		return p, errors.New("startup plans do not support extends")
 	}
 	populateAccess(&p, cfg)
 	if err := planHost(&p, cfg.HostRequirements); err != nil {
@@ -166,14 +137,7 @@ func parseStartupPlan(data []byte) (startupPlan, error) {
 	return p, nil
 }
 
-func normalizePlanJSON(data []byte) ([]byte, error) {
-	if err := jsoncdepth.Check(data, jsoncdepth.DefaultMaxDepth); err != nil {
-		return nil, err
-	}
-	return hujson.Standardize(data)
-}
-
-func populateAccess(p *startupPlan, cfg *devcconfig.DevContainerConfig) {
+func populateAccess(p *StartupPlan, cfg *devcconfig.DevContainerConfig) {
 	switch {
 	case len(cfg.DockerComposeFile) > 0:
 		p.Source = "compose"
@@ -196,7 +160,7 @@ func otherAccess(cfg *devcconfig.DevContainerConfig) bool {
 	return len(cfg.RunArgs) > 0 || len(cfg.SecurityOpt) > 0 || len(cfg.Features) > 0
 }
 
-func populateMounts(p *startupPlan, cfg *devcconfig.DevContainerConfig) {
+func populateMounts(p *StartupPlan, cfg *devcconfig.DevContainerConfig) {
 	for _, mount := range cfg.Mounts {
 		if mount != nil {
 			p.MountKinds = append(p.MountKinds, safeMountKind(mount.Type))
@@ -232,7 +196,7 @@ func safeCapability(capability string) string {
 	return "unknown"
 }
 
-func planHost(p *startupPlan, h *devcconfig.HostRequirements) error {
+func planHost(p *StartupPlan, h *devcconfig.HostRequirements) error {
 	if h == nil {
 		return nil
 	}
@@ -259,7 +223,7 @@ func planHost(p *startupPlan, h *devcconfig.HostRequirements) error {
 	return nil
 }
 
-func planLifecycle(p *startupPlan, cfg *devcconfig.DevContainerConfig) error {
+func planLifecycle(p *StartupPlan, cfg *devcconfig.DevContainerConfig) error {
 	if cfg.WaitFor != "" {
 		p.WaitFor = cfg.WaitFor
 	}
