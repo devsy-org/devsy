@@ -21,7 +21,7 @@ const (
 	workspacePlanFile = toolsDir + "/plan.json"
 	hostPlanFile      = "goal-plan.json"
 	workspaceIDLength = 36
-	hashSuffixLength  = 7
+	hashSuffixLength  = 13
 	planTaskName      = "plan"
 	agentCommand      = "agent"
 	workspaceCommand  = "workspace"
@@ -277,11 +277,10 @@ func (l *loop) taskResult(task devsyTask) agentResult {
 
 func (l *loop) workspaceName(suffix string) string {
 	id := strings.NewReplacer(".", "-", "_", "-").Replace(l.task.ID)
-	if id != l.task.ID || len(id) > workspaceIDLength {
-		sum := sha256.Sum256([]byte(l.task.ID))
-		kept := min(len(id), workspaceIDLength-hashSuffixLength)
-		id = strings.Trim(id[:kept], "-") + "-" + hex.EncodeToString(sum[:3])
-	}
+	scope := l.stateDir + "\x00" + l.task.ID
+	sum := sha256.Sum256([]byte(scope))
+	kept := min(len(id), workspaceIDLength-hashSuffixLength)
+	id = strings.Trim(id[:kept], "-") + "-" + hex.EncodeToString(sum[:6])
 	return "goal-" + id + "-" + suffix
 }
 

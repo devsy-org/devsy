@@ -303,7 +303,7 @@ changing a production database out of build and test commands and in
 
 - Each page is photographed twice before the change to measure how much it differs by itself. Up to 2% is accepted as that page's own noise, and a change may differ by twice the measured noise. A page that differs more by itself is reported as unsteady instead of compared.
 - The workspaces Devsy starts to write and check a change must use a provider that keeps the project folder on your computer, such as local Docker. An existing source workspace can use a remote provider.
-- Run one task name at a time. Two runs with the same name and different `--state` folders share workspace names and can delete each other's workspace.
+- Workspace IDs include the task name and state directory, so separate `--state` folders do not share active workspaces. If you have workspaces left from an older Devsy version, they keep their old IDs and are not reused or removed by the new run. Check that they are stopped and no other run needs them before deleting them.
 - Sign-in walls, forms and multi-step flows are not checked. Write a check command for them.
 - A planner's check sees the built site, not the source files. A planner that looks for source text can write a check no change will pass.
 - The proof is as good as the checks. Read the planner's checks in the report before you rely on a result.
