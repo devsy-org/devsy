@@ -14,13 +14,16 @@ import (
 )
 
 const (
-	compareCommand = "compare"
-	agentCommand   = "agent"
-	agentFlag      = "--agent"
-	compareName    = "e2e-compare"
-	standIn        = "stand-in-agent.sh"
-	placementFlag  = "--candidate-provider"
-	alternateName  = "compare-alternate"
+	compareCommand  = "compare"
+	agentCommand    = "agent"
+	agentFlag       = "--agent"
+	compareName     = "e2e-compare"
+	standIn         = "stand-in-agent.sh"
+	placementFlag   = "--candidate-provider"
+	alternateName   = "compare-alternate"
+	dockerPlacement = "--provider=docker"
+	goodCandidate   = "good"
+	brokenCandidate = "broken"
 )
 
 type comparedCandidate struct {
@@ -63,7 +66,8 @@ func comparisonWorkspaceProviders(ctx context.Context, f *framework.Framework) m
 	return byID
 }
 
-var _ = ginkgo.DescribeTable("devsy agent compare rejects invalid placement before recording a run",
+var _ = ginkgo.DescribeTable(
+	"devsy agent compare rejects invalid placement before recording a run",
 	ginkgo.Label("ci"),
 	func(ctx context.Context, mappings []string, message string) {
 		t := ginkgo.GinkgoT()
@@ -72,9 +76,11 @@ var _ = ginkgo.DescribeTable("devsy agent compare rejects invalid placement befo
 		t.Setenv(config.EnvHome, home)
 		t.Setenv(config.EnvConfig, filepath.Join(home, "config.yaml"))
 		t.Setenv(config.EnvDisableTelemetry, config.BoolTrue)
-		args := []string{agentCommand, compareCommand, runSub, compareName,
+		args := []string{
+			agentCommand, compareCommand, runSub, compareName,
 			"--context=default", "--log-format=plain", resultFormatPlainFlag,
-			"--task", "check placement", "--source", home, agentFlag, "try=true", "--tries=2"}
+			"--task", "check placement", "--source", home, agentFlag, "try=true", "--tries=2",
+		}
 		for _, mapping := range mappings {
 			args = append(args, placementFlag, mapping)
 		}
@@ -82,7 +88,8 @@ var _ = ginkgo.DescribeTable("devsy agent compare rejects invalid placement befo
 		_, stderr, err := f.ExecCommandCapture(ctx, args)
 		gomega.Expect(err).To(gomega.HaveOccurred())
 		gomega.Expect(stderr).To(gomega.ContainSubstring(message))
-		gomega.Expect(filepath.Join(home, "contexts", "default", "comparisons")).NotTo(gomega.BeADirectory())
+		gomega.Expect(filepath.Join(home, "contexts", "default", "comparisons")).
+			NotTo(gomega.BeADirectory())
 	},
 	ginkgo.Entry("missing separator", []string{"try-1"}, "expected candidate=provider"),
 	ginkgo.Entry("empty candidate", []string{"=one"}, "expected candidate=provider"),
@@ -90,7 +97,11 @@ var _ = ginkgo.DescribeTable("devsy agent compare rejects invalid placement befo
 	ginkgo.Entry("invalid provider name", []string{"try-1=../one"}, "expected candidate=provider"),
 	ginkgo.Entry("unknown candidate", []string{"try=one"}, `no candidate "try"`),
 	ginkgo.Entry("unknown provider", []string{"try-1=one"}, `provider "one" is not installed`),
-	ginkgo.Entry("duplicate candidate", []string{"try-1=one", "try-1=two"}, "more than one provider mapping"),
+	ginkgo.Entry(
+		"duplicate candidate",
+		[]string{"try-1=one", "try-1=two"},
+		"more than one provider mapping",
+	),
 )
 
 var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordered, func() {
@@ -102,7 +113,9 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 				filepath.Join(initialDir, "tests", "ci", "testdata", standIn))
 			framework.ExpectNoError(err)
 			source, f := setupCI(initialDir)
-			framework.ExpectNoError(f.DevsyProviderAdd(ctx, "--from-existing", "docker", "--name", alternateName))
+			framework.ExpectNoError(
+				f.DevsyProviderAdd(ctx, "--from-existing", "docker", "--name", alternateName),
+			)
 			ginkgo.DeferCleanup(f.DevsyProviderDelete, alternateName)
 			framework.ExpectNoError(f.DevsyProviderUse(ctx, "docker"))
 			framework.ExpectNoError(
@@ -130,7 +143,7 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 				agentFlag, `good=sh stand-in-agent.sh "$DEVSY_TASK"`,
 				agentFlag, `broken=STANDIN_MODE=fail sh stand-in-agent.sh "$DEVSY_TASK"`,
 				agentFlag, `asks=STANDIN_MODE=wait sh stand-in-agent.sh "$DEVSY_TASK"`,
-				"--provider=docker", "--keep-workspaces",
+				dockerPlacement, "--keep-workspaces",
 				placementFlag, "asks=" + alternateName,
 				placementFlag, "broken=docker",
 				"--waiting-exit", "3",
@@ -140,32 +153,45 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 
 			candidates := compared(ctx, f)
 			placements := comparisonWorkspaceProviders(ctx, f)
-			for id, expected := range map[string]string{"good": "docker", "broken": "docker", "asks": alternateName} {
+			for id, expected := range map[string]string{
+				goodCandidate: "docker", brokenCandidate: "docker", "asks": alternateName,
+			} {
 				candidate := candidates[id]
 				gomega.Expect(candidate.Provider).To(gomega.Equal(expected))
 				gomega.Expect(placements).To(gomega.HaveKeyWithValue(candidate.Workspace, expected))
 			}
-			gomega.Expect(candidates["good"].State).To(gomega.Equal("changed"))
-			gomega.Expect(candidates["good"].Tests).To(gomega.Equal("passed"))
-			gomega.Expect(candidates["broken"].State).To(gomega.Equal("failed"))
-			gomega.Expect(candidates["broken"].Files).To(gomega.BeNumerically(">", 0))
+			gomega.Expect(candidates[goodCandidate].State).To(gomega.Equal("changed"))
+			gomega.Expect(candidates[goodCandidate].Tests).To(gomega.Equal("passed"))
+			gomega.Expect(candidates[brokenCandidate].State).To(gomega.Equal("failed"))
+			gomega.Expect(candidates[brokenCandidate].Files).To(gomega.BeNumerically(">", 0))
 			gomega.Expect(candidates["asks"].State).To(gomega.Equal("waiting"))
 			gomega.Expect(candidates["asks"].WorkspaceKept).To(gomega.BeTrue())
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				agentCommand, compareCommand, "answer", compareName, "asks", "the first one", "--provider=docker",
+				agentCommand,
+				compareCommand,
+				"answer",
+				compareName,
+				"asks",
+				"the first one",
+				dockerPlacement,
 			})
 			framework.ExpectNoError(err)
 			gomega.Expect(compared(ctx, f)["asks"].State).To(gomega.Equal("changed"))
 
 			diff, _, err := f.ExecCommandCapture(ctx, []string{
-				agentCommand, compareCommand, "diff", compareName, "good", resultFormatPlainFlag,
+				agentCommand,
+				compareCommand,
+				"diff",
+				compareName,
+				goodCandidate,
+				resultFormatPlainFlag,
 			})
 			framework.ExpectNoError(err)
 			gomega.Expect(diff).To(gomega.ContainSubstring("+add notes"))
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				agentCommand, compareCommand, "keep", compareName, "good",
+				agentCommand, compareCommand, "keep", compareName, goodCandidate,
 			})
 			framework.ExpectNoError(err)
 			branch := "compare/" + compareName + "-good"
@@ -175,7 +201,7 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			gomega.Expect(gitIn(ctx, source, "status", "--porcelain")).To(gomega.BeEmpty())
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				agentCommand, compareCommand, deleteSub, compareName, "--provider=docker",
+				agentCommand, compareCommand, deleteSub, compareName, dockerPlacement,
 			})
 			framework.ExpectNoError(err)
 			remaining := comparisonWorkspaceProviders(ctx, f)

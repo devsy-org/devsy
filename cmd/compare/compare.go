@@ -76,7 +76,11 @@ type session struct {
 
 func newSession(globalFlags *flags.GlobalFlags) (*session, error) {
 	pm := config.NewReadOnlyPathManager()
-	devsyConfig, err := config.LoadConfigWithPathManager(pm, globalFlags.Context, globalFlags.Provider)
+	devsyConfig, err := config.LoadConfigWithPathManager(
+		pm,
+		globalFlags.Context,
+		globalFlags.Provider,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +189,17 @@ func (s *session) print(w io.Writer, c *compare.Comparison) error {
 		hints = append(hints, "Note: "+c.Warning)
 	}
 	_, err = fmt.Fprintln(w, strings.TrimRight(table.Render(
-		[]string{"Candidate", "Provider", "State", "Changes", "Tests", "Agent time", "Note"}, rows), "\n"))
+		[]string{
+			"Candidate",
+			"Provider",
+			"State",
+			"Changes",
+			"Tests",
+			"Agent time",
+			"Note",
+		},
+		rows,
+	), "\n"))
 	for _, line := range hints {
 		if err == nil {
 			_, err = fmt.Fprintln(w, line)

@@ -217,7 +217,11 @@ func (cmd *runCmd) override(c *cobra.Command, existing *compare.Comparison) {
 	}
 }
 
-func (cmd *runCmd) create(ctx context.Context, s *session, name string) (*compare.Comparison, error) {
+func (cmd *runCmd) create(
+	ctx context.Context,
+	s *session,
+	name string,
+) (*compare.Comparison, error) {
 	options := cmd.options
 	var err error
 	if options.Task, err = cmd.task(); err != nil {
@@ -281,7 +285,12 @@ func (s *session) resolvePlacements(comparison *compare.Comparison) error {
 				candidate.ID, candidate.Provider, s.context)
 		}
 		if err != nil {
-			return fmt.Errorf("candidate %q: load provider %q: %w", candidate.ID, candidate.Provider, err)
+			return fmt.Errorf(
+				"candidate %q: load provider %q: %w",
+				candidate.ID,
+				candidate.Provider,
+				err,
+			)
 		}
 	}
 	return nil

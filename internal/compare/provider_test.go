@@ -29,13 +29,14 @@ func TestMissingAgentIsNamed(t *testing.T) {
 }
 
 func TestCandidateProvidersSurviveFollowUpAndCleanup(t *testing.T) {
+	const machineProvider = "machine"
 	f := newFixture(t)
 	alternate := &localWorkspaces{dirs: map[string]string{}}
 	f.runner.Workspaces = func(provider string) batch.Workspaces {
 		switch provider {
 		case "container":
 			return f.workspaces
-		case "machine":
+		case machineProvider:
 			return alternate
 		default:
 			panic("unexpected provider: " + provider)
@@ -43,14 +44,18 @@ func TestCandidateProvidersSurviveFollowUpAndCleanup(t *testing.T) {
 	}
 	opts := f.options(
 		Agent{Name: "plain", Command: noop},
-		Agent{Name: "ask", Command: `read -r answer || exit 3; echo "$answer" > answer.txt`, WaitingExit: 3},
+		Agent{
+			Name:        "ask",
+			Command:     `read -r answer || exit 3; echo "$answer" > answer.txt`,
+			WaitingExit: 3,
+		},
 		Agent{Name: "retry", Command: "exit 1"},
 	)
 	opts.Provider = "container"
 	c, err := New("placement", opts)
 	require.NoError(t, err)
-	state(t, c, "ask").Provider = "machine"
-	state(t, c, "retry").Provider = "machine"
+	state(t, c, "ask").Provider = machineProvider
+	state(t, c, "retry").Provider = machineProvider
 	require.NoError(t, f.runner.Run(t.Context(), c))
 	require.Equal(t, StateUnchanged, state(t, c, "plain").State)
 	require.Equal(t, 1, f.workspaces.ups)
@@ -71,8 +76,10 @@ func TestCandidateProvidersSurviveFollowUpAndCleanup(t *testing.T) {
 	require.NoError(t, f.runner.Delete(t.Context(), loaded, io.Discard))
 	plain, retry := state(t, loaded, "plain").Workspace, state(t, loaded, "retry").Workspace
 	assert.Equal(t, []string{plain, plain, plain}, f.workspaces.deleted)
-	assert.ElementsMatch(t, []string{ask.Workspace, ask.Workspace, ask.Workspace,
-		retry, retry, retry, retry, retry}, alternate.deleted)
+	assert.ElementsMatch(t, []string{
+		ask.Workspace, ask.Workspace, ask.Workspace,
+		retry, retry, retry, retry, retry,
+	}, alternate.deleted)
 	_, err = f.runner.Store.Load(c.Name)
 	assert.ErrorIs(t, err, ErrNotFound)
 }
