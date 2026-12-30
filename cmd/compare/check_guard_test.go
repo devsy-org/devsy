@@ -23,7 +23,9 @@ func TestCheckRejectsChangedAndInvalidReviewTrees(t *testing.T) {
 				},
 			)
 			cmd := newCheckCmd(&flags.GlobalFlags{Provider: "docker", ResultFormat: "json"})
-			cmd.SetArgs([]string{"demo", "one", "--test-cmd=true", "--require-tree=" + tree})
+			cmd.SetArgs(
+				[]string{savedComparisonName, "one", "--test-cmd=true", "--require-tree=" + tree},
+			)
 			require.ErrorContains(t, cmd.ExecuteContext(t.Context()), "tree")
 		})
 	}
