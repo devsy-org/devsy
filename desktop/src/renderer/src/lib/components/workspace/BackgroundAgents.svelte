@@ -251,7 +251,10 @@ async function showDiff(task: AgentTask) {
     async (id) => {
       const next = await agentTaskReview(task.workspace, task.name)
       if (id !== actionId || key !== latestKey || !running) return
-      if (!completeAgentReview(next, task)) throw new Error("A complete review is unavailable. Update Devsy or review the changes outside Desktop.")
+      if (!completeAgentReview(next, task))
+        throw new Error(
+          "A complete review is unavailable. Update Devsy or review the changes outside Desktop.",
+        )
       diffTask = key
       diff = next.diff
       reviewId = next.id ?? ""
@@ -266,7 +269,11 @@ function keep(task: AgentTask) {
   reviewId = ""
   diffTask = ""
   diff = ""
-  void act(`keep-${task.name}`, () => agentTaskKeep(task.workspace, task.name, id), task)
+  void act(
+    `keep-${task.name}`,
+    () => agentTaskKeep(task.workspace, task.name, id),
+    task,
+  )
 }
 
 function confirmDiscard() {

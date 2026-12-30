@@ -27,7 +27,11 @@ import type { InboxItem, InboxKind } from "$lib/stores/inbox.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { reloadWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
-import { agentOptionLabel, completeAgentReview, type AgentTask } from "$shared/agent-tasks.js"
+import {
+  agentOptionLabel,
+  completeAgentReview,
+  type AgentTask,
+} from "$shared/agent-tasks.js"
 
 let { item, hidden = false }: { item: InboxItem; hidden?: boolean } = $props()
 
@@ -183,10 +187,18 @@ function send(event: SubmitEvent) {
 }
 
 let reviewKey = $derived(
-  !task || stopped || task.stale ? "" : JSON.stringify([
-    $agentTasks.context, task.workspace, task.name, task.started, task.turn,
-    task.status, task.kept, task.discarded,
-  ]),
+  !task || stopped || task.stale
+    ? ""
+    : JSON.stringify([
+        $agentTasks.context,
+        task.workspace,
+        task.name,
+        task.started,
+        task.turn,
+        task.status,
+        task.kept,
+        task.discarded,
+      ]),
 )
 
 $effect(() => {
@@ -208,8 +220,12 @@ function review() {
   const generation = reviewGeneration
   act("diff", async () => {
     const result = await agentTaskReview(current.workspace, current.name)
-    if (generation !== reviewGeneration || !isCurrent(current) || stopped) return
-    if (!completeAgentReview(result, current)) throw new Error("A complete review is unavailable. Update Devsy or review the changes outside Desktop.")
+    if (generation !== reviewGeneration || !isCurrent(current) || stopped)
+      return
+    if (!completeAgentReview(result, current))
+      throw new Error(
+        "A complete review is unavailable. Update Devsy or review the changes outside Desktop.",
+      )
     diff = result.diff
     reviewId = result.id ?? ""
   })
@@ -221,7 +237,9 @@ function keep(current: AgentTask) {
   reviewId = ""
   diff = undefined
   reviewGeneration++
-  mutate("keep", current, () => agentTaskKeep(current.workspace, current.name, id))
+  mutate("keep", current, () =>
+    agentTaskKeep(current.workspace, current.name, id),
+  )
 }
 </script>
 
