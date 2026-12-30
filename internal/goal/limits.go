@@ -127,16 +127,6 @@ func (l *loop) waitForYes(attempt Attempt) error {
 	)
 }
 
-func pendingRelease(p *prepared) *Record {
-	record, err := readRecord(p.dir)
-	waiting := err == nil && record.Awaiting == awaitingRelease &&
-		record.Request == requestOf(p.task)
-	if !waiting || p.opts.Fresh {
-		return nil
-	}
-	return record
-}
-
 func (l *loop) readopt() error {
 	if l.task.Plan != nil {
 		l.adopt(*l.task.Plan)
