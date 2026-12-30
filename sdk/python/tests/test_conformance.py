@@ -19,7 +19,7 @@ HERE = Path(__file__).parent
 CONFORMANCE = HERE.parent.parent / "conformance"
 CASES = [
     case
-    for filename in ("cases.json", "matrix.json")
+    for filename in ("cases.json", "setup-status.json", "matrix.json")
     for case in json.loads((CONFORMANCE / filename).read_text())
 ]
 OPTIONS = {"shareHostCredentials": "share_host_credentials"}

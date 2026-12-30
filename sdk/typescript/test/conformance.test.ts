@@ -218,11 +218,23 @@ const operations = {
 const binary = fileURLToPath(new URL("fake-devsy.ts", import.meta.url))
 const cases: Case[] = (
   await Promise.all(
-    ["cases.json", "matrix.json"].map((file) =>
+    ["cases.json", "setup-status.json", "matrix.json"].map((file) =>
       readFile(new URL(`../../conformance/${file}`, import.meta.url), "utf8"),
     ),
   )
 ).flatMap((source) => JSON.parse(source))
+
+test("setup status preserves cancellation", async () => {
+  const reason = new Error("caller cancelled")
+  const client = new Client({ binary })
+  await assert.rejects(
+    client.setupStatus("ws", "run-one", {
+      timeoutMs: 1500,
+      signal: AbortSignal.abort(reason),
+    }),
+    (error) => error === reason,
+  )
+})
 
 test("agent wait preserves cancellation", async () => {
   const controller = new AbortController()
