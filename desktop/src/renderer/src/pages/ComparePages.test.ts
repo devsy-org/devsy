@@ -48,10 +48,12 @@ const finished: Comparison = {
     agents: [],
     tries: 1,
     source: "/repo",
+    provider: "docker",
   },
   candidates: [
     {
       id: "quick",
+      provider: "remote",
       agent: "quick",
       try: 1,
       state: "changed",
@@ -74,6 +76,10 @@ const finished: Comparison = {
 describe("compare screens", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    providers.set([
+      { name: "docker", isDefault: true, state: { initialized: true } },
+    ] as never)
+    providersLoading.set(false)
     vi.mocked(compareList).mockResolvedValue([finished])
     vi.mocked(compareStatus).mockResolvedValue(finished)
     vi.mocked(compareDiff).mockResolvedValue("+added line\n")
@@ -136,6 +142,8 @@ describe("compare screens", () => {
     expect(await screen.findByText("Made a change")).toBeTruthy()
     expect(screen.getByText("tests failed")).toBeTruthy()
     expect(screen.getByText("Not signed in")).toBeTruthy()
+    expect(screen.getByText("remote")).toBeTruthy()
+    expect(screen.getByText("docker")).toBeTruthy()
     await waitFor(() =>
       expect(compareDiff).toHaveBeenCalledWith("tax", "quick", undefined),
     )
@@ -184,6 +192,60 @@ describe("compare screens", () => {
     )
     providers.set([])
     providersLoading.set(true)
+  })
+
+  it("maps providers to candidate IDs and omits unchanged selections", async () => {
+    providers.set([
+      { name: "docker", isDefault: true, state: { initialized: true } },
+      { name: "remote", state: { initialized: true } },
+    ] as never)
+    render(ComparePage)
+    await fireEvent.input(await screen.findByLabelText("Task"), {
+      target: { value: "Add tax" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    await fireEvent.input(screen.getByLabelText("Tries per agent"), {
+      target: { value: "2" },
+    })
+    await fireEvent.change(screen.getByLabelText("Provider for codex-2"), {
+      target: { value: "remote" },
+    })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start comparison" }),
+    )
+    await waitFor(() =>
+      expect(compareStart).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "docker",
+          candidateProviders: { "codex-2": "remote" },
+        }),
+      ),
+    )
+  })
+
+  it("does not launch if a selected provider becomes unavailable", async () => {
+    providers.set([
+      { name: "docker", isDefault: true, state: { initialized: true } },
+      { name: "remote", state: { initialized: true } },
+    ] as never)
+    render(ComparePage)
+    await fireEvent.input(await screen.findByLabelText("Task"), {
+      target: { value: "Add tax" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    await fireEvent.change(screen.getByLabelText("Provider for codex"), {
+      target: { value: "remote" },
+    })
+    providers.set([
+      { name: "docker", isDefault: true, state: { initialized: true } },
+    ] as never)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start comparison" }),
+    )
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "available provider",
+    )
+    expect(compareStart).not.toHaveBeenCalled()
   })
 
   it("asks for a provider before a comparison can start", async () => {

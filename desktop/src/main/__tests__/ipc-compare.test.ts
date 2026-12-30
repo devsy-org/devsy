@@ -57,6 +57,30 @@ describe("compareRunArgs", () => {
     expect(args.join(" ")).toContain("--provider docker")
   })
 
+  it("passes each candidate provider without overriding the default", () => {
+    const args = compareRunArgs({
+      name: "demo",
+      source: "/repo",
+      task: "do it",
+      agents: ["claude", "mine=run"],
+      tries: 2,
+      candidateProviders: { "claude-1": "docker", "mine-2": "remote" },
+    })
+    expect(args).toContainEqual("--candidate-provider")
+    expect(
+      args.slice(
+        args.indexOf("--candidate-provider"),
+        args.indexOf("--candidate-provider") + 4,
+      ),
+    ).toEqual([
+      "--candidate-provider",
+      "claude-1=docker",
+      "--candidate-provider",
+      "mine-2=remote",
+    ])
+    expect(args).not.toContain("--provider")
+  })
+
   it("leaves optional flags out", () => {
     const args = compareRunArgs({
       name: "demo",
@@ -79,15 +103,34 @@ describe("compare_start", () => {
     tries: 1,
   }
 
-  function register(run: () => Promise<unknown>, start: () => Promise<number>) {
+  function register(
+    run: () => Promise<unknown>,
+    start: () => Promise<number>,
+    input = request,
+  ) {
     vi.mocked(ipcMain.handle).mockClear()
     const cli = { run: vi.fn(run), startDetached: vi.fn(start) }
     registerCompareIpc({ cli } as unknown as IpcDependencies)
     const handler = vi
       .mocked(ipcMain.handle)
       .mock.calls.find(([channel]) => channel === "compare_start")?.[1]
-    return { cli, start: () => handler?.({} as never, request) }
+    return { cli, start: () => handler?.({} as never, input) }
   }
+
+  it("rejects a provider for a missing candidate before launching", async () => {
+    const { cli, start } = register(
+      async () => {
+        throw new Error("not found")
+      },
+      async () => 1,
+      {
+        ...request,
+        candidateProviders: { "claude-1": "docker" },
+      } as typeof request,
+    )
+    await expect(start()).rejects.toThrow("valid provider")
+    expect(cli.startDetached).not.toHaveBeenCalled()
+  })
 
   it("refuses a name that is already taken", async () => {
     const { cli, start } = register(

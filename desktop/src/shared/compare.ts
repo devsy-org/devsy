@@ -13,6 +13,7 @@ export interface CompareCandidate {
   agent: string
   try: number
   workspace?: string
+  provider?: string
   state: CandidateState
   step?: string
   error?: string
@@ -54,6 +55,7 @@ export interface CompareOptions {
   agents: CompareAgent[]
   tries: number
   source: string
+  provider?: string
   includeUncommitted?: boolean
   testCommand?: string
 }
@@ -78,6 +80,7 @@ export interface CompareStartRequest {
   agents: string[]
   tries: number
   provider?: string
+  candidateProviders?: Record<string, string>
   testCommand?: string
   includeUncommitted?: boolean
 }
@@ -185,6 +188,16 @@ export function suggestCompareName(task: string, taken: string[]): string {
     if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
   }
   return `${base.slice(0, 16)}-${Date.now()}`
+}
+
+export function compareCandidateIds(agents: string[], tries: number): string[] {
+  if (!Number.isInteger(tries) || tries < 1 || tries > 8) return []
+  return agents.flatMap((entry) => {
+    const name = parseAgentEntry(entry).name
+    return Array.from({ length: tries }, (_, index) =>
+      tries === 1 ? name : `${name}-${index + 1}`,
+    )
+  })
 }
 
 export function parseAgentEntry(entry: string): CompareAgent {

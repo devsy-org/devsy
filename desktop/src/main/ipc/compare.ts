@@ -2,7 +2,10 @@ import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { app, dialog, ipcMain } from "electron"
 import type { CompareStartRequest, Comparison } from "../../shared/compare.js"
-import { validateCompareName } from "../../shared/compare.js"
+import {
+  compareCandidateIds,
+  validateCompareName,
+} from "../../shared/compare.js"
 import { trackEvent } from "../analytics.js"
 import { lastLogMessage } from "../cli.js"
 import type { IpcDependencies } from "./dependencies.js"
@@ -44,6 +47,10 @@ export function compareRunArgs(request: CompareStartRequest): string[] {
   ]
   if (request.provider) args.push("--provider", request.provider)
   for (const agent of request.agents) args.push("--agent", agent)
+  for (const [candidate, provider] of Object.entries(
+    request.candidateProviders ?? {},
+  ))
+    args.push("--candidate-provider", `${candidate}=${provider}`)
   if (request.testCommand) args.push("--test-cmd", request.testCommand)
   if (request.includeUncommitted) args.push("--include-uncommitted")
   return args
@@ -145,6 +152,14 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     async (_event, request: CompareStartRequest) => {
       const invalid = validateCompareName(request.name)
       if (invalid) throw new Error(invalid)
+      const candidates = compareCandidateIds(request.agents, request.tries)
+      if (
+        Object.entries(request.candidateProviders ?? {}).some(
+          ([candidate, provider]) =>
+            !candidates.includes(candidate) || !provider,
+        )
+      )
+        throw new Error("Choose a valid provider for each candidate.")
       if (await saved(request.name))
         throw new Error("A comparison with that name already exists.")
       trackEvent("compare_start", {
