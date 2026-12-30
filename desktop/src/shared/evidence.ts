@@ -14,6 +14,16 @@ export interface EvidenceResult {
   problems: string[]
 }
 
+export type EvidenceBundleResult =
+  | { status: "canceled" }
+  | { status: "saved"; path: string }
+
+export function isFullEvidenceCommit(commit: string): boolean {
+  return (
+    (commit.length === 40 || commit.length === 64) && !/[^0-9a-f]/.test(commit)
+  )
+}
+
 export function evidenceResult(
   stdout: string,
   code: number,
