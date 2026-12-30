@@ -13,6 +13,9 @@ globalFlags:
   uid: string ""
 
 commands:
+  config plan:
+    workspace-folder: string ""
+    config: string ""
   context list: {}
   context get: {}
   provider add:

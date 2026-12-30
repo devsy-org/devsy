@@ -52,6 +52,29 @@ func TestStartupPlanOutput(t *testing.T) {
 	}
 }
 
+func TestPlanFolderInputs(t *testing.T) {
+	const missing = "missing"
+	const emptyFolder = "nonempty folder"
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		message string
+	}{
+		{missing, nil, emptyFolder},
+		{"empty argument", []string{""}, emptyFolder},
+		{"empty flag", []string{"--workspace-folder="}, emptyFolder},
+		{"both", []string{missing, "--workspace-folder", missing}, "not both"},
+		{"both empty flag", []string{missing, "--workspace-folder="}, "not both"},
+		{"multiple", []string{"one", "two"}, "exactly one folder"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newPlanCmd(&flags.GlobalFlags{})
+			c.SetArgs(tc.args)
+			require.ErrorContains(t, c.Execute(), tc.message)
+		})
+	}
+}
+
 func TestStartupPlanAllCapabilitiesAndHostBoundary(t *testing.T) {
 	plan, err := loadStartupPlan(
 		t,
