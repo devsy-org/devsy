@@ -39,13 +39,13 @@ func TestPlanRejectsInvalidNewRun(t *testing.T) {
 func TestPlanRejectsExistingComparisonWithoutLockingOrWriting(t *testing.T) {
 	t.Setenv(config.EnvConfig, filepath.Join(t.TempDir(), "config.yaml"))
 	store := saved(t)
-	before, err := store.Load("demo")
+	before, err := store.Load(savedComparisonName)
 	require.NoError(t, err)
 
-	err = execute(t, "run", "demo", "--dry-run", "--retry-failed")
+	err = execute(t, "run", savedComparisonName, "--dry-run", "--retry-failed")
 
 	require.ErrorContains(t, err, "already exists: --dry-run requires a new name")
-	after, err := store.Load("demo")
+	after, err := store.Load(savedComparisonName)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
 	assert.NoFileExists(t, filepath.Join(store.Root, "demo.lock"))

@@ -115,6 +115,19 @@ branch also holds that uncommitted work, so commit or stash it before you merge.
 | `failed` | The agent or workspace failed. Changes made before that are kept |
 | `cancelled` | You interrupted the run |
 
+## Check a saved change on another provider
+
+Before keeping a candidate, try its saved files in a fresh workspace. To check a reviewed change, pass `--require-tree` with the full tree ID from comparison status. A mismatched, empty or unsaved tree stops the check before workspace creation. Review the new change rather than dropping the flag. For example, check a Docker candidate on Incus:
+
+```sh
+devsy agent compare check fix-login claude-2 --provider incus \
+  --require-tree "$reviewed_tree" --test-cmd 'make test' --timeout 30m --result-format json
+```
+
+Devsy uses the saved Git tree, even if you edited the original folder or the agent workspace afterward. The new workspace uses the repository's default dev container with restricted host access and no host credential forwarding. Normal lifecycle commands still run. Devsy does not repeat the writer, setup command, trust override, environment or secret flags. Use a provider and project you trust. This runs code and can incur provider charges.
+
+The check stops if startup changed the Git snapshot. Ignored files are outside that check. The command runs with `sh -e` and its output goes to stderr. JSON reports `comparison`, `candidate`, `tree`, `provider` and `passed`. Require both `passed: true` and a zero process exit. Startup errors can leave no result. Devsy tries to delete the temporary workspace even on failure or interruption. A cleanup error names the workspace. This does not keep a branch or replace the original test result.
+
 ## Answer, resume, and stop
 
 A `name=command` agent can report that it needs input, or that it is not signed

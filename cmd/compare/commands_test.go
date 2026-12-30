@@ -16,13 +16,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const savedComparisonName = "demo"
+
 func saved(t *testing.T, candidates ...*compare.Candidate) compare.Store {
 	t.Helper()
 	t.Setenv("DEVSY_HOME", t.TempDir())
 	store, err := OpenStore(&flags.GlobalFlags{})
 	require.NoError(t, err)
 	require.NoError(t, store.Save(&compare.Comparison{
-		Name: "demo", Candidates: candidates,
+		Name: savedComparisonName, Candidates: candidates,
 		Options: compare.Options{Parallel: 3, Timeout: compare.DefaultTimeout},
 	}))
 	return store
@@ -43,14 +45,17 @@ func TestCandidateTreeGuard(t *testing.T) {
 		t.Run(command, func(t *testing.T) {
 			candidate := &compare.Candidate{ID: "mine", Tree: current, Files: 1}
 			store := saved(t, candidate)
-			run := func(tree string) error { return execute(t, command, "demo", "mine", flag+tree) }
+			run := func(tree string) error { return execute(t, command, savedComparisonName, "mine", flag+tree) }
 			require.ErrorContains(t, run(""), "full Git tree ID")
 			require.ErrorContains(t, run(previous), "review it again")
 			candidate.Unsaved = true
 			require.NoError(
 				t,
 				store.Save(
-					&compare.Comparison{Name: "demo", Candidates: []*compare.Candidate{candidate}},
+					&compare.Comparison{
+						Name:       savedComparisonName,
+						Candidates: []*compare.Candidate{candidate},
+					},
 				),
 			)
 			require.ErrorContains(t, run(current), "review it again")
@@ -61,8 +66,19 @@ func TestCandidateTreeGuard(t *testing.T) {
 func TestResumeRefusesFlagsThatDescribeTheTask(t *testing.T) {
 	saved(t)
 
-	err := execute(t, "run", "demo", "--task", "other", "--tries", "2", "--parallel", "1",
-		"--candidate-provider", "a=docker")
+	err := execute(
+		t,
+		"run",
+		savedComparisonName,
+		"--task",
+		"other",
+		"--tries",
+		"2",
+		"--parallel",
+		"1",
+		"--candidate-provider",
+		"a=docker",
+	)
 
 	require.ErrorContains(t, err, "already exists")
 	require.ErrorContains(t, err, "--task")
@@ -118,10 +134,10 @@ func TestStatusShowsProviderForEachTry(t *testing.T) {
 func TestDeleteKeepsUnkeptChangesUnlessForced(t *testing.T) {
 	store := saved(t, &compare.Candidate{ID: "a", Files: 1, State: compare.StateChanged})
 
-	err := execute(t, "delete", "demo")
+	err := execute(t, "delete", savedComparisonName)
 
 	require.ErrorContains(t, err, "none was kept")
-	_, err = store.Load("demo")
+	_, err = store.Load(savedComparisonName)
 	assert.NoError(t, err)
 }
 
@@ -136,12 +152,12 @@ func TestRunRejectsATaskGivenTwice(t *testing.T) {
 func TestCancelWithoutARunSaysSo(t *testing.T) {
 	saved(t)
 
-	assert.NoError(t, execute(t, "stop", "demo"))
+	assert.NoError(t, execute(t, "stop", savedComparisonName))
 }
 
 func TestUnknownCandidateNamesTheOnesThatExist(t *testing.T) {
 	saved(t, &compare.Candidate{ID: "a"}, &compare.Candidate{ID: "b"})
 
-	require.ErrorContains(t, execute(t, "diff", "demo", "z"), "a, b")
-	assert.ErrorContains(t, execute(t, "keep", "demo", "a"), "no saved change")
+	require.ErrorContains(t, execute(t, "diff", savedComparisonName, "z"), "a, b")
+	assert.ErrorContains(t, execute(t, "keep", savedComparisonName, "a"), "no saved change")
 }
