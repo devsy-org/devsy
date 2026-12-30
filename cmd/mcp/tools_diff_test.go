@@ -7,6 +7,7 @@ import (
 
 	comparecmd "github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/compare"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestHeadBufferBoundsWrites(t *testing.T) {
-	buffer := &headBuffer{limit: 4}
+	buffer := &agenttask.DiffBuffer{Limit: 4}
 	written, err := buffer.Write([]byte("abc"))
 	require.NoError(t, err)
 	assert.Equal(t, 3, written)
@@ -24,7 +25,7 @@ func TestHeadBufferBoundsWrites(t *testing.T) {
 	written, err = buffer.Write([]byte("ghi"))
 	require.NoError(t, err)
 	assert.Equal(t, 3, written)
-	assert.Equal(t, "abcd", buffer.text.String())
+	assert.Equal(t, "abcd", buffer.String())
 }
 
 func TestClipDiffReportsTruncationAndPreservesUTF8(t *testing.T) {
@@ -41,10 +42,10 @@ func TestClipDiffReportsTruncationAndPreservesUTF8(t *testing.T) {
 	assert.True(t, utf8.ValidString(got.Diff))
 	assert.Equal(t, prefix+marker, got.Diff)
 
-	buffer := &headBuffer{limit: maxCompareDiffBytes + 1}
+	buffer := &agenttask.DiffBuffer{Limit: maxCompareDiffBytes + 1}
 	_, err := buffer.Write([]byte(prefix + "界"))
 	require.NoError(t, err)
-	review := agentReviewOutput{diffOutput: clipDiff(buffer.text.String())}
+	review := agentReviewOutput{diffOutput: clipDiff(buffer.String())}
 	text, ok := jsonText(review).Content[0].(*sdkmcp.TextContent)
 	require.True(t, ok)
 	assert.Contains(t, text.Text, `"truncated": true`)

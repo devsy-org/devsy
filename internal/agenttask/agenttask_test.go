@@ -275,7 +275,7 @@ func TestKeepRecordsTheResultAndCanMakeABranch(t *testing.T) {
 	require.Equal(t, StatusDone, finished(t, store, "keep").Status)
 	head := git(t, store.Dir, "rev-parse", "HEAD")
 
-	state, err := store.Keep(t.Context(), "", "agent/keep")
+	state, err := store.Keep(t.Context(), "", KeepOptions{Branch: "agent/keep"})
 	require.NoError(t, err)
 	assert.True(t, state.Kept)
 	assert.Equal(t, "agent/keep", state.KeptBranch)
@@ -286,12 +286,12 @@ func TestKeepRecordsTheResultAndCanMakeABranch(t *testing.T) {
 	assert.FileExists(t, filepath.Join(store.Dir, "result.txt"))
 
 	git(t, store.Dir, "branch", "taken", head)
-	_, err = store.Keep(t.Context(), "keep", "taken")
+	_, err = store.Keep(t.Context(), "keep", KeepOptions{Branch: "taken"})
 	require.ErrorContains(t, err, "already exists")
 	assert.Equal(t, head, git(t, store.Dir, "rev-parse", "taken"))
 	_, err = store.Discard(t.Context(), "keep")
 	require.NoError(t, err)
-	_, err = store.Keep(t.Context(), "keep", "")
+	_, err = store.Keep(t.Context(), "keep", KeepOptions{})
 	require.ErrorContains(t, err, "was discarded")
 }
 
@@ -320,9 +320,9 @@ func TestKeptResultTravelsAsABundleAndKeepCanBeRepeated(t *testing.T) {
 	finished(t, store, "send")
 	require.Error(t, store.Bundle(t.Context(), "send", nil, io.Discard))
 
-	state, err := store.Keep(t.Context(), "send", "agent/send")
+	state, err := store.Keep(t.Context(), "send", KeepOptions{Branch: "agent/send"})
 	require.NoError(t, err)
-	again, err := store.Keep(t.Context(), "send", "agent/send")
+	again, err := store.Keep(t.Context(), "send", KeepOptions{Branch: "agent/send"})
 	require.NoError(t, err)
 	assert.Equal(t, state.KeptCommit, again.KeptCommit)
 

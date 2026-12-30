@@ -255,7 +255,10 @@ func TestKeepBringsTheBranchFromAnUnrelatedFolder(t *testing.T) {
 		},
 		reply(agenttask.Reply{State: state}), bundle,
 	)
-	view, err := c.kept(t.Context(), [2]string{"ws", ""}, "agent/fix", "")
+	view, err := c.kept(
+		t.Context(),
+		KeepRequest{Workspace: "ws", Branch: "agent/fix"},
+	)
 	require.NoError(t, err)
 	require.DirExists(t, view.DeliveredTo)
 	assert.Equal(t, state.KeptCommit, hostGit(t, view.DeliveredTo, "rev-parse", "agent/fix"))

@@ -15,13 +15,14 @@ import (
 	"unicode/utf8"
 
 	comparecmd "github.com/devsy-org/devsy/cmd/compare"
+	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/compare"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const maxCompareDiffBytes = 200 << 10
+const maxCompareDiffBytes = agenttask.ReviewLimit
 
 type compareStartInput struct {
 	Name               string   `json:"name"                          jsonschema:"required"`

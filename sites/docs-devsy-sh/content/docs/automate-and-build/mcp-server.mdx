@@ -96,6 +96,22 @@ Image builds and lifecycle commands can take longer than an MCP client waits for
 
 With Devsy 1.32.0 or later, `workspace_create` accepts `machine_profile`, a name from `provider_profiles`, and `expires_after`, a duration such as `8h`. `on_expiry` is `stop` by default. With `delete`, the workspace is removed after it expires, including work that was not pushed. The server checks for [expired workspaces](../workspaces/stop-and-delete-a-workspace.mdx#expire-a-workspace) every minute while it runs.
 
+## Keep only the change you reviewed
+
+Call `agent_review` with `workspace`, `name` and `for_keep: true` after the
+agent stops working. Review the diff and ask the person responsible for the
+change to decide. If they want to keep it, pass the returned `review_id` to
+`agent_keep` with the same workspace and task name. Add `branch` if needed.
+
+Devsy refuses the keep if the task was replaced, another turn started or the
+Git tree changed. Review again and get a new decision. The ID identifies the
+reviewed change. It is not an approval or proof that the change passed tests.
+
+A truncated review has no `review_id`. Inspect the full change with
+`devsy agent diff <workspace> <name>`. If a workspace helper is too old,
+update it with `devsy workspace up <workspace>`. Do not retry a refused keep
+without the ID: omitting it keeps the current files without this check.
+
 ## Agent skill
 
 Devsy also publishes an agent skill that teaches an agent to pick workspaces and providers, run commands, and recover from timeouts. Install it separately from Devsy and the MCP configuration. It needs Node.js for `npx`.

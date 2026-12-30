@@ -186,7 +186,9 @@ func (c *client) destination(ctx context.Context, ws, source, base string) (*rec
 }
 
 func (c *client) keep(ctx context.Context, target [2]string, branch, source string) error {
-	view, err := c.kept(ctx, target, branch, source)
+	view, err := c.kept(ctx, KeepRequest{
+		Workspace: target[0], Name: target[1], Branch: branch, Source: source,
+	})
 	if err != nil {
 		return err
 	}
@@ -200,19 +202,19 @@ func (c *client) keep(ctx context.Context, target [2]string, branch, source stri
 	return c.print(os.Stdout, []View{view})
 }
 
-func (c *client) kept(
-	ctx context.Context,
-	target [2]string,
-	branch, source string,
-) (View, error) {
-	view := View{Workspace: target[0]}
-	to, err := c.receiver(ctx, &target, branch, source)
+func (c *client) kept(ctx context.Context, in KeepRequest) (View, error) {
+	target := [2]string{in.Workspace, in.Name}
+	view := View{Workspace: in.Workspace}
+	to, err := c.receiver(ctx, &target, in.Branch, in.Source)
 	if err != nil {
 		return view, err
 	}
 	request := []string{"keep"}
-	if branch != "" {
-		request = append(request, "--branch", branch)
+	if in.Branch != "" {
+		request = append(request, "--branch", in.Branch)
+	}
+	if in.ReviewID != "" {
+		request = append(request, "--review-id="+in.ReviewID)
 	}
 	if target[1] != "" {
 		request = append(request, target[1])

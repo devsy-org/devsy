@@ -175,10 +175,10 @@ mcpTools:
     optional: [max_bytes]
   agent_review:
     required: [workspace]
-    optional: [name]
+    optional: [name, for_keep]
   agent_keep:
     required: [workspace]
-    optional: [name, branch, source]
+    optional: [name, branch, source, review_id]
 
 sshHostSuffix: .devsy
 
