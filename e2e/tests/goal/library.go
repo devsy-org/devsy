@@ -52,7 +52,7 @@ var _ = ginkgo.Describe("test-only goals", ginkgo.Label("goal"), func() {
 			"host-only execution",
 			[]string{"--on-this-machine", "--check-provider=docker"},
 		),
-		ginkgo.Entry("empty provider", []string{"--check-provider="}),
+		ginkgo.Entry("empty provider", []string{"--check-provider", ""}),
 		ginkgo.Entry("invalid provider", []string{"--check-provider=../other"}),
 	)
 
