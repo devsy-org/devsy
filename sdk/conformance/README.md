@@ -15,6 +15,11 @@ to one SDK's behavior fails until the case and the other SDKs match it.
 The fork cases use `@checkout@` for the absolute path to `fork checkout` under
 each test runner's working directory. The fake CLI does not create that folder.
 
+`goal-ref-cases.json` covers local Git verification separately. Its `args`
+list gives the expected arguments after the standard SDK flags. A `null` value
+means the SDK must reject the input before starting the CLI. The suites check
+that an operational failure or malformed response never triggers a retry.
+
 ## Verify evidence with the real CLI
 
 These opt-in tests call `devsy agent verify` on a copy of the shared
