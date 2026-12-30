@@ -257,7 +257,14 @@ matching evidence of any other outcome. It does not deploy or recheck the site.
 
 ## Hand off a delivery offline
 
-You can carry a change and its evidence to another machine without a remote. Use the result repository and the full commit you expect. The command checks the evidence and its link to that commit. It refuses an existing output file.
+In Desktop, verify a goal in **Verify** with the required full commit. If the
+result is delivered, choose **Save private bundle** and select a new file in the
+save dialog. Devsy checks the delivery against the same commit again before
+saving. It will not overwrite an existing file. Desktop does not upload or open
+the bundle.
+
+To save a bundle from the CLI, use the result repository and the full commit
+you expect:
 
 ```sh
 devsy agent bundle . pricing --require-commit "$expected_commit" --output pricing.bundle

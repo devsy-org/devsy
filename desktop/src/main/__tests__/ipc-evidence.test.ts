@@ -1,12 +1,15 @@
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { describe, expect, it, vi } from "vitest"
+import { join, resolve } from "node:path"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("electron", () => ({ ipcMain: { handle: vi.fn() } }))
+vi.mock("electron", () => ({
+  dialog: { showSaveDialog: vi.fn() },
+  ipcMain: { handle: vi.fn() },
+}))
 
-import { ipcMain } from "electron"
+import { dialog, type IpcMainInvokeEvent, ipcMain } from "electron"
 import type { IpcDependencies } from "../ipc/dependencies.js"
 import { registerEvidenceIpc } from "../ipc/evidence.js"
 
@@ -18,24 +21,40 @@ const record = {
   problems: [],
 }
 
+const event = { senderFrame: {} } as IpcMainInvokeEvent
+const fullCommit = "a".repeat(40)
+const exactRequest = { ...request, commit: fullCommit }
+const destination = resolve("private delivery.bundle")
+const bundleReply = { id: "goal", commit: fullCommit, path: destination }
+const showSaveDialog = vi.mocked(dialog.showSaveDialog)
+
+beforeEach(() => {
+  showSaveDialog.mockReset()
+  showSaveDialog.mockResolvedValue({ canceled: false, filePath: destination })
+})
+
 function setup(stdout: string, code: number) {
   const runStreaming = vi.fn(async (_args, onLine, onExit) => {
     onLine(stdout, "stdout")
     onExit(code)
   })
-  registerEvidenceIpc({ cli: { runStreaming } } as unknown as IpcDependencies)
+  registerEvidenceIpc({
+    cli: { runStreaming },
+    getMainWindow: () => null,
+  } as unknown as IpcDependencies)
   return {
     runStreaming,
     verify: (input = request) => invoke("evidence_verify", input),
+    bundle: (input = exactRequest) => invoke("evidence_bundle", input),
   }
 }
 
-function invoke(channel: string, input: object) {
+function invoke(channel: string, input?: object, sender = event) {
   const handler = vi
     .mocked(ipcMain.handle)
     .mock.calls.findLast(([name]) => name === channel)?.[1]
   if (!handler) throw new Error("Missing handler")
-  return handler({} as never, input)
+  return handler(sender, input)
 }
 
 it("reports a discovery failure instead of showing a partial list when ref output exceeds the bound", async () => {
@@ -117,4 +136,95 @@ describe("evidence verification", () => {
       setup(JSON.stringify(record), 0).verify({ ...request, commit: sha256 }),
     ).resolves.toMatchObject({ status: "delivered" })
   })
+})
+
+describe("private evidence bundle", () => {
+  it("binds the save to the verified repository, goal, commit and frame", async () => {
+    const { verify, bundle, runStreaming } = setup(JSON.stringify(record), 0)
+    await expect(bundle()).rejects.toThrow("Verify delivery")
+    await verify()
+    await expect(bundle(request)).rejects.toThrow("Verify delivery")
+    await expect(
+      verify({ ...request, commit: `${fullCommit}\n` }),
+    ).rejects.toThrow("Invalid")
+    await verify(exactRequest)
+    for (const changed of [
+      { repository: "/other" },
+      { goalId: "other" },
+      { commit: "b".repeat(40) },
+    ]) {
+      await expect(bundle({ ...exactRequest, ...changed })).rejects.toThrow(
+        "Verify delivery",
+      )
+    }
+    await expect(
+      invoke("evidence_bundle", exactRequest, {
+        senderFrame: {},
+      } as IpcMainInvokeEvent),
+    ).rejects.toThrow("Verify delivery")
+    expect(showSaveDialog).not.toHaveBeenCalled()
+    expect(runStreaming).toHaveBeenCalledTimes(2)
+  })
+
+  it("uses only the native destination and confirms the CLI's exact result", async () => {
+    const { verify, runStreaming } = setup(JSON.stringify(record), 0)
+    await verify(exactRequest)
+    runStreaming.mockImplementationOnce(async (_args, onLine, onExit) => {
+      onLine(JSON.stringify(bundleReply), "stdout")
+      onExit(0)
+    })
+    await expect(
+      invoke("evidence_bundle", { ...exactRequest, path: "/renderer" }),
+    ).resolves.toEqual({ status: "saved", path: destination })
+    expect(runStreaming.mock.calls[1][0]).toEqual([
+      "agent",
+      "bundle",
+      `--require-commit=${fullCommit}`,
+      `--output=${destination}`,
+      "--result-format=json",
+      "--",
+      "/repo",
+      "goal",
+    ])
+  })
+
+  it("does not start the CLI after canceling or replacing the verification during the dialog", async () => {
+    const { verify, bundle, runStreaming } = setup(JSON.stringify(record), 0)
+    await verify(exactRequest)
+    showSaveDialog.mockResolvedValueOnce({
+      canceled: true,
+      filePath: destination,
+    })
+    await expect(bundle()).resolves.toEqual({ status: "canceled" })
+    const pending = Promise.withResolvers<{
+      canceled: boolean
+      filePath: string
+    }>()
+    showSaveDialog.mockReturnValueOnce(pending.promise)
+    const save = bundle()
+    await invoke("evidence_clear")
+    await verify(exactRequest)
+    pending.resolve({ canceled: false, filePath: destination })
+    await expect(save).resolves.toEqual({ status: "canceled" })
+    expect(runStreaming).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    { code: 1, result: bundleReply },
+    { code: 0, result: { ...bundleReply, id: "other" } },
+    { code: 0, result: { ...bundleReply, commit: "c".repeat(40) } },
+    { code: 0, result: { ...bundleReply, path: `${destination}.other` } },
+  ])(
+    "does not report a failed or unrelated CLI result as saved ($code, $result)",
+    async ({ code, result }) => {
+      const { verify, bundle, runStreaming } = setup(JSON.stringify(record), 0)
+      await verify(exactRequest)
+      runStreaming.mockImplementationOnce(async (_args, onLine, onExit) => {
+        onLine(JSON.stringify(result), "stdout")
+        onExit(code)
+      })
+      await expect(bundle()).rejects.toThrow("Could not save")
+      expect(runStreaming).toHaveBeenCalledTimes(2)
+    },
+  )
 })

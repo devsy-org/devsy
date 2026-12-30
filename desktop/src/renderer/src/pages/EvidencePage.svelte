@@ -3,10 +3,12 @@ import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import { openDirectoryDialog } from "$lib/ipc/commands.js"
 import { invoke } from "$lib/ipc/bridge.js"
-import type {
-  EvidenceDiscovery,
-  EvidenceRequest,
-  EvidenceResult,
+import {
+  type EvidenceBundleResult,
+  type EvidenceDiscovery,
+  type EvidenceRequest,
+  type EvidenceResult,
+  isFullEvidenceCommit,
 } from "$shared/evidence.js"
 import { onDestroy } from "svelte"
 
@@ -23,19 +25,53 @@ let loading = $state(false)
 let picking = $state(false)
 let pickerError = $state(false)
 let discovery = $state<Discovery>({ status: "idle" })
+let saving = $state(false)
+let bundlePath = $state("")
+let bundleError = $state(false)
+let canSave = $derived(
+  result?.status === "delivered" && isFullEvidenceCommit(commit),
+)
 let generation = 0
 let repositoryGeneration = 0
 
 onDestroy(() => {
   repositoryGeneration++
-  generation++
+  invalidateVerification()
 })
 
-function clear() {
+function invalidateVerification() {
   generation++
+  void invoke("evidence_clear").catch(() => {})
+}
+
+function clear() {
+  invalidateVerification()
   result = undefined
   error = false
   loading = false
+  bundlePath = ""
+  bundleError = false
+}
+
+async function saveBundle() {
+  if (!canSave || saving || picking) return
+  const current = generation
+  saving = true
+  bundlePath = ""
+  bundleError = false
+  try {
+    const reply = await invoke<EvidenceBundleResult>("evidence_bundle", {
+      repository,
+      goalId,
+      commit,
+    })
+    if (generation === current && reply.status === "saved")
+      bundlePath = reply.path
+  } catch {
+    if (generation === current) bundleError = true
+  } finally {
+    saving = false
+  }
 }
 
 async function chooseRepository() {
@@ -137,6 +173,12 @@ async function verify(event: SubmitEvent) {
           {:else}<p class="font-semibold">Evidence mismatch · Not verified</p>{/if}
           <p>Recorded outcome: {result.outcome}</p>
           {#each result.problems as problem}<p>{problem}</p>{/each}
+          {#if canSave}
+            <p id="bundle-privacy" class="text-muted-foreground">Git history, logs and images may be private. Check the bundle before sharing it.</p>
+            <Button type="button" variant="outline" aria-describedby="bundle-privacy" disabled={saving || picking} onclick={saveBundle}>{saving ? "Saving…" : "Save private bundle"}</Button>
+            {#if bundlePath}<p role="status" class="break-all">Saved private bundle to {bundlePath}</p>{/if}
+            {#if bundleError}<p role="alert" class="text-destructive">Could not save the bundle. Verify the delivery again and choose a new file.</p>{/if}
+          {/if}
         </div>
       {/if}
     </div>

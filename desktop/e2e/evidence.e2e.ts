@@ -165,6 +165,8 @@ test("verifies evidence through the palette and clears changed inputs", async ()
     await goal.fill("good")
     await verify.click()
     await expect(page.getByText("Evidence matches · Delivered")).toBeVisible()
+    const save = page.getByRole("button", { name: "Save private bundle" })
+    await expect(save).toHaveCount(0)
     await goal.fill("unmet")
     await expect(page.getByText("Evidence matches · Delivered")).toHaveCount(0)
     await verify.click()
@@ -176,6 +178,7 @@ test("verifies evidence through the palette and clears changed inputs", async ()
     await expect(
       page.getByText("Evidence mismatch · Not verified"),
     ).toBeVisible()
+    await expect(save).toHaveCount(0)
     await goal.fill("malformed")
     await verify.click()
     await expect(page.getByRole("alert")).toContainText(
