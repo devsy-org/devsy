@@ -19,6 +19,7 @@ import DiffView from "$lib/components/compare/DiffView.svelte"
 import {
   compareAnswer,
   compareCancel,
+  compareCheck,
   compareDelete,
   compareDiff,
   compareKeep,
@@ -27,11 +28,13 @@ import {
   compareStatus,
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
+import { providers } from "$lib/stores/providers.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { workspaces as allWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   type CompareCandidate,
+  type CompareCheckResult,
   type Comparison,
   candidateFinished,
   candidateResumable,
@@ -52,6 +55,14 @@ let diff = $state("")
 let diffLoading = $state(false)
 let diffError = $state("")
 let diffSeq = 0
+let loadSeq = 0
+let reviewed = $state<{ candidate: string; tree: string }>()
+let checkProvider = $state("")
+let checkCommand = $state("")
+let checkResult = $state<CompareCheckResult>()
+let checkError = $state("")
+let checking = $state(false)
+let checkSeq = 0
 
 let busy = $state("")
 let stopping = $state(false)
@@ -61,6 +72,7 @@ let answers = $state<Record<string, string>>({})
 let confirmDeleteOpen = $state(false)
 let confirmKeep = $state("")
 let confirmKeepOpen = $state(false)
+let confirmTree = $state("")
 
 let kept = $derived(comparison?.candidates.find((c) => c.branch))
 let unfinished = $derived(
@@ -93,27 +105,144 @@ function testsTone(tests: string | undefined): string {
   return "text-muted-foreground"
 }
 
+function matchesSaved(candidate: string, tree: string): boolean {
+  const entry = comparison?.candidates.find((item) => item.id === candidate)
+  return (
+    !!tree &&
+    entry?.state === "changed" &&
+    !entry.unsaved &&
+    entry.tree === tree &&
+    !kept &&
+    !comparison?.running
+  )
+}
+
 async function load() {
+  const seq = ++loadSeq
   if (!name) return
   try {
-    comparison = await compareStatus(name)
+    const next = await compareStatus(name)
+    if (seq !== loadSeq) return
+    comparison = next
+    if (reviewed && !matchesSaved(reviewed.candidate, reviewed.tree)) {
+      reviewed = undefined
+      invalidateCheck()
+    }
     if (!comparison.running) stopping = false
     loadError = ""
   } catch (error) {
+    if (seq !== loadSeq) return
+    reviewed = undefined
+    invalidateCheck()
     loadError = extractErrorMessage(error)
   }
 }
 
+function canKeep(candidate: string, tree: string): boolean {
+  return (
+    matchesSaved(candidate, tree) &&
+    reviewed?.candidate === candidate &&
+    reviewed.tree === tree &&
+    selected === candidate &&
+    !against &&
+    !diffLoading &&
+    !diffError &&
+    !loadError
+  )
+}
+
+function invalidateCheck() {
+  checkSeq++
+  checkResult = undefined
+  checkError = ""
+}
+
+async function runCheck() {
+  const candidate = selected
+  const tree = reviewed?.tree ?? ""
+  const request = {
+    name,
+    candidate,
+    tree,
+    provider: checkProvider,
+    command: checkCommand,
+  }
+  if (
+    !canKeep(candidate, tree) ||
+    !request.provider ||
+    !request.command.trim() ||
+    checking
+  )
+    return
+  const seq = ++checkSeq
+  checkResult = undefined
+  checkError = ""
+  checking = true
+  try {
+    const result = await compareCheck(request)
+    const statusSeq = ++loadSeq
+    const current = await compareStatus(request.name)
+    if (seq !== checkSeq || statusSeq !== loadSeq) return
+    comparison = current
+    if (
+      !canKeep(candidate, tree) ||
+      name !== request.name ||
+      result.comparison !== request.name ||
+      result.candidate !== candidate ||
+      result.tree !== tree ||
+      result.provider !== request.provider ||
+      typeof result.passed !== "boolean"
+    ) {
+      invalidateCheck()
+      checkError =
+        "The change or check result no longer matches. Review it again."
+      return
+    }
+    checkResult = result
+  } catch (error) {
+    if (seq === checkSeq) checkError = extractErrorMessage(error)
+  } finally {
+    checking = false
+  }
+}
+
+async function readChange(candidate: string, other: string, tree?: string) {
+  const runName = name
+  try {
+    const text = await compareDiff(runName, candidate, other || undefined, tree)
+    return { text, tree }
+  } catch (error) {
+    if (!tree || !extractErrorMessage(error).includes("unknown flag"))
+      throw error
+    return {
+      text: await compareDiff(runName, candidate, undefined),
+      tree: undefined,
+    }
+  }
+}
+
 async function showDiff(candidate: string, other = "") {
+  invalidateCheck()
   selected = candidate
   against = other
+  reviewed = undefined
+  const saved = comparison?.candidates.find((entry) => entry.id === candidate)
+  const tree =
+    !other &&
+    !saved?.unsaved &&
+    /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(saved?.tree ?? "")
+      ? saved?.tree
+      : undefined
   const seq = ++diffSeq
   diffLoading = true
   diffError = ""
   try {
-    const text = await compareDiff(name, candidate, other || undefined)
+    const result = await readChange(candidate, other, tree)
     if (seq !== diffSeq) return
-    diff = text
+    diff = result.text
+    if (result.tree && !loadError && matchesSaved(candidate, result.tree)) {
+      reviewed = { candidate, tree: result.tree }
+    }
   } catch (error) {
     if (seq !== diffSeq) return
     diff = ""
@@ -164,8 +293,30 @@ function lastWords(candidate: CompareCandidate): string {
 }
 
 function keep(candidate: CompareCandidate) {
+  if (!candidate.tree || !canKeep(candidate.id, candidate.tree)) return
   confirmKeep = candidate.id
+  confirmTree = candidate.tree
   confirmKeepOpen = true
+}
+
+function confirmReviewedKeep() {
+  confirmKeepOpen = false
+  if (!canKeep(confirmKeep, confirmTree)) return
+  const candidate = confirmKeep
+  const tree = confirmTree
+  act(
+    `keep-${candidate}`,
+    async () => {
+      try {
+        await compareKeep(name, candidate, tree)
+      } catch (error) {
+        reviewed = undefined
+        await load()
+        throw error
+      }
+    },
+    `Kept ${candidate} as a branch`,
+  )
 }
 
 $effect(() => {
@@ -173,6 +324,11 @@ $effect(() => {
   comparison = undefined
   selected = ""
   diff = ""
+  reviewed = undefined
+  invalidateCheck()
+  checkProvider = ""
+  checkCommand = ""
+  diffSeq++
   stopping = false
   output = ""
   outputOpen = false
@@ -190,7 +346,10 @@ $effect(() => {
   if (first) showDiff(first.id)
 })
 
-onDestroy(() => clearInterval(timer))
+onDestroy(() => {
+  invalidateCheck()
+  clearInterval(timer)
+})
 </script>
 
 <div class="mx-auto flex w-full min-h-0 max-w-6xl flex-1 flex-col gap-5 overflow-y-auto">
@@ -339,7 +498,7 @@ onDestroy(() => clearInterval(timer))
             {#if candidate.branch}
               <span class="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-300"><Check class="size-4" aria-hidden="true" />Kept</span>
             {:else if candidate.state === "changed" && !kept}
-              <Button size="sm" disabled={busy !== "" || comparison.running} onclick={() => keep(candidate)}>
+              <Button size="sm" disabled={busy !== "" || !canKeep(candidate.id, candidate.tree ?? "")} onclick={() => keep(candidate)}>
                 {#if busy === `keep-${candidate.id}`}<Spinner />{/if}
                 Keep this one
               </Button>
@@ -382,6 +541,28 @@ onDestroy(() => clearInterval(timer))
             </div>
           {/if}
         </div>
+        {#if !against && !diffLoading && !diffError && !canKeep(selected, comparison.candidates.find((entry) => entry.id === selected)?.tree ?? "")}
+          <p class="text-sm text-muted-foreground">To keep this change, view the saved candidate again with a CLI that supports tree checks.</p>
+        {/if}
+        {#if !against && canKeep(selected, comparison.candidates.find((entry) => entry.id === selected)?.tree ?? "")}
+          <form aria-label="Recheck candidate" class="space-y-3 rounded-lg border p-4" onsubmit={(event) => { event.preventDefault(); runCheck() }}>
+            <h3 class="font-semibold">Recheck on a provider</h3>
+            <p class="text-sm text-muted-foreground">Run your test in a fresh workspace. This does not keep the change or rerun the agent.</p>
+            <label class="block text-sm" for="check-provider">Provider</label>
+            <select id="check-provider" class="w-full rounded-md border bg-background p-2 text-sm" value={checkProvider} onchange={(event) => { checkProvider = event.currentTarget.value; invalidateCheck() }}>
+              <option value="">Choose a provider</option>
+              {#each $providers.filter((provider) => provider.state?.initialized === true) as provider (provider.name)}
+                <option value={provider.name}>{provider.name}</option>
+              {/each}
+            </select>
+            <label class="block text-sm" for="check-command">Test command</label>
+            <Input id="check-command" value={checkCommand} oninput={(event) => { checkCommand = event.currentTarget.value; invalidateCheck() }} placeholder="e.g. npm test" />
+            <Button type="submit" size="sm" disabled={checking || !checkProvider || !checkCommand.trim()}>{checking ? "Checking..." : "Run recheck"}</Button>
+            {#if checking}<Button type="button" size="sm" variant="outline" onclick={invalidateCheck}>Discard result</Button><span class="ml-2 text-xs text-muted-foreground">The running check will continue.</span>{/if}
+            {#if checkResult}<p role="status" class="text-sm">{checkResult.passed ? "Passed" : "Failed"} on {checkResult.provider} for {checkResult.candidate} (tree {checkResult.tree}).</p>{/if}
+          </form>
+        {/if}
+        {#if checkError}<p role="alert" class="text-sm text-destructive">{checkError}</p>{/if}
         {#if diffLoading}
           <p class="text-sm text-muted-foreground" role="status">Loading change...</p>
         {:else if diffError}
@@ -402,7 +583,7 @@ onDestroy(() => clearInterval(timer))
   description="This adds the branch compare/{name}-{confirmKeep} to your repository with this candidate's change as one commit. Nothing is checked out or merged, and your uncommitted work is not touched."
   confirmLabel="Keep"
   variant="default"
-  onconfirm={() => { confirmKeepOpen = false; act(`keep-${confirmKeep}`, () => compareKeep(name, confirmKeep), `Kept ${confirmKeep} as a branch`) }}
+  onconfirm={confirmReviewedKeep}
 />
 
 <ConfirmDialog

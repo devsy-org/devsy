@@ -34,9 +34,11 @@ var _ = ginkgo.Describe("offline setup selection", ginkgo.Label("logs", "setup-l
 				WorkspaceIDAtStart: ws.ID,
 				Command:            "up",
 			}
-			current, err := store.CreateRun(spec)
-			framework.ExpectNoError(err)
-			framework.ExpectNoError(store.SealDiscovery(current.RunID))
+			current := workspacelogs.StartSessionIn(store, workspacelogs.SessionOptions{
+				Run: spec, Location: workspacelogs.LocationHost,
+			})
+			gomega.Expect(current).NotTo(gomega.BeNil())
+			current.Finish(nil, true)
 			spec.WorkspaceUID = "prior-uid"
 			prior, err := store.CreateRun(spec)
 			framework.ExpectNoError(err)
@@ -48,6 +50,13 @@ var _ = ginkgo.Describe("offline setup selection", ginkgo.Label("logs", "setup-l
 			latest, err := f.DevsySetupLogsRead(ctx, ws.ID)
 			framework.ExpectNoError(err)
 			gomega.Expect(latest.Run.RunID).To(gomega.Equal(current.RunID))
+			args := []string{"workspace", "setup-status", ws.ID, "--result-format=json", "--run"}
+			verdict, err := f.ExecCommandJSON(ctx, append(args, current.RunID))
+			framework.ExpectNoError(err)
+			gomega.Expect(verdict).To(gomega.HaveKeyWithValue("passed", true))
+			gomega.Expect(verdict).To(gomega.HaveKeyWithValue("runId", current.RunID))
+			_, _, err = f.ExecCommandCapture(ctx, append(args, prior.RunID))
+			gomega.Expect(err).To(gomega.HaveOccurred())
 			_, err = f.DevsySetupLogsRead(ctx, ws.ID, "--run", prior.RunID)
 			gomega.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("another workspace")))
 		},

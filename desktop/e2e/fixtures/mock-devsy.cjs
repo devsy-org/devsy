@@ -140,6 +140,41 @@ const contextIndex = rawArgs.indexOf("--context")
 const variableContext = contextIndex >= 0 ? rawArgs[contextIndex + 1] : "default"
 if (contextIndex >= 0) rawArgs.splice(contextIndex, 2)
 
+if (rawArgs.includes("workspace") && rawArgs.includes("exec") && rawArgs.includes("rev-parse")) {
+  process.stdout.write(`${"a".repeat(40)}\n`)
+  process.exit(0)
+}
+if (rawArgs.includes("workspace") && rawArgs.includes("fork")) {
+  const value = (flag) => rawArgs[rawArgs.indexOf(flag) + 1]
+  if (value("--require-commit") !== "a".repeat(40)) {
+    process.stderr.write("reviewed commit changed\n")
+    process.exit(1)
+  }
+  const id = value("--id")
+  state.workspaces.push({ id, uid: `fork-${id}`, context: variableContext, status: "Running", provider: { name: value("--to") } })
+  saveState(state)
+  process.stdout.write(JSON.stringify({ id, provider: value("--to"), folder: value("--workspace-folder"), commit: value("--require-commit") }))
+  process.exit(0)
+}
+
+if (rawArgs[0] === "config" && rawArgs[1] === "plan") {
+  out({
+    source: rawArgs.includes("--config") ? "dockerfile" : "image",
+    hostRequirements: { cpus: 4, memory: "8gb", storage: "20gb", gpu: "optional" },
+    privileged: true,
+    capabilities: ["NET_ADMIN"],
+    mountKinds: ["bind"],
+    otherAccessDeclared: true,
+    waitFor: "postCreateCommand",
+    lifecycle: [
+      { name: "initializeCommand", location: "host", declared: true, beforeConnection: true },
+      { name: "postCreateCommand", location: "container", declared: true, beforeConnection: true },
+      { name: "postStartCommand", location: "container", declared: true, beforeConnection: false },
+    ],
+  })
+  process.exit(0)
+}
+
 if (rawArgs[0] === "--version") {
   process.stdout.write("v0.1.0-test\n")
   process.exit(0)
@@ -1323,6 +1358,19 @@ if (cmd === "pool" && process.env.MOCK_POOL_HOME) {
   if (result.error) throw result.error
   process.exit(result.status ?? 1)
 }
+if (cmd === "agent" && rawArgs[1] === "verify") {
+  const id = rawArgs.find((arg) => arg.startsWith("--from-git="))?.slice(11)
+  if (id === "error") process.exit(1)
+  if (id === "malformed") {
+    process.stdout.write("not json")
+    process.exit(0)
+  }
+  const mismatch = id === "mismatch"
+  const unmet = id === "unmet" || rawArgs.some((arg) => arg.startsWith("--require-commit="))
+  out({ id, outcome: id === "unmet" ? "rejected" : "delivered", matches: !mismatch, problems: mismatch ? ["Evidence changed"] : [] })
+  process.exit(mismatch ? 2 : unmet ? 3 : 0)
+}
+
 if (cmd === "agent" && rawArgs[1] === "compare") {
   require("./mock-compare.cjs")(rawArgs.slice(2), out)
   return

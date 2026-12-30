@@ -25,6 +25,7 @@ export interface CompareCandidate {
   tests?: string
   agentSeconds?: number
   branch?: string
+  tree?: string
   unsaved?: boolean
   outcome?: CandidateState
   outcomeError?: string
@@ -71,6 +72,22 @@ export interface Comparison {
   running?: boolean
   candidates: CompareCandidate[]
   review?: CompareReview[]
+}
+
+export interface CompareCheckRequest {
+  name: string
+  candidate: string
+  tree: string
+  provider: string
+  command: string
+}
+
+export interface CompareCheckResult {
+  comparison: string
+  candidate: string
+  tree: string
+  provider: string
+  passed: boolean
 }
 
 export interface CompareStartRequest {

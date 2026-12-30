@@ -18,6 +18,7 @@ import (
 	"github.com/devsy-org/devsy/internal/goal"
 	"github.com/devsy-org/devsy/internal/toolcontract"
 	"github.com/devsy-org/devsy/internal/types"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/internal/workspacewatch"
 	"github.com/devsy-org/devsy/pkg/client"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -142,11 +143,14 @@ func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 		"statusLine":      devcconfig.StatusEnvelope{},
 		"error":           devcconfig.ErrorEnvelope{},
 		"workspaceStatus": client.WorkspaceStatus{},
+		"setupVerdict":    workspacelogs.SetupVerdict{Failed: []string{}, Unresolved: []string{}},
 		"workspaceListEntry": provider.WorkspaceListEntry{Workspace: &provider.Workspace{
 			CreationTimestamp: types.Now(),
 			LastUsedTimestamp: types.Now(),
 		}},
 		"agentTask":        agent.View{State: &agenttask.State{}},
+		"agentReview":      agenttask.Review{State: &agenttask.State{}},
+		"deliveryBundle":   goal.DeliveryBundle{},
 		"agentVerify":      goal.Verification{Problems: []string{}},
 		"watchedWorkspace": workspacewatch.Status{},
 	}

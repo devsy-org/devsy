@@ -244,6 +244,8 @@ async function showDiff(task: AgentTask) {
     diffTask = ""
     diff = ""
     reviewId = ""
+    discardOpen = false
+    discarding = undefined
     return
   }
   await act(
@@ -280,11 +282,22 @@ function confirmDiscard() {
   discardOpen = false
   const task = discarding
   discarding = undefined
-  if (!task || identity(task) !== latestKey || task.kept || task.discarded)
+  if (
+    !task ||
+    identity(task) !== latestKey ||
+    diffTask !== latestKey ||
+    !reviewId ||
+    task.kept ||
+    task.discarded
+  )
     return
-  act(
+  const id = reviewId
+  reviewId = ""
+  diffTask = ""
+  diff = ""
+  void act(
     `discard-${task.name}`,
-    () => agentTaskDiscard(task.workspace, task.name),
+    () => agentTaskDiscard(task.workspace, task.name, id),
     task,
   )
 }
@@ -427,7 +440,7 @@ function confirmDiscard() {
                 </Button>
               {/if}
               {#if index === 0 && task.files > 0 && !task.discarded && !task.kept}
-                <Button size="sm" variant="ghost" disabled={busy !== "" || !running || task.stale} onclick={() => { if (isCurrent(task)) { discarding = task; discardOpen = true } }}>
+                <Button size="sm" variant="ghost" disabled={busy !== "" || !running || task.stale || diffTask !== identity(task) || !reviewId} onclick={() => { if (isCurrent(task)) { discarding = task; discardOpen = true } }}>
                   <Trash2 class="size-4" />
                   Discard
                 </Button>
@@ -438,7 +451,7 @@ function confirmDiscard() {
             <section aria-label="Reviewed changes" class="space-y-3 rounded-lg border bg-muted/20 p-3">
               <div>
                 <h3 class="text-sm font-semibold">Review changes</h3>
-                <p class="text-xs text-muted-foreground">This complete snapshot is the version Keep will save. If it changes, review it again.</p>
+                <p class="text-xs text-muted-foreground">This complete snapshot is the version Keep or Discard will use. If it changes, review it again.</p>
               </div>
               {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
             </section>

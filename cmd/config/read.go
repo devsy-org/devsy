@@ -247,12 +247,9 @@ func configFromContainerDetails(
 func buildMergedConfig(
 	source readConfigurationSource,
 ) (*devcconfig.MergedDevContainerConfig, error) {
-	mergedConfig, err := devcconfig.MergeConfiguration(source.config, nil)
+	mergedConfig, err := devcconfig.MergeConfiguration(source.config, source.imageMetadata)
 	if err != nil {
 		return nil, fmt.Errorf("merge configuration: %w", err)
-	}
-	if len(source.imageMetadata) > 0 {
-		mergedConfig.Mounts = devcconfig.MergeMounts(source.imageMetadata)
 	}
 	return mergedConfig, nil
 }

@@ -108,6 +108,8 @@ devsy agent keep my-workspace --branch agent/login-fix
 devsy agent discard my-workspace
 ```
 
+To keep only the change you reviewed, run `devsy agent review my-workspace fix --result-format text` for the task named `fix`. Read the diff, then pass the review ID to `devsy agent keep my-workspace fix --review-id=<review-id>`. If someone edits the files or the task runs again, review it again. Diffs over 200 KiB have no review ID. Plain `keep` without the flag still takes the current files.
+
 `keep` marks the result as kept and records it as one commit. With `--branch` it
 also makes a branch from that commit, without checking it out, so your folder
 stays as it is.
@@ -133,6 +135,17 @@ devsy branch merge agent/login-fix --into team/release
 your own uncommitted work from that moment. The discarded result stays
 recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`.
 
+To discard only the change you reviewed, use the ID from `agent review`:
+
+```sh
+devsy agent discard my-workspace fix --review-id=<review-id>
+```
+
+If the task runs again or the files change, review the change again. If the
+workspace helper is too old to check the ID, run `devsy workspace up my-workspace`
+to update it. Do not drop the flag to get past either error. Plain `discard`
+without the flag still discards the current changes.
+
 ## In the desktop app
 
 In Devsy 1.36.0 and later, open a running workspace and select **Activity**. Under **Background agents**, select **New task**, choose an agent that is already signed in inside the workspace, enter the task and select **Start task**.
@@ -145,7 +158,7 @@ If the app cannot refresh the task list, **Inbox** shows a warning instead of tr
 
 To narrow **Inbox**, type part of a workspace name, question, error or task in the search box, or select one group: **Waiting on you**, **Ready to review**, **Working** or **Coming up**. The numbers on the group buttons and in the sidebar still count everything, and a filtered group shows how many of its items match. Select **All** to see every group again, or **Clear filters** when nothing matches. Filters reset when you switch context or leave **Inbox**.
 
-Select **Review changes** and read the complete diff before choosing **Keep** in **Inbox** or **Keep changes** on **Activity**. If the changes have moved on, review them again. Desktop cannot keep a change if the review is incomplete, too large, or the workspace helper does not support reviewed Keep. Update Devsy or review the full change outside Desktop. Discarding also undoes edits you made in the workspace folder after the task started.
+Select **Review changes** and read the complete diff before choosing **Keep** or **Discard** in **Inbox**, or **Keep changes** or **Discard** on **Activity**. If the changes have moved on or the action fails, review them again. Desktop cannot keep or discard a change if the review is incomplete, too large, or the workspace helper does not support reviewed decisions. Update Devsy or review the full change outside Desktop. Discarding also undoes edits you made in the workspace folder after the task started.
 
 On **Activity**, a task marked **last known state** stays visible, but its actions are disabled. Select **Refresh** to check the workspace. If the task changes while you are reviewing it, check its new question or diff before acting. Devsy clears outdated replies and closes old discard confirmations.
 

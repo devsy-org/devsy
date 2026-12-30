@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import {
@@ -31,6 +31,7 @@ interface Input {
   task?: string
   taskName?: string
   agents?: string[]
+  candidateProviders?: Readonly<Record<string, string>>
   tries?: number
   testCommand?: string
   candidate?: string
@@ -41,7 +42,11 @@ interface Input {
   answer?: string
   directory?: string
   requestId?: string
+  runId?: string
   timeoutMs?: number
+  id?: string
+  folder?: string
+  commit?: string
 }
 
 interface Expected {
@@ -99,20 +104,28 @@ function poolFields(session: PoolSession) {
   }
 }
 
-function states(comparison: Comparison) {
-  return Object.fromEntries(
-    comparison.candidates.map(({ id, state }) => [id, state]),
-  )
+function comparisonCandidates(comparison: Comparison) {
+  return comparison.candidates.map(({ id, state, provider }) => ({
+    id,
+    state,
+    ...(provider !== undefined && { provider }),
+  }))
 }
 
 const operations = {
   status: (client, { name }) => client.status(name),
+  setupStatus: (client, { name, runId = "", timeoutMs }) =>
+    client.setupStatus(name, runId, { timeoutMs }),
   list: async (client) =>
     (await client.list()).map(({ name, provider }) => ({ name, provider })),
   stop: (client, { name }) => client.stop(name),
   delete: (client, { name, force }) => client.delete(name, { force }),
   create: (client, input) =>
     client.create({ ...input, source: input.source ?? "" }),
+  fork: (
+    client,
+    { source = "", id = "", provider = "", folder = "", commit = "" },
+  ) => client.fork({ source, id, provider, folder, commit }),
   start: (client, { name, trustSource }) => client.start(name, { trustSource }),
   exec: (client, { name, args = [], cwd, env }, stderr) =>
     client.exec(name, args, {
@@ -169,11 +182,18 @@ const operations = {
     }
   },
   compare: async (client, { source = "", task = "", agents = [], ...input }) =>
-    states(await client.compare({ ...input, source, task, agents })),
+    comparisonCandidates(
+      await client.compare({ ...input, source, task, agents }),
+    ),
   compareStatus: async (client, { name }) =>
-    states(await client.compareStatus(name)),
+    comparisonCandidates(await client.compareStatus(name)),
   compareDiff: (client, { name, candidate = "", other }) =>
     client.compareDiff(name, candidate, other),
+  compareCheck: (
+    client,
+    { name, candidate = "", provider = "", testCommand = "", timeoutMs },
+  ) =>
+    client.compareCheck(name, candidate, { provider, testCommand, timeoutMs }),
   compareKeep: (client, { name, candidate = "", branch }) =>
     client.compareKeep(name, candidate, branch),
   compareDelete: (client, { name, force }) =>
@@ -181,12 +201,38 @@ const operations = {
 } satisfies Record<string, Operation>
 
 const binary = fileURLToPath(new URL("fake-devsy.ts", import.meta.url))
-const cases: Case[] = JSON.parse(
-  await readFile(
-    new URL("../../conformance/cases.json", import.meta.url),
+async function readCases(name: string): Promise<Case[]> {
+  const text = await readFile(
+    new URL(`../../conformance/${name}`, import.meta.url),
     "utf8",
-  ),
-)
+  )
+  const path = JSON.stringify(resolve("fork checkout"))
+  return JSON.parse(
+    text
+      .replaceAll(String.raw`\"@checkout@\"`, () =>
+        JSON.stringify(path).slice(1, -1),
+      )
+      .replaceAll("@checkout@", () => path.slice(1, -1)),
+  )
+}
+
+const cases = [
+  ...(await readCases("cases.json")),
+  ...(await readCases("setup-status.json")),
+  ...(await readCases("fork-cases.json")),
+]
+
+test("setup status preserves cancellation", async () => {
+  const reason = new Error("caller cancelled")
+  const client = new Client({ binary })
+  await assert.rejects(
+    client.setupStatus("ws", "run-one", {
+      timeoutMs: 1500,
+      signal: AbortSignal.abort(reason),
+    }),
+    (error) => error === reason,
+  )
+})
 
 test("agent wait preserves cancellation", async () => {
   const controller = new AbortController()
@@ -245,7 +291,9 @@ for (const item of cases) {
     } catch (error) {
       failure = error
       if (error instanceof DevsyError && error.comparison) {
-        result = states(error.comparison)
+        result = comparisonCandidates(error.comparison)
+      } else if (error instanceof DevsyError || error instanceof ExitError) {
+        result = error.checkResult
       }
     }
 
@@ -265,6 +313,6 @@ for (const item of cases) {
     if (item.stderr !== undefined) {
       assert.equal(Buffer.concat(stderr).toString(), item.stderr)
     }
-    if (item.result !== undefined) assert.deepEqual(result, item.result)
+    if (item.result !== undefined) assert.deepEqual(result ?? null, item.result)
   })
 }

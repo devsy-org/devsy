@@ -21,7 +21,7 @@ const (
 	workspacePlanFile = toolsDir + "/plan.json"
 	hostPlanFile      = "goal-plan.json"
 	workspaceIDLength = 36
-	hashSuffixLength  = 7
+	hashSuffixLength  = 13
 	planTaskName      = "plan"
 	agentCommand      = "agent"
 	workspaceCommand  = "workspace"
@@ -277,11 +277,10 @@ func (l *loop) taskResult(task devsyTask) agentResult {
 
 func (l *loop) workspaceName(suffix string) string {
 	id := strings.NewReplacer(".", "-", "_", "-").Replace(l.task.ID)
-	if id != l.task.ID || len(id) > workspaceIDLength {
-		sum := sha256.Sum256([]byte(l.task.ID))
-		kept := min(len(id), workspaceIDLength-hashSuffixLength)
-		id = strings.Trim(id[:kept], "-") + "-" + hex.EncodeToString(sum[:3])
-	}
+	scope := l.stateDir + "\x00" + l.task.ID
+	sum := sha256.Sum256([]byte(scope))
+	kept := min(len(id), workspaceIDLength-hashSuffixLength)
+	id = strings.Trim(id[:kept], "-") + "-" + hex.EncodeToString(sum[:6])
 	return "goal-" + id + "-" + suffix
 }
 
@@ -335,13 +334,13 @@ func (l *loop) planInWorkspace(ctx context.Context, logPath string) (result, err
 		return result{}, err
 	}
 	s := session{l: l, dir: l.baseDir, logDir: logDir, prefix: "planner-"}
-	if l.task.Workspace.limited() {
+	if l.task.Workspace.limited() || l.task.Workspace.CheckProvider != "" {
 		s.workspace = l.workspaceName("p")
 		defer func() {
 			_, _ = s.step(context.WithoutCancel(ctx), "delete", commandTimeout,
 				workspaceCommand, "delete", s.workspace, forceFlag)
 		}()
-		if err := s.startLimited(ctx); err != nil {
+		if err := s.startPlannerWorkspace(ctx); err != nil {
 			return result{}, err
 		}
 	} else {
@@ -391,12 +390,21 @@ func (l *loop) workspacePlan(ctx context.Context, before string, logs result) (r
 }
 
 func (l *loop) devsyCommand(args ...string) string {
+	return l.providerCommand(l.task.Workspace.Provider, args...)
+}
+
+func (l *loop) checkCommand(args ...string) string {
+	w := l.task.Workspace
+	return l.providerCommand(cmp.Or(w.CheckProvider, w.Provider), args...)
+}
+
+func (l *loop) providerCommand(provider string, args ...string) string {
 	quoted := []string{"DEVSY_CONTEXT=", "DEVSY_PROVIDER=", quote(l.devsyBinary())}
 	if l.task.Workspace.Context != "" {
 		quoted = append(quoted, "--context", quote(l.task.Workspace.Context))
 	}
-	if l.task.Workspace.Provider != "" {
-		quoted = append(quoted, "--provider", quote(l.task.Workspace.Provider))
+	if provider != "" {
+		quoted = append(quoted, "--provider", quote(provider))
 	}
 	for _, arg := range args {
 		quoted = append(quoted, quote(arg))
@@ -407,7 +415,7 @@ func (l *loop) devsyCommand(args ...string) string {
 func (l *loop) deleteWorkspace(ctx context.Context, dir, workspace string) {
 	_, _ = runShell(ctx, command{
 		dir:     dir,
-		run:     l.devsyCommand(workspaceCommand, "delete", workspace, forceFlag),
+		run:     l.checkCommand(workspaceCommand, "delete", workspace, forceFlag),
 		timeout: commandTimeout,
 	})
 	delete(l.workspaces, dir)
@@ -421,7 +429,7 @@ func (l *loop) checkWorkspace(ctx context.Context, c command) (string, error) {
 	l.workspaces[c.dir] = workspace
 	res, err := runShell(ctx, command{
 		dir: c.dir,
-		run: l.devsyCommand(l.upArgs(c.dir, workspace)...),
+		run: l.checkCommand(l.upArgs(c.dir, workspace)...),
 		logPath: filepath.Join(
 			filepath.Dir(c.logPath),
 			"workspace-check-up.log",
@@ -446,7 +454,7 @@ func (l *loop) projectShell(ctx context.Context, c command) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	c.run = l.devsyCommand(
+	c.run = l.checkCommand(
 		workspaceCommand,
 		"exec",
 		workspace,

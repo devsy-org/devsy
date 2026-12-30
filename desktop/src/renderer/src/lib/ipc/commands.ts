@@ -25,7 +25,12 @@ import type {
   AgentTaskStartRequest,
 } from "$shared/agent-tasks.js"
 import type { AppNavigationAcknowledgment } from "$shared/app-route.js"
-import type { CompareStartRequest, Comparison } from "$shared/compare.js"
+import type {
+  CompareCheckRequest,
+  CompareCheckResult,
+  CompareStartRequest,
+  Comparison,
+} from "$shared/compare.js"
 import type { ExpiryChoice, ExpiryPrompt } from "$shared/expiry.js"
 import type {
   LinuxDesktopIntegrationResult,
@@ -37,6 +42,7 @@ import type {
   ProviderIconReply,
   ProviderIconRequest,
 } from "$shared/provider-icon.js"
+import type { StartupPlan, StartupPlanRequest } from "$shared/startup-plan.js"
 import type {
   LatestRunHooks,
   LogIndexResponse,
@@ -72,6 +78,12 @@ function unwrapEnvelope(result: CommandEnvelope): void {
   }
   if (result.cliError) err.cliError = result.cliError
   throw err
+}
+
+export function workspaceStartupPlan(
+  request: StartupPlanRequest,
+): Promise<StartupPlan> {
+  return invoke("workspace_startup_plan", { ...request })
 }
 
 // Workspace commands
@@ -763,8 +775,15 @@ export async function compareDiff(
   name: string,
   candidate: string,
   other?: string,
+  tree?: string,
 ): Promise<string> {
-  return invoke<string>("compare_diff", { name, candidate, other })
+  return invoke<string>("compare_diff", { name, candidate, other, tree })
+}
+
+export async function compareCheck(
+  request: CompareCheckRequest,
+): Promise<CompareCheckResult> {
+  return invoke<CompareCheckResult>("compare_check", { ...request })
 }
 
 export async function compareLog(name: string): Promise<string> {
@@ -787,8 +806,9 @@ export async function compareResume(
 export async function compareKeep(
   name: string,
   candidate: string,
+  tree: string,
 ): Promise<void> {
-  return invoke<void>("compare_keep", { name, candidate })
+  return invoke<void>("compare_keep", { name, candidate, tree })
 }
 
 export async function compareAnswer(
@@ -859,8 +879,9 @@ export async function agentTaskStop(
 export async function agentTaskDiscard(
   workspace: string,
   name: string,
+  reviewId: string,
 ): Promise<void> {
-  return invoke<void>("agent_task_discard", { workspace, name })
+  return invoke<void>("agent_task_discard", { workspace, name, reviewId })
 }
 
 export async function agentTaskKeep(

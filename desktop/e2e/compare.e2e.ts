@@ -9,7 +9,13 @@ const STATE = join(tmpdir(), "devsy-mock-compare.json")
 const PROVIDERS_STATE = join(tmpdir(), "devsy-mock-state.json")
 
 interface MockState {
-  comparisons: Record<string, { pid: number }>
+  comparisons: Record<
+    string,
+    {
+      pid: number
+      candidates: Array<{ id: string; tree?: string; branch?: string }>
+    }
+  >
   release: boolean
 }
 
@@ -78,6 +84,27 @@ test.describe("Compare agents", () => {
     app = undefined
   })
 
+  test("rechecks a reviewed candidate only when requested", async () => {
+    await start(page, "Recheck change")
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "0 of 2 finished",
+    )
+    release()
+    await expect(page.locator('[data-slot="diff-view"]')).toContainText("Hello")
+    const form = page.getByRole("form", { name: "Recheck candidate" })
+    await form.getByLabel("Provider").selectOption({ index: 1 })
+    await form.getByLabel("Test command").fill("npm test")
+    await form.getByRole("button", { name: "Run recheck" }).click()
+    await expect(form.getByRole("status")).toContainText("Passed on")
+    await form.getByLabel("Test command").fill("npm run check")
+    await expect(form.getByRole("status")).toHaveCount(0)
+    expect(
+      mockState().comparisons["recheck-change"].candidates.every(
+        (entry) => !entry.branch,
+      ),
+    ).toBe(true)
+  })
+
   test("starts a comparison, shows the change and keeps one result", async () => {
     await start(page, "Say hello")
     await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
@@ -97,6 +124,53 @@ test.describe("Compare agents", () => {
     await expect(dialog).toBeHidden()
     await expect(page.locator('[data-slot="compare-kept"]')).toContainText(
       "compare/say-hello-claude",
+    )
+  })
+
+  test("refuses a changed tree and requires another review", async () => {
+    await start(page, "Review again")
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "0 of 2 finished",
+    )
+    release()
+    await expect(page.locator('[data-slot="diff-view"]')).toContainText("Hello")
+    const candidate = page.locator('[data-candidate="claude"]')
+    await candidate.getByRole("button", { name: "Keep this one" }).click()
+    const state = mockState()
+    const changed = state.comparisons["review-again"].candidates.find(
+      (entry) => entry.id === "claude",
+    )
+    if (!changed) throw new Error("Missing comparison candidate")
+    changed.tree = "b".repeat(40)
+    writeFileSync(STATE, JSON.stringify(state))
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Keep", exact: true })
+      .click()
+    await expect(
+      candidate.getByRole("button", { name: "Keep this one" }),
+    ).toBeDisabled()
+    expect(
+      mockState().comparisons["review-again"].candidates.find(
+        (entry) => entry.id === "claude",
+      )?.branch,
+    ).toBeUndefined()
+    await page.reload()
+    await expect(page.locator('[data-slot="diff-view"]')).toContainText("Hello")
+    await expect(
+      candidate.getByRole("button", { name: "View change" }),
+    ).toBeEnabled()
+    await candidate.getByRole("button", { name: "View change" }).click()
+    await expect(
+      candidate.getByRole("button", { name: "Keep this one" }),
+    ).toBeEnabled()
+    await candidate.getByRole("button", { name: "Keep this one" }).click()
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Keep", exact: true })
+      .click()
+    await expect(page.locator('[data-slot="compare-kept"]')).toContainText(
+      "compare/review-again-claude",
     )
   })
 

@@ -8,6 +8,7 @@ import type {
 } from "$lib/types/index.js"
 
 const workspaceUp = vi.fn()
+const workspaceStartupPlan = vi.fn()
 const workspaceRefresh = vi.fn()
 const providerProfiles = vi.fn().mockResolvedValue([])
 const onCommandProgress = vi.fn()
@@ -18,6 +19,7 @@ const latestHooks = vi.hoisted(() =>
 )
 vi.mock("$lib/ipc/commands.js", () => ({
   workspaceUp: (...args: unknown[]) => workspaceUp(...args),
+  workspaceStartupPlan: (...args: unknown[]) => workspaceStartupPlan(...args),
   workspaceRefresh: (...args: unknown[]) => workspaceRefresh(...args),
   providerProfiles: (...args: unknown[]) => providerProfiles(...args),
   openDirectoryDialog: vi.fn(),
@@ -128,6 +130,7 @@ function getCreateButton(): HTMLButtonElement {
 describe("WorkspaceWizard", () => {
   beforeEach(() => {
     workspaceUp.mockReset()
+    workspaceStartupPlan.mockReset()
     workspaceRefresh.mockReset().mockResolvedValue(undefined)
     onCommandProgress.mockReset()
     onWorkspaceStatus.mockReset()
@@ -163,6 +166,62 @@ describe("WorkspaceWizard", () => {
   afterEach(() => {
     vi.clearAllMocks()
     document.body.innerHTML = ""
+  })
+
+  it("discards a pending local preview after the source changes", async () => {
+    providers.set([makeProvider("docker")])
+    const { promise, resolve } = Promise.withResolvers<unknown>()
+    workspaceStartupPlan.mockReturnValue(promise)
+    const { getByLabelText, getByRole, queryByText, unmount } = render(
+      WorkspaceWizard,
+      { props: { open: true } },
+    )
+    await flushAsync()
+    await fireEvent.click(getByLabelText("Local Directory"))
+    await fireEvent.input(getByLabelText("Local Directory *"), {
+      target: { value: "/first" },
+    })
+    await fireEvent.click(getByRole("button", { name: "Preview startup" }))
+    expect(workspaceStartupPlan).toHaveBeenCalledWith({
+      folder: "/first",
+      config: undefined,
+    })
+    expect(workspaceUp).not.toHaveBeenCalled()
+    await fireEvent.input(getByLabelText("Local Directory *"), {
+      target: { value: "/second" },
+    })
+    resolve({
+      source: "stale",
+      hostRequirements: {},
+      privileged: false,
+      capabilities: [],
+      mountKinds: [],
+      lifecycle: [],
+      waitFor: "onCreateCommand",
+      otherAccessDeclared: false,
+    })
+    await flushAsync()
+    expect(queryByText("Source: stale")).toBeNull()
+    unmount()
+  })
+
+  it("keeps creation available when preview is unsupported", async () => {
+    providers.set([makeProvider("docker")])
+    workspaceStartupPlan.mockRejectedValue(new Error("unknown command"))
+    const { getByLabelText, getByRole, unmount } = render(WorkspaceWizard, {
+      props: { open: true },
+    })
+    await flushAsync()
+    await fireEvent.click(getByLabelText("Local Directory"))
+    await fireEvent.input(getByLabelText("Local Directory *"), {
+      target: { value: "/project" },
+    })
+    await fireEvent.click(getByRole("button", { name: "Preview startup" }))
+    await flushAsync()
+    expect(getByRole("alert").textContent).toContain("update your CLI")
+    expect(getCreateButton().disabled).toBe(false)
+    expect(workspaceUp).not.toHaveBeenCalled()
+    unmount()
   })
 
   it("shows one form and picks the only provider without asking", async () => {

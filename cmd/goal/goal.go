@@ -107,6 +107,7 @@ type runCmd struct {
 	releaseUnasked    bool
 	workspaceContext  string
 	workspaceProvider string
+	checkProvider     string
 }
 
 func NewRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -118,6 +119,9 @@ func NewRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Example: example,
 		Args:    cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
+			if c.Flags().Changed(checkProviderFlag) && cmd.checkProvider == "" {
+				return errors.New("--check-provider requires a provider name")
+			}
 			ctx, cancel := up.WithSignals(c.Context())
 			defer cancel()
 			return cmd.run(ctx, globalFlags, c.OutOrStdout(), c.ErrOrStderr())
@@ -162,6 +166,8 @@ func (cmd *runCmd) goalFlags(c *cobra.Command) {
 	f.StringArrayVar(&cmd.paths, "path", nil, "Path the change must stay inside")
 }
 
+const checkProviderFlag = "check-provider"
+
 func (cmd *runCmd) runFlags(c *cobra.Command) {
 	f := c.Flags()
 	f.StringArrayVar(&cmd.passEnv, "pass-env", nil,
@@ -190,6 +196,12 @@ func (cmd *runCmd) runFlags(c *cobra.Command) {
 		"Context for generated writer and check workspaces")
 	f.StringVar(&cmd.workspaceProvider, "workspace-provider", "",
 		"Provider for generated writer and check workspaces")
+	f.StringVar(
+		&cmd.checkProvider,
+		checkProviderFlag,
+		"",
+		"Override the provider for project tests and builds only",
+	)
 	f.BoolVar(&cmd.fresh, "fresh", false, "Ignore a saved result for this task")
 	f.IntVar(&cmd.maxMinutes, "max-minutes", 0, "Stop and ask when the run has taken this long")
 	f.Float64Var(&cmd.maxCost, "max-cost", 0,
@@ -299,6 +311,12 @@ func (cmd *runCmd) stateDir() (string, error) {
 }
 
 func (cmd *runCmd) configureWorkspaces(task *goal.Task, globalFlags *flags.GlobalFlags) error {
+	if cmd.checkProvider != "" {
+		if task.Workspace == nil || cmd.onThisMachine {
+			return errors.New("--check-provider needs generated workspaces")
+		}
+		task.Workspace.CheckProvider = cmd.checkProvider
+	}
 	if task.Workspace != nil {
 		if cmd.workspaceProvider != "" {
 			task.Workspace.Provider = cmd.workspaceProvider

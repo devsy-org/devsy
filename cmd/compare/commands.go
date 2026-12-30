@@ -72,8 +72,30 @@ func (s *session) list() error {
 	return err
 }
 
+const requireTreeFlag = "require-tree"
+
+func requireTree(cmd *cobra.Command, candidate *compare.Candidate) error {
+	if !cmd.Flags().Changed(requireTreeFlag) {
+		return nil
+	}
+	tree, err := cmd.Flags().GetString(requireTreeFlag)
+	if err != nil {
+		return err
+	}
+	if (len(tree) != 40 && len(tree) != 64) || !batch.IsObject(tree) {
+		return errors.New("--require-tree needs a full Git tree ID from comparison status")
+	}
+	if candidate.Unsaved || candidate.Tree != tree {
+		return fmt.Errorf(
+			"candidate %s no longer matches the requested tree; review it again",
+			candidate.ID,
+		)
+	}
+	return nil
+}
+
 func newDiffCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "diff <name> <candidate> [other-candidate]",
 		Short: "Show one candidate's change, or the difference between two candidates",
 		Args:  cobra.RangeArgs(2, 3),
@@ -88,6 +110,9 @@ func newDiffCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			}
 			candidate, err := comparison.Candidate(args[1])
 			if err != nil {
+				return err
+			}
+			if err := requireTree(c, candidate); err != nil {
 				return err
 			}
 			var other *compare.Candidate
@@ -108,6 +133,9 @@ func newDiffCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			return err
 		},
 	}
+	cmd.Flags().
+		String(requireTreeFlag, "", "Require the first candidate to have this saved Git tree ID")
+	return cmd
 }
 
 func newAnswerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -182,6 +210,9 @@ they are.`,
 			if err != nil {
 				return err
 			}
+			if err := requireTree(c, candidate); err != nil {
+				return err
+			}
 			if err := s.store.Keep(c.Context(), comparison, candidate, request); err != nil {
 				return err
 			}
@@ -202,6 +233,8 @@ they are.`,
 			return err
 		},
 	}
+	cmd.Flags().
+		String(requireTreeFlag, "", "Keep only if the candidate still has this saved Git tree ID")
 	cliflags.Add(cmd,
 		cliflags.String(&request.Branch, names.Branch, "",
 			"Name of the new branch (default compare/<name>-<candidate>)"),

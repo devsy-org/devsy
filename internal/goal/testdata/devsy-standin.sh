@@ -27,7 +27,10 @@ if [ "$operation" = 'workspace exec' ] && [ "$1" = 'source-workspace' ]; then
     cd "$GOAL_SOURCE_DIR"
 else
     test "$context" = "${GOAL_WORKSPACE_CONTEXT:-}"
-    test "$provider" = "${GOAL_WORKSPACE_PROVIDER:-}"
+    case " $* " in
+        *-c[0-9]' '*) test "$provider" = "${GOAL_CHECK_PROVIDER:-${GOAL_WORKSPACE_PROVIDER:-}}" ;;
+        *) test "$provider" = "${GOAL_WORKSPACE_PROVIDER:-}" ;;
+    esac
 fi
 state=.git/goal-tools
 case "$operation" in

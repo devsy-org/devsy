@@ -24,7 +24,10 @@ const (
 	recordFile      = "record.json"
 )
 
-var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+var (
+	idPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	providerPattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+)
 
 func LoadTask(path string) (Task, error) {
 	var task Task
@@ -44,6 +47,10 @@ func missingField(task Task) bool {
 }
 
 func agentsNeedCommands(task Task) string {
+	if w := task.Workspace; w != nil && w.CheckProvider != "" &&
+		!providerPattern.MatchString(w.CheckProvider) {
+		return "invalid check provider name"
+	}
 	onHost := task.Workspace == nil || task.Workspace.AgentsOnHost
 	switch {
 	case !onHost:
@@ -270,7 +277,7 @@ func (p *prepared) startRecord(ctx context.Context) (kept, pending *Record, err 
 }
 
 func (p prepared) reuseRecord() (kept, pending *Record, err error) {
-	verdict, err := verifyRecord(p.dir, p.previous)
+	verdict, err := verifyRecord(folderEvidence(p.dir), p.previous)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -399,6 +406,9 @@ func (p prepared) work(ctx context.Context) (*Record, error) {
 		trustSource: p.trustSource, trustErr: p.trustErr, previous: p.previous,
 	}
 	record.Writer = run.writerName()
+	if p.task.Workspace != nil {
+		record.CheckProvider = p.task.Workspace.CheckProvider
+	}
 	if p.opts.Fresh {
 		_ = os.Remove(journalPath(p.stateDir, p.task.ID))
 	}
@@ -501,14 +511,22 @@ type fileDigest struct {
 	missing bool
 }
 
-func evidenceProblems(dir string, record *Record) []string {
+type evidenceHash func(string) (string, error)
+
+func folderEvidence(dir string) evidenceHash {
+	return func(path string) (string, error) {
+		return hashFile(filepath.Join(dir, path))
+	}
+}
+
+func evidenceProblems(digest evidenceHash, record *Record) []string {
 	problems := []string{}
 	observed := make(map[string]fileDigest)
 	for _, gate := range record.Gates {
 		for _, item := range gate.Evidence {
 			file, found := observed[item.Path]
 			if !found {
-				sum, err := hashFile(filepath.Join(dir, item.Path))
+				sum, err := digest(item.Path)
 				file = fileDigest{sum: sum, missing: err != nil}
 				observed[item.Path] = file
 			}
@@ -538,14 +556,14 @@ func Verify(dir string) (Verification, error) {
 	if err != nil {
 		return Verification{}, err
 	}
-	return verifyRecord(dir, record)
+	return verifyRecord(folderEvidence(dir), record)
 }
 
-func verifyRecord(dir string, record *Record) (Verification, error) {
+func verifyRecord(digest evidenceHash, record *Record) (Verification, error) {
 	if record.ID == "" || record.Outcome == "" {
 		return Verification{}, errors.New("evidence record must contain an id and outcome")
 	}
-	problems := evidenceProblems(dir, record)
+	problems := evidenceProblems(digest, record)
 	if record.Outcome == OutcomeDelivered {
 		problems = appendDeliveryProblems(record, problems)
 	}

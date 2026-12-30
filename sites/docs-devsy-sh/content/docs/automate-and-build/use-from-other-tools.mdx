@@ -58,6 +58,10 @@ The result covers `workspace up`. Later lifecycle hooks can still be running.
 Use `devsy workspace logs --source setup --run "$run_id"` with the returned
 `runId` when you need the hook results.
 
+For one machine-readable verdict without the logs, run `devsy workspace setup-status <workspace> --run "$run_id" --timeout 5m --result-format json`. Use the exact `runId` from `workspace up`. Omitting the timeout or passing zero checks once. A positive timeout waits for capture to finish. Expiry stops the wait, not the setup.
+
+Require exit 0 and `passed: true`. The verdict includes `runId`, `commandState`, `captureState`, `complete`, and two lists of invocation IDs: `failed` (including canceled steps) and `unresolved`. A skipped hook does not by itself fail setup. A failed command, incomplete capture, failed hook or unresolved step returns a nonzero exit with the verdict. A lookup error, interruption or timeout can leave no verdict. Do not resubmit work just because setup is still pending.
+
 ## Follow changes
 
 Instead of asking for the status again and again, keep one process running and read what changes. This needs Devsy 1.38.0 or later.
@@ -135,9 +139,13 @@ devsy --result-format json agent keep <id> fix --branch agent/fix --source <loca
 
 `start`, `answer` and `keep` print one task object. `status` prints a list of them. The `status` field of a task is `running`, `waiting`, `done`, `failed`, `no_login`, `stopped` or `interrupted`. A `waiting` task has a `question` and a `questionId`, and may list `options`. Pass the ID to `agent answer --question-id` (`question_id` in MCP) to have a reply to an older question refused. If the workspace helper cannot check the ID, Devsy refuses the reply. Run `devsy workspace up <workspace>` to update the helper.
 
+To approve a specific change, run `devsy --result-format json agent review <id> fix` on an inactive task. Show the returned `diff`. Once approved, pass the same response's `id` to `agent keep <id> fix --review-id=<review-id>` or `agent discard <id> fix --review-id=<review-id>`. The `state` object describes the task. If the diff exceeds 200 KiB, the response contains a preview and no `id`. Stop there. If the task, turn or files change, get a fresh review and ask for approval again. Never retry without the flag. An older helper may need `devsy workspace up <id>` first.
+
+A successful `discard` prints a list containing one task object with `discarded: true`. The workspace keeps the discarded result at `refs/devsy/agent-tasks/<task>/discarded`. With `--review-id`, you must name the task and supply a nonempty ID.
+
 `keep --branch` brings the branch to your local repository, also from a remote machine or a workspace made from a Git URL, and `deliveredTo` says where. Then [`devsy branch merge`](../coding-agents/land-agent-results) can take it.
 
-The same calls are [MCP tools](./mcp-server) (`agent_start`, `agent_status`, `agent_answer`, `agent_review`, `agent_keep`) and methods of the [SDKs](./go-sdk#agent-tasks). The MCP tools pass only the built-in agents' sign-in variables to an agent.
+Start, status, answer, review and keep are also [MCP tools](./mcp-server) (`agent_start`, `agent_status`, `agent_answer`, `agent_review`, `agent_keep`) and methods of the [SDKs](./go-sdk#agent-tasks). The MCP tools pass only the built-in agents' sign-in variables to an agent.
 
 ### Wait for a task
 
@@ -156,6 +164,8 @@ wait exits nonzero. Pass `--result-format text` for the previous behavior:
 no task on stdout, and interrupting the wait exits successfully.
 
 ## Verify a goal's evidence
+
+To verify a goal from its local Git evidence ref instead of a state folder, run `devsy agent verify <repository> --from-git <goal-id> --result-format json --no-status`. It uses the same verdict, exit codes and delivery checks. A missing ref or a record for another ID is an operational error. No fetch, checkout or live check runs.
 
 From Devsy 1.39.0, use `agent verify` with the `evidenceDir` returned by
 [`agent run`](../coding-agents/deliver-a-goal):

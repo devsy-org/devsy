@@ -164,6 +164,31 @@ function statusEnvelope(phase: string, step?: string) {
   })
 }
 
+describe("workspace startup preview", () => {
+  it("runs only config plan with the selected folder and config", async () => {
+    handlers.clear()
+    const { calls } = setup()
+    const handler = handlers.get("workspace_startup_plan")
+    if (!handler) throw new Error("workspace_startup_plan not registered")
+    await handler(
+      {},
+      { folder: "/project", config: ".devcontainer/custom.json" },
+    )
+    await handler({}, { folder: "/other" })
+    expect(calls).toEqual([
+      [
+        "config",
+        "plan",
+        "--workspace-folder",
+        "/project",
+        "--config",
+        ".devcontainer/custom.json",
+      ],
+      ["config", "plan", "--workspace-folder", "/other"],
+    ])
+  })
+})
+
 describe("workspace_up detached task tracking", () => {
   beforeEach(() => {
     vi.stubEnv("ELECTRON_RENDERER_URL", "")

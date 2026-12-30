@@ -37,6 +37,7 @@ Import it as `devsy "github.com/devsy-org/devsy/sdk/go"`. A runnable program is 
 | `Create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
 | `Start`, `Stop`, `Delete` | Change an existing workspace |
 | `Status`, `List` | Read state |
+| `SetupStatus` | [Check the setup verdict for an exact `Workspace.RunID`](../README.md#check-a-workspaces-setup) |
 | `Exec`, `Output` | Run a command, with separate stdin, stdout and stderr |
 | `CopyTo`, `CopyFrom` | Copy a file or folder in or out |
 | `Terminal` | Get an `*exec.Cmd` for an interactive shell |
@@ -53,6 +54,13 @@ local Git repository (experimental). `CompareStatus`, `CompareAnswer`,
 `CompareDiff`, `CompareKeep`, and `CompareDelete` work on the result. When a
 candidate does not finish, `Compare` returns the comparison and an error.
 
+Set `CompareOptions.CandidateProviders` to a map from candidate IDs to installed
+provider names, for example `map[string]string{"claude": "docker", "codex": "remote"}`.
+For multiple tries, use IDs such as `claude-2`. Candidates without an override
+use `CompareOptions.Provider` or the CLI default. `Candidate.Provider` is empty
+if the CLI did not report it. Overrides require a CLI that supports
+`--candidate-provider`. A rejected mapping returns an error without retrying.
+
 `AgentStart` starts an agent that keeps working in a running workspace after the
 call returns (experimental). `AgentStatus` reads how it goes, `AgentAnswer`
 answers its question, `AgentDiff` shows what it changed and `AgentKeep` keeps the
@@ -63,6 +71,36 @@ result, with `Branch` also as a git branch in your local repository, ready for
 agent process exit code. Both are `*int` and are `nil` when the CLI does not
 report them. Check `Status` before acting. A task can still need an answer
 when its process exits with `0`.
+
+## Fork a workspace
+
+Call `client.Fork(ctx, devsy.ForkOptions{Source: source, ID: newID, Provider: provider, Folder: folder, Commit: commit})`
+with a running source, an unused workspace ID, and a new local folder whose parent
+already exists. Supply an installed target provider and the source's full lowercase
+40- or 64-character Git commit ID. The SDK resolves relative folders from the
+caller's working directory and checks the returned ID, provider, folder and commit.
+Use a CLI that supports `devsy workspace fork --result-format=json`. The SDK
+returns CLI errors without retrying; a failed startup can leave the checkout behind.
+
+## Recheck a saved candidate
+
+```go
+result, err := client.CompareCheck(ctx, "demo", "a", devsy.CompareCheckOptions{
+	Provider:    "incus",
+	TestCommand: "make test",
+	Timeout:     2 * time.Minute,
+})
+```
+
+This runs the test command against the saved tree in a fresh workspace on the
+named provider. It does not rerun the agent or keep a branch. A zero `Timeout`
+uses the CLI default. The result identifies the comparison, candidate, tree and
+provider, and reports `Passed`.
+
+A failed check can return `result.Passed == false` alongside a CLI error. If the
+CLI cannot run the check, or its reply is invalid or does not match the request,
+there is no result. Treat the check as passed only if `err == nil`. The SDK does
+not retry. This needs a CLI that supports JSON `devsy agent compare check`.
 
 ## Verify a goal
 

@@ -43,6 +43,7 @@ A runnable program is in [examples/quickstart.ts](examples/quickstart.ts):
 | `create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
 | `start`, `stop`, `delete` | Change an existing workspace |
 | `status`, `list` | Read state |
+| `setupStatus` | [Check the setup verdict for an exact `workspace.runId`](../README.md#check-a-workspaces-setup) |
 | `exec`, `output` | Run a command, with separate stdin, stdout and stderr |
 | `copyTo`, `copyFrom` | Copy a file or folder in or out |
 | `terminal` | Get the command and arguments for an interactive shell |
@@ -58,6 +59,13 @@ local Git repository (experimental). `compareStatus`, `compareAnswer`,
 candidate does not finish, `compare` throws a `DevsyError` whose `comparison`
 holds the result.
 
+Set `candidateProviders` to a map from candidate IDs to installed provider names,
+for example `{ claude: "docker", codex: "remote" }`. For multiple tries, use IDs
+such as `claude-2`. Candidates without an override use the comparison's `provider`
+option or the CLI default. `candidate.provider` is `undefined` if the CLI did not
+report it. Overrides require a CLI that supports `--candidate-provider`.
+A rejected mapping returns an error without retrying.
+
 `agentStart` starts an agent that keeps working in a running workspace after the
 call returns (experimental). `agentStatus` reads how it goes, `agentAnswer`
 answers its question, `agentDiff` shows what it changed and `agentKeep` keeps the
@@ -68,6 +76,37 @@ result, with `branch` also as a git branch in your local repository, ready for
 agent process exit code. Both are `undefined` when the CLI does not report them.
 Check `status` before acting. A task can still need an answer when its
 process exits with `0`.
+
+## Fork a workspace
+
+Call `await client.fork({ source, id, provider, folder, commit, signal })` with a
+running source, an unused workspace ID, and a new local folder whose parent already
+exists. Supply an installed target provider and the source's full lowercase 40- or
+64-character Git commit ID. The SDK resolves relative folders from the caller's
+working directory and checks the returned ID, provider, folder and commit.
+Use a CLI that supports `devsy workspace fork --result-format=json`. The SDK
+throws CLI errors without retrying; a failed startup can leave the checkout behind.
+
+## Recheck a saved candidate
+
+```ts
+const result = await client.compareCheck("demo", "a", {
+  provider: "incus",
+  testCommand: "make test",
+  timeoutMs: 120_000,
+})
+```
+
+This runs the test command against the saved tree in a fresh workspace on the
+named provider. It does not rerun the agent or keep a branch. Omit `timeoutMs` or
+set it to zero to use the CLI default. The result identifies the comparison,
+candidate, tree and provider, and reports `passed`.
+
+A failed check rejects with a CLI error (`DevsyError` or `ExitError`) whose
+`checkResult` can contain a result with `passed: false`. If the CLI cannot run
+the check, or its reply is invalid or does not match the request, there is no
+result. The SDK does not retry. This needs a CLI that supports JSON
+`devsy agent compare check`.
 
 ## Verify a goal
 

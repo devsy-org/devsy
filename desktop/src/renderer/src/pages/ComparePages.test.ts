@@ -7,6 +7,7 @@ import {
 } from "@testing-library/svelte"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  compareCheck,
   compareDiff,
   compareKeep,
   compareList,
@@ -15,13 +16,14 @@ import {
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
 import { providers, providersLoading } from "$lib/stores/providers.js"
-import type { Comparison } from "$shared/compare.js"
+import type { CompareCheckResult, Comparison } from "$shared/compare.js"
 import CompareDetailPage from "./CompareDetailPage.svelte"
 import ComparePage from "./ComparePage.svelte"
 
 vi.mock("$lib/ipc/commands.js", () => ({
   compareList: vi.fn(),
   compareStatus: vi.fn(),
+  compareCheck: vi.fn(),
   compareDiff: vi.fn(),
   compareStart: vi.fn(),
   compareKeep: vi.fn(),
@@ -57,6 +59,7 @@ const finished: Comparison = {
       agent: "quick",
       try: 1,
       state: "changed",
+      tree: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       files: 1,
       insertions: 2,
       deletions: 1,
@@ -75,7 +78,7 @@ const finished: Comparison = {
 
 describe("compare screens", () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     providers.set([
       { name: "docker", isDefault: true, state: { initialized: true } },
     ] as never)
@@ -145,7 +148,12 @@ describe("compare screens", () => {
     expect(screen.getByText("remote")).toBeTruthy()
     expect(screen.getByText("docker")).toBeTruthy()
     await waitFor(() =>
-      expect(compareDiff).toHaveBeenCalledWith("tax", "quick", undefined),
+      expect(compareDiff).toHaveBeenCalledWith(
+        "tax",
+        "quick",
+        undefined,
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      ),
     )
     expect(await screen.findByText("+added line")).toBeTruthy()
     expect(
@@ -153,17 +161,253 @@ describe("compare screens", () => {
     ).toHaveLength(1)
   })
 
+  it("runs only on request and clears the result when inputs change", async () => {
+    vi.mocked(compareCheck).mockResolvedValue({
+      comparison: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      passed: true,
+    })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    expect(compareCheck).not.toHaveBeenCalled()
+    await fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "docker" },
+    })
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "npm test" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    expect(await screen.findByText(/Passed on docker for quick/)).toBeTruthy()
+    expect(compareCheck).toHaveBeenCalledWith({
+      name: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      command: "npm test",
+    })
+    expect(compareKeep).not.toHaveBeenCalled()
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "false" },
+    })
+    expect(screen.queryByText(/Passed on docker for quick/)).toBeNull()
+  })
+
+  it("does not show a discarded or stale check as passing", async () => {
+    const { promise, resolve } = Promise.withResolvers<CompareCheckResult>()
+    vi.mocked(compareCheck).mockReturnValue(promise)
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "docker" },
+    })
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "npm test" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Discard result" }),
+    )
+    resolve({
+      comparison: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      passed: true,
+    })
+    await waitFor(() => expect(screen.queryByText("Checking...")).toBeNull())
+    expect(screen.queryByText(/Passed on docker/)).toBeNull()
+    vi.mocked(compareCheck).mockResolvedValue({
+      comparison: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      passed: true,
+    })
+    vi.mocked(compareStatus).mockResolvedValue({
+      ...finished,
+      candidates: [{ ...finished.candidates[0], tree: "b".repeat(40) }],
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    await waitFor(() =>
+      expect(screen.queryByText(/Passed on docker/)).toBeNull(),
+    )
+    expect(await screen.findByText(/no longer matches/)).toBeTruthy()
+  })
+
+  it("hides checks when viewing two candidates and discards a late result", async () => {
+    const { promise, resolve } = Promise.withResolvers<CompareCheckResult>()
+    vi.mocked(compareCheck).mockReturnValue(promise)
+    vi.mocked(compareStatus).mockResolvedValue({
+      ...finished,
+      candidates: [
+        finished.candidates[0],
+        { ...finished.candidates[0], id: "slow", tree: "b".repeat(40) },
+      ],
+    })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "docker" },
+    })
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "npm test" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    await fireEvent.click(screen.getByRole("button", { name: "slow" }))
+    expect(screen.queryByRole("form", { name: "Recheck candidate" })).toBeNull()
+    resolve({
+      comparison: "tax",
+      candidate: "quick",
+      tree: "a".repeat(40),
+      provider: "docker",
+      passed: true,
+    })
+    await waitFor(() =>
+      expect(compareDiff).toHaveBeenCalledWith(
+        "tax",
+        "quick",
+        "slow",
+        undefined,
+      ),
+    )
+    expect(screen.queryByText(/Passed on docker/)).toBeNull()
+  })
+
+  it("shows failed checks and errors without a pass", async () => {
+    vi.mocked(compareCheck)
+      .mockResolvedValueOnce({
+        comparison: "tax",
+        candidate: "quick",
+        tree: "a".repeat(40),
+        provider: "docker",
+        passed: false,
+      })
+      .mockRejectedValueOnce(new Error("command failed"))
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "docker" },
+    })
+    await fireEvent.input(screen.getByLabelText("Test command"), {
+      target: { value: "false" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    expect(await screen.findByText(/Failed on docker/)).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+    expect(await screen.findByText("command failed")).toBeTruthy()
+    expect(screen.queryByText(/Passed on docker/)).toBeNull()
+  })
+
   it("keeps a candidate only after confirming", async () => {
     vi.mocked(compareKeep).mockResolvedValue()
     render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
     await fireEvent.click(
       await screen.findByRole("button", { name: "Keep this one" }),
     )
     expect(compareKeep).not.toHaveBeenCalled()
     await fireEvent.click(await screen.findByRole("button", { name: "Keep" }))
     await waitFor(() =>
-      expect(compareKeep).toHaveBeenCalledWith("tax", "quick"),
+      expect(compareKeep).toHaveBeenCalledWith(
+        "tax",
+        "quick",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      ),
     )
+  })
+
+  it("invalidates approval after a rejected keep", async () => {
+    vi.mocked(compareKeep).mockRejectedValue(new Error("candidate changed"))
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }))
+    await fireEvent.click(await screen.findByRole("button", { name: "Keep" }))
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "Keep this one",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true),
+    )
+    expect(compareKeep).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not approve an unsupported guarded diff", async () => {
+    vi.mocked(compareDiff)
+      .mockRejectedValueOnce(new Error("unknown flag"))
+      .mockResolvedValue("+visible\n")
+    render(CompareDetailPage, { params: { name: "tax" } })
+    expect(await screen.findByText("+visible")).toBeTruthy()
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Keep this one",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+    expect(compareKeep).not.toHaveBeenCalled()
+  })
+
+  it("does not approve while a guarded diff is loading", async () => {
+    vi.mocked(compareDiff).mockImplementation(() => new Promise(() => {}))
+    render(CompareDetailPage, { params: { name: "tax" } })
+    const button = await screen.findByRole("button", { name: "Keep this one" })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("does not approve a candidate without a saved tree", async () => {
+    vi.mocked(compareStatus).mockResolvedValue({
+      ...finished,
+      candidates: [{ ...finished.candidates[0], tree: undefined }],
+    })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Keep this one",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+  })
+
+  it("clears approval when comparing two candidates", async () => {
+    vi.mocked(compareStatus).mockResolvedValue({
+      ...finished,
+      candidates: [
+        finished.candidates[0],
+        {
+          id: "slow",
+          agent: "slow",
+          try: 1,
+          state: "changed",
+          files: 1,
+          tree: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        },
+      ],
+    })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.click(screen.getByRole("button", { name: "slow" }))
+    await waitFor(() =>
+      expect(compareDiff).toHaveBeenCalledWith(
+        "tax",
+        "quick",
+        "slow",
+        undefined,
+      ),
+    )
+    expect(
+      (
+        screen.getAllByRole("button", {
+          name: "Keep this one",
+        })[0] as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
   })
 
   it("lets the person choose when no provider is the default", async () => {

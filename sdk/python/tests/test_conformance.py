@@ -12,18 +12,50 @@ from typing import Any
 
 import pytest
 
-from devsy_sdk import Client, Comparison, DevsyError, ExitError, PoolSession
+from devsy_sdk import (
+    Client,
+    Comparison,
+    DevsyError,
+    ExitError,
+    ForkOptions,
+    PoolSession,
+)
 from devsy_sdk.client import AgentTask
 
 HERE = Path(__file__).parent
-CASES = json.loads((HERE.parent.parent / "conformance" / "cases.json").read_text())
+CONFORMANCE = HERE.parent.parent / "conformance"
 OPTIONS = {"shareHostCredentials": "share_host_credentials"}
+
+
+def fork_cases() -> list[dict[str, Any]]:
+    path = json.dumps(os.path.abspath("fork checkout"))
+    cases: list[dict[str, Any]] = json.loads(
+        (CONFORMANCE / "fork-cases.json")
+        .read_text()
+        .replace(r"\"@checkout@\"", json.dumps(path)[1:-1])
+        .replace("@checkout@", path[1:-1])
+    )
+    return cases
+
+
+CASES = [
+    *json.loads((CONFORMANCE / "cases.json").read_text()),
+    *json.loads((CONFORMANCE / "setup-status.json").read_text()),
+    *fork_cases(),
+]
 
 Operation = Callable[[Client, dict[str, Any], bytearray], Any]
 
 
-def states(comparison: Comparison) -> dict[str, str]:
-    return {item.id: item.state for item in comparison.candidates}
+def comparison_candidates(comparison: Comparison) -> list[dict[str, str]]:
+    return [
+        {
+            "id": item.id,
+            "state": item.state,
+            **({"provider": item.provider} if item.provider is not None else {}),
+        }
+        for item in comparison.candidates
+    ]
 
 
 def fields(task: AgentTask) -> dict[str, str | int]:
@@ -109,14 +141,33 @@ def agent_review(
     return result
 
 
+def setup_status(
+    client: Client, given: dict[str, Any], _: bytearray
+) -> dict[str, object]:
+    verdict = client.setup_status(
+        given["name"], given.get("runId", ""), wait_timeout_ms=given.get("timeoutMs", 0)
+    )
+    return {
+        "runId": verdict.run_id,
+        "commandState": verdict.command_state,
+        "captureState": verdict.capture_state,
+        "complete": verdict.complete,
+        "passed": verdict.passed,
+        "failed": verdict.failed,
+        "unresolved": verdict.unresolved,
+    }
+
+
 OPERATIONS: dict[str, Operation] = {
     "status": lambda c, i, _: c.status(i["name"]),
+    "setupStatus": setup_status,
     "list": lambda c, i, _: [
         {"name": each.name, "provider": each.provider} for each in c.list()
     ],
     "stop": lambda c, i, _: c.stop(i["name"]),
     "delete": lambda c, i, _: c.delete(i["name"], force=i.get("force", False)),
     "create": create,
+    "fork": lambda c, i, _: asdict(c.fork(ForkOptions(**i))),
     "start": lambda c, i, _: c.start(
         i["name"], trust_source=i.get("trustSource", False)
     ),
@@ -165,7 +216,7 @@ OPERATIONS: dict[str, Operation] = {
         )
     ),
     "agentWait": agent_wait,
-    "compare": lambda c, i, _: states(
+    "compare": lambda c, i, _: comparison_candidates(
         c.compare(
             i["name"],
             i.get("source", ""),
@@ -174,11 +225,22 @@ OPERATIONS: dict[str, Operation] = {
             tries=i.get("tries"),
             test_command=i.get("testCommand"),
             trust_source=i.get("trustSource", False),
+            provider=i.get("provider"),
+            candidate_providers=i.get("candidateProviders"),
         )
     ),
-    "compareStatus": lambda c, i, _: states(c.compare_status(i["name"])),
+    "compareStatus": lambda c, i, _: comparison_candidates(c.compare_status(i["name"])),
     "compareDiff": lambda c, i, _: c.compare_diff(
         i["name"], i.get("candidate", ""), i.get("other")
+    ),
+    "compareCheck": lambda c, i, _: asdict(
+        c.compare_check(
+            i["name"],
+            i.get("candidate", ""),
+            provider=i.get("provider", ""),
+            test_command=i.get("testCommand", ""),
+            check_timeout_ms=i.get("timeoutMs", 0),
+        )
     ),
     "compareKeep": lambda c, i, _: c.compare_keep(
         i["name"], i.get("candidate", ""), i.get("branch")
@@ -198,6 +260,15 @@ def fake(folder: Path) -> str:
     )
     wrapper.chmod(0o755)
     return str(wrapper)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")
+def test_setup_status_preserves_client_timeout(tmp_path: Path) -> None:
+    (tmp_path / "replies.json").write_text(json.dumps([{"delay": 5}]))
+    env = {**os.environ, "FAKE_DEVSY_DIR": str(tmp_path)}
+    client = Client(binary=fake(tmp_path), env=env)
+    with pytest.raises(TimeoutError):
+        client.setup_status("ws", "run-one", wait_timeout_ms=1500, timeout=0.05)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")
@@ -279,7 +350,9 @@ def test_case(case: dict[str, Any], tmp_path: Path) -> None:
     except Exception as error:
         failure = error
         if isinstance(error, DevsyError) and error.comparison:
-            result = states(error.comparison)
+            result = comparison_candidates(error.comparison)
+        elif isinstance(error, DevsyError | ExitError) and error.check_result:
+            result = asdict(error.check_result)
 
     if "error" in case:
         assert failure is not None
@@ -298,5 +371,6 @@ def test_case(case: dict[str, Any], tmp_path: Path) -> None:
                 "containerId": result.container_id,
                 "user": result.user,
                 "folder": result.folder,
+                **({"runId": result.run_id} if result.run_id is not None else {}),
             }
         assert result == case["result"]

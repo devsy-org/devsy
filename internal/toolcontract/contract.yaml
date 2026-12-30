@@ -46,6 +46,9 @@ commands:
   workspace status:
     container-status: bool "true"
     timeout: string "30s"
+  workspace setup-status:
+    run: string ""
+    timeout: duration "0s"
   workspace describe: {}
   workspace operation status: {}
   workspace operation list:
@@ -95,10 +98,18 @@ commands:
     pass-env: stringArray "[]"
   agent diff:
     stat: bool "false"
+  agent review: {}
+  agent discard:
+    review-id: string ""
   agent keep:
+    review-id: string ""
     branch: string ""
     source: string ""
+  agent bundle:
+    require-commit: string ""
+    output: string ""
   agent verify:
+    from-git: string ""
     require-delivered: bool "false"
     require-commit: string ""
   pool list: {}
@@ -184,6 +195,14 @@ mcpTools:
 sshHostSuffix: .devsy
 
 outputs:
+  setupVerdict:
+    runId: string
+    commandState: string
+    captureState: string
+    complete: bool
+    passed: bool
+    failed: array
+    unresolved: array
   upResult:
     kind: string
     outcome: string
@@ -256,7 +275,19 @@ outputs:
     kept: bool?
     keptBranch: string?
     keptCommit: string?
+    discarded: bool?
     deliveredTo: string?
+  agentReview:
+    state: object
+    id: string?
+    diff: string
+  deliveryBundle:
+    id: string
+    commit: string
+    evidenceRef: string
+    evidenceCommit: string
+    branch: string
+    path: string
   agentVerify:
     id: string
     outcome: string

@@ -27,6 +27,7 @@ const (
 	ciSecretName          = "MY_SECRET"
 	noStatusFlag          = "--no-status"
 	resultFormatPlainFlag = "--result-format=plain"
+	resultFormatJSONFlag  = "--result-format=json"
 )
 
 func expectWorkspaceGone(ctx context.Context, f *framework.Framework, name string) {
@@ -214,7 +215,7 @@ var _ = ginkgo.Describe("devsy ci test suite", ginkgo.Label("ci"), ginkgo.Ordere
 		func(ctx context.Context) {
 			tempDir, f := setupCI(initialDir)
 			stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
-				ciCommand, noStatusFlag, "--result-format=json", tempDir,
+				ciCommand, noStatusFlag, resultFormatJSONFlag, tempDir,
 				"--", "sh", "-c", "printf 'json-child'",
 			})
 			framework.ExpectNoError(err)

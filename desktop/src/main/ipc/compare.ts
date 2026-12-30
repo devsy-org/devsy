@@ -1,7 +1,11 @@
 import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { app, dialog, ipcMain } from "electron"
-import type { CompareStartRequest, Comparison } from "../../shared/compare.js"
+import type {
+  CompareCheckRequest,
+  CompareStartRequest,
+  Comparison,
+} from "../../shared/compare.js"
 import {
   compareCandidateIds,
   validateCompareName,
@@ -30,6 +34,12 @@ function id(value: unknown): string {
   if (typeof value !== "string" || !ID_PATTERN.test(value))
     throw new Error("That name is not valid.")
   return value
+}
+
+function treeFlag(tree: unknown): string {
+  if (typeof tree !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(tree))
+    throw new Error("Review the saved change before keeping it.")
+  return `--require-tree=${tree}`
 }
 
 export function compareRunArgs(request: CompareStartRequest): string[] {
@@ -134,7 +144,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     "compare_diff",
     async (
       _event,
-      args: { name: string; candidate: string; other?: string },
+      args: { name: string; candidate: string; other?: string; tree?: string },
     ) => {
       return cli.runRaw([
         "agent",
@@ -143,7 +153,51 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         id(args.name),
         id(args.candidate),
         ...(args.other ? [id(args.other)] : []),
+        ...(args.tree === undefined ? [] : [treeFlag(args.tree)]),
       ])
+    },
+  )
+
+  ipcMain.handle(
+    "compare_check",
+    async (_event, request: CompareCheckRequest) => {
+      const name = id(request.name)
+      const candidate = id(request.candidate)
+      const provider = request.provider
+      if (typeof provider !== "string" || !/^[a-z0-9-]{1,32}$/.test(provider))
+        throw new Error("Choose a valid provider.")
+      const guard = treeFlag(request.tree)
+      if (typeof request.command !== "string" || !request.command.trim())
+        throw new Error("Enter a test command.")
+      const result = await cli.run<unknown>([
+        "agent",
+        "compare",
+        "check",
+        name,
+        candidate,
+        `--test-cmd=${request.command}`,
+        `--provider=${provider}`,
+        guard,
+        "--result-format=json",
+      ])
+      if (!result || typeof result !== "object" || Array.isArray(result))
+        throw new Error("Invalid check result.")
+      const value = result as Record<string, unknown>
+      if (
+        value.comparison !== name ||
+        value.candidate !== candidate ||
+        value.tree !== request.tree ||
+        value.provider !== provider ||
+        typeof value.passed !== "boolean"
+      )
+        throw new Error("The check result does not match the selected change.")
+      return {
+        comparison: name,
+        candidate,
+        tree: request.tree,
+        provider,
+        passed: value.passed,
+      }
     },
   )
 
@@ -198,7 +252,8 @@ export function registerCompareIpc(deps: IpcDependencies): void {
 
   ipcMain.handle(
     "compare_keep",
-    async (_event, args: { name: string; candidate: string }) => {
+    async (_event, args: { name: string; candidate: string; tree: string }) => {
+      const tree = treeFlag(args.tree)
       trackEvent("compare_keep", {})
       await cli.runRaw([
         "agent",
@@ -206,6 +261,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         "keep",
         id(args.name),
         id(args.candidate),
+        tree,
       ])
     },
   )

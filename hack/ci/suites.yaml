@@ -379,6 +379,8 @@ e2e:
 
   # Labels executed by another workflow or intentionally not run in PR CI.
   ungated:
+    - label: incus
+      reason: opt-in Linux tests require a disposable Incus server and KVM for virtual machines
     - label: gh-forwarding
       reason: sub-label that always accompanies the ssh suite label
     - label: env-equals-isolated-home
