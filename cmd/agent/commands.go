@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
@@ -250,12 +251,17 @@ func newReviewCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return tasks.client.printReview(cmd.OutOrStdout(), review)
+			return tasks.client.printReview(cmd.Context(), cmd.OutOrStdout(), ref.Workspace, review)
 		},
 	}
 }
 
-func (c *client) printReview(out io.Writer, review *agenttask.Review) error {
+func (c *client) printReview(
+	ctx context.Context,
+	out io.Writer,
+	ws string,
+	review *agenttask.Review,
+) error {
 	isJSON, err := c.jsonMode()
 	if err != nil {
 		return err
@@ -265,10 +271,53 @@ func (c *client) printReview(out io.Writer, review *agenttask.Review) error {
 	}
 	if review.ID == "" {
 		_, err = fmt.Fprintf(out, "%s\nDiff truncated. No review ID available.\n", review.Diff)
-	} else {
-		_, err = fmt.Fprintf(out, "%s\nReview ID: %s\n", review.Diff, review.ID)
+		return err
 	}
+	if _, err = fmt.Fprintf(out, "%s\nReview ID: %s\n", review.Diff, review.ID); err != nil {
+		return err
+	}
+	if review.Diff == "" || taskGroup(review.State) != inboxReview {
+		return nil
+	}
+	return c.reviewOptions(ctx, out, ws, review)
+}
+
+func (c *client) reviewOptions(
+	ctx context.Context,
+	out io.Writer,
+	ws string,
+	review *agenttask.Review,
+) error {
+	states, err := c.list(ctx, ws)
+	if err != nil || len(states) == 0 || !sameReviewTask(states[0], review.State) {
+		_, err = fmt.Fprintln(
+			out,
+			"Could not confirm this is the newest change. Check devsy inbox before deciding.",
+		)
+		return err
+	}
+	command := func(verb string) string {
+		return shellescape.QuoteCommand([]string{
+			"devsy",
+			"agent",
+			verb,
+			ws,
+			review.State.Name,
+			names.FlagValue(names.ReviewID, review.ID),
+		}) + c.contextFlag()
+	}
+	_, err = fmt.Fprintf(
+		out,
+		"Keep this change: %s\nOr undo all edits since the task started: %s\n",
+		command("keep"),
+		command("discard"),
+	)
 	return err
+}
+
+func sameReviewTask(current, shown *agenttask.State) bool {
+	return current != nil && current.Name == shown.Name && current.Created.Equal(shown.Created) &&
+		current.Turn == shown.Turn && taskGroup(current) == inboxReview
 }
 
 func newKeepCmd(globalFlags *flags.GlobalFlags) *cobra.Command {

@@ -39,18 +39,53 @@ func TestReviewOutput(t *testing.T) {
 	client, _ := testClient()
 	var out bytes.Buffer
 	review := &agenttask.Review{State: &agenttask.State{Name: fixName}, Diff: "+line\n"}
-	require.NoError(t, client.printReview(&out, review))
+	require.NoError(t, client.printReview(t.Context(), &out, "ws", review))
 	require.Contains(t, out.String(), "Diff truncated")
 	client.flags.ResultFormat = "json"
 	out.Reset()
-	require.NoError(t, client.printReview(&out, review))
+	require.NoError(t, client.printReview(t.Context(), &out, "ws", review))
 	require.NotContains(t, out.String(), `"id":`)
 	review.ID = "fix:1:2:tree"
 	out.Reset()
-	require.NoError(t, client.printReview(&out, review))
+	require.NoError(t, client.printReview(t.Context(), &out, "ws", review))
 	var decoded agenttask.Review
 	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
 	require.Equal(t, review, &decoded)
+}
+
+func TestReviewOffersGuardedCommandsOnlyForTheCurrentTurn(t *testing.T) {
+	state := &agenttask.State{Name: fixName, Status: agenttask.StatusDone, Turn: 2, Files: 1}
+	review := &agenttask.Review{State: state, ID: "fix:123:2:tree", Diff: "+line\n"}
+	for _, tc := range []struct {
+		name   string
+		latest *agenttask.State
+		show   bool
+	}{
+		{"current", state, true},
+		{"history", &agenttask.State{Name: otherName, Status: agenttask.StatusDone, Files: 1}, false},
+		{"new turn", &agenttask.State{Name: fixName, Status: agenttask.StatusDone, Turn: 3, Files: 1}, false},
+		{"missing", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := testClient(reply(agenttask.Reply{Tasks: []*agenttask.State{tc.latest}}))
+			c.context = teamContext
+			var out bytes.Buffer
+			require.NoError(t, c.printReview(t.Context(), &out, "ws", review))
+			require.Contains(t, out.String(), "+line")
+			for _, verb := range []string{"keep", "discard"} {
+				command := "devsy agent " + verb
+				if tc.show {
+					require.Contains(
+						t,
+						out.String(),
+						command+" ws fix --review-id=fix:123:2:tree --context=team",
+					)
+				} else {
+					require.NotContains(t, out.String(), command)
+				}
+			}
+		})
+	}
 }
 
 func TestKeepRefusesAnExplicitlyEmptyReviewID(t *testing.T) {

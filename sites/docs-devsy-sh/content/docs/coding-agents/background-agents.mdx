@@ -41,6 +41,8 @@ down when idle also waits for a working agent, for at most 12 hours.
 Run `devsy inbox` to see questions and problems first, then changes to review
 and work in progress. Limit the list to one workspace with `devsy inbox my-workspace`
 or to one group with `--group waiting`, `--group review` or `--group working`.
+For a question, replace `"..."` in the suggested answer command with your reply.
+Keep the question ID and context so the command cannot answer a different question.
 An earlier question stays visible even after a newer task starts. An older edit
 doesn't: the folder may have changed since that task finished. Check any workspace
 listed under **Not checked** separately. [JSON and MCP results](../automate-and-build/use-from-other-tools#find-agent-tasks).
@@ -113,7 +115,9 @@ devsy agent diff my-workspace fix --stat
 devsy agent review my-workspace fix --result-format text
 ```
 
-Read the diff, then set `review_id` to the printed Review ID. If someone edits the files or the task runs again, review it again. Diffs over 200 KiB have no review ID. Plain `keep` without the flag still takes the current files.
+Read the diff. For a completed change, text output checks whether this is still the newest task before offering commands to keep or discard it. Choose at most one. Discard undoes your edits since the task started, too. If the files or task change, review again. Diffs over 200 KiB have no review ID. Plain `keep` without the flag still takes the current files.
+
+To keep the result on a new branch, set `review_id` to the printed Review ID:
 
 ```sh
 devsy agent keep my-workspace fix --review-id="$review_id" --branch agent/login-fix
