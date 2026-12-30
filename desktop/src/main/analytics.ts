@@ -31,6 +31,7 @@ export const PUBLIC_PROVIDER_NAMES: readonly string[] = [
   "gcloud",
   "harvester",
   "hetzner",
+  "incus",
   "kubernetes",
   "lima",
   "microsandbox",
