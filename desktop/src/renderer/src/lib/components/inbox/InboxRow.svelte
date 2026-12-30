@@ -14,7 +14,7 @@ import { Input } from "$lib/components/ui/input/index.js"
 import { Spinner } from "$lib/components/ui/spinner/index.js"
 import {
   agentTaskAnswer,
-  agentTaskDiff,
+  agentTaskReview,
   agentTaskDiscard,
   agentTaskKeep,
   agentTaskOutput,
@@ -27,7 +27,11 @@ import type { InboxItem, InboxKind } from "$lib/stores/inbox.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { reloadWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
-import { agentOptionLabel, type AgentTask } from "$shared/agent-tasks.js"
+import {
+  agentOptionLabel,
+  completeAgentReview,
+  type AgentTask,
+} from "$shared/agent-tasks.js"
 
 let { item, hidden = false }: { item: InboxItem; hidden?: boolean } = $props()
 
@@ -42,6 +46,8 @@ const ICONS: Record<InboxKind, typeof Clock> = {
 let answer = $state("")
 let busy = $state("")
 let diff = $state<string>()
+let reviewId = $state("")
+let reviewGeneration = 0
 let discardOpen = $state(false)
 let output = $state<string>()
 let watching = $state(false)
@@ -180,16 +186,60 @@ function send(event: SubmitEvent) {
   reply(answer.trim())
 }
 
+let reviewKey = $derived(
+  !task || stopped || task.stale
+    ? ""
+    : JSON.stringify([
+        $agentTasks.context,
+        task.workspace,
+        task.name,
+        task.started,
+        task.turn,
+        task.status,
+        task.kept,
+        task.discarded,
+      ]),
+)
+
+$effect(() => {
+  reviewKey
+  reviewGeneration++
+  diff = undefined
+  reviewId = ""
+})
+
 function review() {
   const current = task
-  if (diff !== undefined || !current || blocked || !isCurrent(current)) {
+  if (diff !== undefined) {
+    reviewGeneration++
     diff = undefined
+    reviewId = ""
     return
   }
+  if (!current || blocked || !isCurrent(current)) return
+  const generation = reviewGeneration
   act("diff", async () => {
-    const result = await agentTaskDiff(current.workspace, current.name)
-    if (isCurrent(current)) diff = result
+    const result = await agentTaskReview(current.workspace, current.name)
+    if (generation !== reviewGeneration || !isCurrent(current) || stopped)
+      return
+    if (!completeAgentReview(result, current))
+      throw new Error(
+        "A complete review is unavailable. Update Devsy or review the changes outside Desktop.",
+      )
+    diff = result.diff
+    reviewId = result.id ?? ""
   })
+}
+
+function keep(current: AgentTask) {
+  if (blocked || !reviewId || !isCurrent(current)) return
+  const id = reviewId
+  reviewId = ""
+  diff = undefined
+  reviewGeneration++
+  mutate("keep", current, () =>
+    agentTaskKeep(current.workspace, current.name, id),
+  )
 }
 </script>
 
@@ -220,7 +270,7 @@ function review() {
           {#if busy === "diff"}<Spinner />{/if}
           {diff === undefined ? "Review changes" : "Hide changes"}
         </Button>
-        <Button size="sm" disabled={blocked} onclick={() => mutate("keep", task, () => agentTaskKeep(task.workspace, task.name))}>Keep</Button>
+        <Button size="sm" disabled={blocked || !reviewId || diff === undefined} onclick={() => keep(task)}>Keep</Button>
         <Button variant="ghost" size="sm" disabled={blocked} onclick={() => (discardOpen = true)}>Discard</Button>
       {:else}
         {#if item.kind === "expiry"}
@@ -253,7 +303,13 @@ function review() {
     <pre bind:this={outputElement} onscroll={trackFollowing} aria-label="Output of {item.title}" class="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">{output === undefined ? "Loading output..." : output || "No output yet."}</pre>
   {/if}
   {#if diff !== undefined}
-    {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
+    <section aria-label="Reviewed changes" class="space-y-3 rounded-lg border bg-muted/20 p-3">
+      <div>
+        <h3 class="text-sm font-semibold">Review changes</h3>
+        <p class="text-xs text-muted-foreground">This complete snapshot is the version Keep will save. If it changes, review it again.</p>
+      </div>
+      {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
+    </section>
   {/if}
 </li>
 

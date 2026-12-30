@@ -81,7 +81,7 @@ test.describe("Background agents", () => {
     let row = page
       .locator('[data-slot="inbox-item"]')
       .filter({ hasText: "Review cached work" })
-    await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
     await app?.close()
     app = undefined
     writeFileSync(FAILED, "")
@@ -101,7 +101,7 @@ test.describe("Background agents", () => {
     unlinkSync(FAILED)
     await page.getByRole("button", { name: "Retry" }).click()
     await expect(page.getByText("Could not refresh agent tasks")).toHaveCount(0)
-    await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
     await page.screenshot({
       path: testInfo.outputPath("inbox-cached-recovered.png"),
     })
@@ -117,7 +117,7 @@ test.describe("Background agents", () => {
     ).toHaveCount(0)
     await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
     await expect(row.getByRole("button", { name: "Discard" })).toBeDisabled()
-    await expect(healthy.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await expect(healthy.getByRole("button", { name: "Keep" })).toBeDisabled()
     await page.screenshot({ path: testInfo.outputPath("inbox-stale.png") })
     await row.getByRole("button", { name: "Refresh" }).click()
     await expect(row.getByRole("button", { name: "Refresh" })).toBeEnabled()
@@ -127,7 +127,7 @@ test.describe("Background agents", () => {
     unlinkSync(UNREACHABLE)
     await row.getByRole("button", { name: "Refresh" }).click()
     await expect(row.getByText("Last known state")).toHaveCount(0)
-    await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
     await page.screenshot({ path: testInfo.outputPath("inbox-recovered.png") })
     await row.getByRole("button", { name: "Discard" }).click()
     writeFileSync(FAILED, "")
@@ -142,7 +142,7 @@ test.describe("Background agents", () => {
     unlinkSync(FAILED)
     await page.getByRole("button", { name: "Retry" }).click()
     await expect(page.getByText("Could not refresh agent tasks")).toHaveCount(0)
-    await expect(row.getByRole("button", { name: "Keep" })).toBeEnabled()
+    await expect(row.getByRole("button", { name: "Keep" })).toBeDisabled()
   })
 
   test("warns when the whole refresh fails and clears on an empty retry", async () => {

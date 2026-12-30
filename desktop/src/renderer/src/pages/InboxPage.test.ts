@@ -16,7 +16,11 @@ vi.mock("$lib/ipc/events.js", async (original) => ({
 }))
 vi.mock("$lib/ipc/commands.js", () => ({
   agentTaskAnswer: vi.fn(async () => {}),
-  agentTaskDiff: vi.fn(async () => "diff --git a/file b/file\n+new"),
+  agentTaskReview: vi.fn(async (_workspace: string, name: string) => ({
+    state: { name, started: "2026-01-01T00:00:00Z", turn: 1, status: "done" },
+    id: "snapshot",
+    diff: "diff --git a/file b/file\n+new",
+  })),
   agentTaskDiscard: vi.fn(async () => {}),
   agentTaskKeep: vi.fn(async () => {}),
   agentTaskList: vi.fn(async () => ({
@@ -36,11 +40,11 @@ vi.mock("$lib/ipc/commands.js", () => ({
 
 import {
   agentTaskAnswer,
-  agentTaskDiff,
   agentTaskDiscard,
   agentTaskKeep,
   agentTaskList,
   agentTaskRefresh,
+  agentTaskReview,
   agentTaskStop,
   compareList,
   type WorkspaceSnapshot,
@@ -466,13 +470,30 @@ describe("Inbox freshness", () => {
     expect(agentTaskStop).not.toHaveBeenCalled()
   })
 
+  it("requires review in Inbox and sends the reviewed id", async () => {
+    const done: AgentTask = { ...question, status: "done", files: 1 }
+    setup([done])
+    const keep = screen.getByRole<HTMLButtonElement>("button", { name: "Keep" })
+    expect(keep.disabled).toBe(true)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Review changes" }),
+    )
+    await vi.waitFor(() => expect(keep.disabled).toBe(false))
+    agentTasks.set({ tasks: [{ ...done }, { ...healthy, stale: true }] })
+    await screen.findByText("Last known state")
+    expect(keep.disabled).toBe(false)
+    await fireEvent.click(keep)
+    expect(agentTaskKeep).toHaveBeenCalledWith("api", "question", "snapshot")
+    expect(keep.disabled).toBe(true)
+  })
+
   it("closes a prior discard confirmation and clears a loaded diff on loss of freshness", async () => {
     const done: AgentTask = { ...question, status: "done", files: 1 }
     setup([done, healthy])
     await fireEvent.click(
       screen.getByRole("button", { name: "Review changes" }),
     )
-    await vi.waitFor(() => expect(agentTaskDiff).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(agentTaskReview).toHaveBeenCalledOnce())
     await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
     const confirm = await screen.findByRole("button", {
       name: "Discard changes",
@@ -501,7 +522,7 @@ describe("Inbox freshness", () => {
       expect(
         screen.getByRole<HTMLButtonElement>("button", { name: "Keep" })
           .disabled,
-      ).toBe(false),
+      ).toBe(true),
     )
   })
 })

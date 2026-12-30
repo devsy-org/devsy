@@ -37,6 +37,8 @@ function update(workspace, name, change) {
 }
 
 const finished = { status: "done", files: 1, added: 1, removed: 1 }
+const diff = "diff --git a/greet.py b/greet.py\n--- a/greet.py\n+++ b/greet.py\n@@ -1 +1 @@\n-Hi\n+Hello\n"
+const reviewId = (task) => `${task.name}:${task.turn}:${task.revision || 0}`
 
 module.exports = (args, out) => {
   const [verb, workspace, ...rest] = args
@@ -90,10 +92,18 @@ module.exports = (args, out) => {
       options: [],
     }))
   } else if (verb === "diff") {
-    process.stdout.write(
-      "diff --git a/greet.py b/greet.py\n--- a/greet.py\n+++ b/greet.py\n@@ -1 +1 @@\n-Hi\n+Hello\n",
-    )
+    process.stdout.write(diff)
+  } else if (verb === "review") {
+    const task = load().find((entry) => entry.workspace === workspace && entry.name === rest[0])
+    if (!task || task.oldHelper) { process.stderr.write("Review unsupported\n"); process.exitCode = 1; return }
+    out({ state: task, ...(task.large ? {} : { id: reviewId(task) }), diff: task.large ? "x".repeat(200 * 1024 + 1) : diff })
   } else if (verb === "keep") {
+    const task = load().find((entry) => entry.workspace === workspace && entry.name === rest[0])
+    if (!task || flag(args, "--review-id") !== reviewId(task)) {
+      process.stderr.write("Review changed; review again\n")
+      process.exitCode = 1
+      return
+    }
     update(workspace, rest[0], () => ({ kept: true }))
   } else if (verb === "discard") {
     update(workspace, rest[0], () => ({ discarded: true }))
