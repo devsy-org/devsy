@@ -6,10 +6,16 @@ import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import * as Table from "$lib/components/ui/table/index.js"
 import { poolSessions } from "$lib/ipc/commands.js"
+import { poolStatusByRequest } from "$lib/ipc/pools.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import { formatTimestamp } from "$lib/utils/time.js"
-import { type PoolList, validPoolName } from "$shared/pools.js"
+import {
+  type PoolList,
+  type PoolSession,
+  validPoolName,
+  validRequestId,
+} from "$shared/pools.js"
 
 const PAGE_SIZE = 50
 let name = $state("")
@@ -20,6 +26,11 @@ let list = $state.raw<PoolList>()
 let refreshed = $state("")
 let search = $state("")
 let limit = $state(PAGE_SIZE)
+let requestId = $state("")
+let lookupLoading = $state(false)
+let lookupError = $state("")
+let lookupResult = $state.raw<PoolSession>()
+let lookupGeneration = 0
 let target = $derived(name.trim())
 let invalid = $derived(target !== "" && !validPoolName(target))
 let matches = $derived.by(() => {
@@ -37,11 +48,15 @@ let matches = $derived.by(() => {
 async function load(next: string) {
   if (loading || !validPoolName(next)) return
   if (next !== pool) {
+    requestId = ""
     list = undefined
     search = ""
     limit = PAGE_SIZE
   }
   pool = next
+  lookupGeneration++
+  lookupResult = undefined
+  lookupError = ""
   error = ""
   loading = true
   try {
@@ -52,6 +67,29 @@ async function load(next: string) {
     error = extractErrorMessage(err)
   } finally {
     loading = false
+  }
+}
+
+async function lookup() {
+  if (
+    lookupLoading ||
+    loading ||
+    target !== pool ||
+    !validRequestId(requestId) ||
+    !validPoolName(pool)
+  )
+    return
+  const generation = ++lookupGeneration
+  lookupResult = undefined
+  lookupError = ""
+  lookupLoading = true
+  try {
+    const result = await poolStatusByRequest(pool, requestId)
+    if (generation === lookupGeneration) lookupResult = result
+  } catch (err) {
+    if (generation === lookupGeneration) lookupError = extractErrorMessage(err)
+  } finally {
+    lookupLoading = false
   }
 }
 
@@ -93,8 +131,24 @@ async function copyId(id: string) {
   </form>
   {#if error}
     <LoadError title="Could not load {pool}. Check that the pool is running as your user." message={error} onRetry={() => load(pool)} />
-  {:else if list}
+  {:else if list && target === pool}
     <section class="space-y-3" aria-busy={loading}>
+      <form class="space-y-2 rounded-lg border p-3" onsubmit={(event) => { event.preventDefault(); void lookup() }}>
+        <label for="request-id" class="text-sm font-medium">Find by exact request ID</label>
+        <div class="flex flex-wrap gap-2">
+          <Input id="request-id" class="sm:max-w-sm" value={requestId} oninput={(event) => { requestId = event.currentTarget.value; lookupGeneration++; lookupResult = undefined; lookupError = "" }} spellcheck={false} />
+          <Button type="submit" disabled={lookupLoading || loading || !validRequestId(requestId)}> {lookupLoading ? "Looking up…" : "Find session"} </Button>
+        </div>
+        {#if requestId && !validRequestId(requestId)}<p role="alert" class="text-sm text-destructive">Enter a request ID of up to 256 bytes without control characters.</p>{/if}
+        {#if lookupError}<p role="alert" class="text-sm text-destructive">Could not find session: {lookupError}</p>{/if}
+        {#if lookupResult}
+          <div class="space-y-1 text-sm" role="status">
+            <div class="flex items-center gap-1"><code class="break-all">{lookupResult.id}</code><Button type="button" size="icon-xs" variant="ghost" aria-label="Copy session ID {lookupResult.id}" onclick={() => lookupResult && copyId(lookupResult.id)}><Copy /></Button></div>
+            <p>State: {lookupResult.state} · Submitted: {formatTimestamp(lookupResult.created)}</p>
+            <p>Exit: {lookupResult.exit_code ?? "—"}{lookupResult.end_reason ? ` · ${lookupResult.end_reason}` : ""}</p>
+          </div>
+        {/if}
+      </form>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="space-y-1">
           <h2 class="text-base font-semibold break-all">{pool}</h2>

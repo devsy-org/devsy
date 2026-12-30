@@ -12,6 +12,15 @@ export interface PoolList {
   truncated: boolean
 }
 
+export function validRequestId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    new TextEncoder().encode(value).length <= 256 &&
+    !/[\p{Cc}\p{Cs}]/u.test(value)
+  )
+}
+
 export function validPoolName(value: unknown): value is string {
   return (
     typeof value === "string" &&
