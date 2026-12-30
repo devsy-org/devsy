@@ -51,7 +51,7 @@ func (t *tool) checkReviewedKeep(ctx context.Context) {
 	gomega.Expect(keep(before)).To(gomega.BeFalse())
 	stale := t.run(ctx, "agent", "keep", t.workspace, taskName, guard)
 	gomega.Expect(stale.exit).NotTo(gomega.BeZero())
-	gomega.Expect(t.agentTask(ctx, taskName)["kept"]).NotTo(gomega.BeTrue())
+	gomega.Expect(t.agentTask(ctx, taskName)).NotTo(gomega.HaveKeyWithValue("kept", true))
 	current := cliReview()
 	after := review()
 	gomega.Expect(after[diffField]).To(gomega.ContainSubstring("+edited"))
