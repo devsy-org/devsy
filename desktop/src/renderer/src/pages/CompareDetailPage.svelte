@@ -52,6 +52,8 @@ let diff = $state("")
 let diffLoading = $state(false)
 let diffError = $state("")
 let diffSeq = 0
+let loadSeq = 0
+let reviewed = $state<{ candidate: string; tree: string }>()
 
 let busy = $state("")
 let stopping = $state(false)
@@ -61,6 +63,7 @@ let answers = $state<Record<string, string>>({})
 let confirmDeleteOpen = $state(false)
 let confirmKeep = $state("")
 let confirmKeepOpen = $state(false)
+let confirmTree = $state("")
 
 let kept = $derived(comparison?.candidates.find((c) => c.branch))
 let unfinished = $derived(
@@ -93,27 +96,85 @@ function testsTone(tests: string | undefined): string {
   return "text-muted-foreground"
 }
 
+function matchesSaved(candidate: string, tree: string): boolean {
+  const entry = comparison?.candidates.find((item) => item.id === candidate)
+  return (
+    !!tree &&
+    entry?.state === "changed" &&
+    !entry.unsaved &&
+    entry.tree === tree &&
+    !kept &&
+    !comparison?.running
+  )
+}
+
 async function load() {
+  const seq = ++loadSeq
   if (!name) return
   try {
-    comparison = await compareStatus(name)
+    const next = await compareStatus(name)
+    if (seq !== loadSeq) return
+    comparison = next
+    if (reviewed && !matchesSaved(reviewed.candidate, reviewed.tree))
+      reviewed = undefined
     if (!comparison.running) stopping = false
     loadError = ""
   } catch (error) {
+    if (seq !== loadSeq) return
+    reviewed = undefined
     loadError = extractErrorMessage(error)
+  }
+}
+
+function canKeep(candidate: string, tree: string): boolean {
+  return (
+    matchesSaved(candidate, tree) &&
+    reviewed?.candidate === candidate &&
+    reviewed.tree === tree &&
+    selected === candidate &&
+    !against &&
+    !diffLoading &&
+    !diffError &&
+    !loadError
+  )
+}
+
+async function readChange(candidate: string, other: string, tree?: string) {
+  const runName = name
+  try {
+    const text = await compareDiff(runName, candidate, other || undefined, tree)
+    return { text, tree }
+  } catch (error) {
+    if (!tree || !extractErrorMessage(error).includes("unknown flag"))
+      throw error
+    return {
+      text: await compareDiff(runName, candidate, undefined),
+      tree: undefined,
+    }
   }
 }
 
 async function showDiff(candidate: string, other = "") {
   selected = candidate
   against = other
+  reviewed = undefined
+  const saved = comparison?.candidates.find((entry) => entry.id === candidate)
+  const tree =
+    !other &&
+    !saved?.unsaved &&
+    /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(saved?.tree ?? "")
+      ? saved?.tree
+      : undefined
   const seq = ++diffSeq
   diffLoading = true
   diffError = ""
   try {
-    const text = await compareDiff(name, candidate, other || undefined)
+    const result = await readChange(candidate, other, tree)
     if (seq !== diffSeq) return
-    diff = text
+    diff = result.text
+    if (result.tree && !loadError && matchesSaved(candidate, result.tree)) {
+      reviewed = { candidate, tree: result.tree }
+    }
   } catch (error) {
     if (seq !== diffSeq) return
     diff = ""
@@ -164,8 +225,30 @@ function lastWords(candidate: CompareCandidate): string {
 }
 
 function keep(candidate: CompareCandidate) {
+  if (!candidate.tree || !canKeep(candidate.id, candidate.tree)) return
   confirmKeep = candidate.id
+  confirmTree = candidate.tree
   confirmKeepOpen = true
+}
+
+function confirmReviewedKeep() {
+  confirmKeepOpen = false
+  if (!canKeep(confirmKeep, confirmTree)) return
+  const candidate = confirmKeep
+  const tree = confirmTree
+  act(
+    `keep-${candidate}`,
+    async () => {
+      try {
+        await compareKeep(name, candidate, tree)
+      } catch (error) {
+        reviewed = undefined
+        await load()
+        throw error
+      }
+    },
+    `Kept ${candidate} as a branch`,
+  )
 }
 
 $effect(() => {
@@ -173,6 +256,8 @@ $effect(() => {
   comparison = undefined
   selected = ""
   diff = ""
+  reviewed = undefined
+  diffSeq++
   stopping = false
   output = ""
   outputOpen = false
@@ -339,7 +424,7 @@ onDestroy(() => clearInterval(timer))
             {#if candidate.branch}
               <span class="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-300"><Check class="size-4" aria-hidden="true" />Kept</span>
             {:else if candidate.state === "changed" && !kept}
-              <Button size="sm" disabled={busy !== "" || comparison.running} onclick={() => keep(candidate)}>
+              <Button size="sm" disabled={busy !== "" || !canKeep(candidate.id, candidate.tree ?? "")} onclick={() => keep(candidate)}>
                 {#if busy === `keep-${candidate.id}`}<Spinner />{/if}
                 Keep this one
               </Button>
@@ -382,6 +467,9 @@ onDestroy(() => clearInterval(timer))
             </div>
           {/if}
         </div>
+        {#if !against && !diffLoading && !diffError && !canKeep(selected, comparison.candidates.find((entry) => entry.id === selected)?.tree ?? "")}
+          <p class="text-sm text-muted-foreground">To keep this change, view the saved candidate again with a CLI that supports tree checks.</p>
+        {/if}
         {#if diffLoading}
           <p class="text-sm text-muted-foreground" role="status">Loading change...</p>
         {:else if diffError}
@@ -402,7 +490,7 @@ onDestroy(() => clearInterval(timer))
   description="This adds the branch compare/{name}-{confirmKeep} to your repository with this candidate's change as one commit. Nothing is checked out or merged, and your uncommitted work is not touched."
   confirmLabel="Keep"
   variant="default"
-  onconfirm={() => { confirmKeepOpen = false; act(`keep-${confirmKeep}`, () => compareKeep(name, confirmKeep), `Kept ${confirmKeep} as a branch`) }}
+  onconfirm={confirmReviewedKeep}
 />
 
 <ConfirmDialog
