@@ -96,6 +96,20 @@ func TestGuardedAnswerDoesNotFallBackToLegacyContinue(t *testing.T) {
 	assert.Len(t, fake.scripts, 1)
 }
 
+func TestRequiredSetupRefusalDoesNotRetryOrReportLostConnection(t *testing.T) {
+	c, fake := testClient(failing("setup run one has not passed"))
+	c.setup.Run = "one"
+	_, err := c.request(
+		t.Context(),
+		"ws",
+		"start",
+		agenttask.Request{Name: fixName, Command: "agent"},
+	)
+	require.ErrorContains(t, err, "setup run one has not passed")
+	require.NotErrorIs(t, err, errUnreachable)
+	require.Len(t, fake.scripts, 1)
+}
+
 func TestOlderHelperAndStoppedWorkspaceAreExplained(t *testing.T) {
 	c, _ := testClient(
 		failing(

@@ -65,22 +65,27 @@ func (cmd *LogsCmd) showSetupStatus(c *cobra.Command, args []string, timeout tim
 	if target.uid == "" {
 		return errors.New("setup status requires a saved workspace")
 	}
-	store, err := workspacelogs.OpenDefault()
+	v, err := target.verdict(c.Context(), cmd.RunID, timeout)
 	if err != nil {
 		return err
 	}
-	r := &setupReader{store: store, refresher: newRefresher(target), flags: cmd.setupLogsFlags}
-	ctx := c.Context()
+	return printSetupVerdict(c, mode, v)
+}
+
+func (t setupTarget) verdict(
+	ctx context.Context, run string, timeout time.Duration,
+) (*workspacelogs.SetupVerdict, error) {
+	store, err := workspacelogs.OpenDefault()
+	if err != nil {
+		return nil, err
+	}
+	r := &setupReader{store: store, refresher: newRefresher(t), flags: setupLogsFlags{RunID: run}}
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	v, err := r.setupStatus(ctx, target, timeout)
-	if err != nil {
-		return err
-	}
-	return printSetupVerdict(c, mode, v)
+	return r.setupStatus(ctx, t, timeout)
 }
 
 func printSetupVerdict(c *cobra.Command, mode string, v *workspacelogs.SetupVerdict) error {

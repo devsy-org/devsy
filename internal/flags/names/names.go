@@ -219,6 +219,8 @@ const (
 	User                 = "user"
 	RequireExisting      = "require-existing"
 	RequireRunning       = "require-running"
+	RequireSetup         = "require-setup"
+	SetupTimeout         = "setup-timeout"
 	NoStart              = "no-start"
 	Workdir              = "workdir"
 	Home                 = "home"

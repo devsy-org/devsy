@@ -60,6 +60,8 @@ Use `devsy workspace logs --source setup --run "$run_id"` with the returned
 
 For one machine-readable verdict without the logs, run `devsy workspace setup-status <workspace> --run "$run_id" --timeout 5m --result-format json`. Use the exact `runId` from `workspace up`. Omitting the timeout or passing zero checks once. A positive timeout waits for capture to finish. Expiry stops the wait, not the setup.
 
+To start work only when that run passes, add `--require-setup "$run_id" --setup-timeout 5m` to `agent start` or to `workspace exec <workspace>` before `--`. Both check the named workspace's identity and the exact retained run. They refuse a failed, missing or incomplete result. The default is to check once. The setup timeout is separate from the agent's own `--timeout`. A refusal does not retry setup or submit the task. Use the run from the startup you depend on: an older success does not tell you whether a later startup passed.
+
 Require exit 0 and `passed: true`. The verdict includes `runId`, `commandState`, `captureState`, `complete`, and two lists of invocation IDs: `failed` (including canceled steps) and `unresolved`. A skipped hook does not by itself fail setup. A failed command, incomplete capture, failed hook or unresolved step returns a nonzero exit with the verdict. A lookup error, interruption or timeout can leave no verdict. Do not resubmit work just because setup is still pending.
 
 ## Follow changes

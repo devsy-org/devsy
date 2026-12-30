@@ -70,6 +70,8 @@ commands:
     forward-ports: stringArray "[]"
     reverse-forward-ports: stringArray "[]"
   workspace exec:
+    require-setup: string ""
+    setup-timeout: duration "0s"
     workspace-folder: string ""
     remote-env: stringSlice "[]"
   workspace expire:
@@ -80,6 +82,8 @@ commands:
     ignore-not-found: bool "false"
     force: bool "false"
   agent start:
+    require-setup: string ""
+    setup-timeout: duration "0s"
     task: string ""
     agent: string ""
     name: string ""

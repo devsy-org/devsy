@@ -157,6 +157,8 @@ var wireNames = []struct {
 	{names.LogFormat, "log-format"},
 	{names.ResultFormat, "result-format"},
 	{names.NoStatus, "no-status"},
+	{names.RequireSetup, "require-setup"},
+	{names.SetupTimeout, "setup-timeout"},
 	{names.SetupInfo, "setup-info"},
 	{names.SecretsEnv, "secrets-env"},
 	{names.Value, "value"},
