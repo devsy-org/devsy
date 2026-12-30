@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/svelte"
 import { tick } from "svelte"
+import { get } from "svelte/store"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
@@ -28,6 +29,7 @@ vi.mock("$lib/ipc/commands.js", () => ({
   agentTaskStop: vi.fn(async () => {}),
   workspaceStop: vi.fn(),
   workspaceExtend: vi.fn(async () => {}),
+  workspaceSnapshot: vi.fn(),
   compareList: vi.fn(async () => []),
   workspaceLogLatestHooks: vi.fn(async () => null),
 }))
@@ -41,7 +43,9 @@ import {
   agentTaskRefresh,
   agentTaskStop,
   compareList,
+  type WorkspaceSnapshot,
   workspaceExtend,
+  workspaceSnapshot,
 } from "$lib/ipc/commands.js"
 import { agentTasks } from "$lib/stores/agent-tasks.js"
 import { comparisons } from "$lib/stores/comparisons.js"
@@ -60,6 +64,16 @@ import {
 import type { AgentTask } from "$shared/agent-tasks.js"
 import InboxPage from "./InboxPage.svelte"
 
+async function extendOnce(button: HTMLButtonElement) {
+  const reload = Promise.withResolvers<WorkspaceSnapshot>()
+  vi.mocked(workspaceSnapshot).mockReturnValueOnce(reload.promise)
+  await fireEvent.click(button)
+  expect(button.disabled).toBe(true)
+  reload.resolve({ revision: 0, workspaces: get(workspaces), jobs: {} })
+  await vi.waitFor(() => expect(button.disabled).toBe(false))
+  expect(workspaceExtend).toHaveBeenCalledExactlyOnceWith("api", 168)
+}
+
 function show(list: Parameters<typeof providers.set>[0]) {
   providers.set(list)
   providersLoading.set(false)
@@ -76,6 +90,7 @@ afterEach(() => {
   agentTasks.set({ tasks: [] })
   vi.mocked(compareList).mockResolvedValue([])
   providersLoadError.set(undefined)
+  vi.clearAllMocks()
 })
 
 describe("InboxPage first run", () => {
@@ -243,10 +258,11 @@ describe("InboxPage items", () => {
       await tick()
       expect(screen.getAllByText("Expired")).toHaveLength(2)
       expect(screen.queryByText(/within a day/)).toBeNull()
-      await fireEvent.click(
-        screen.getAllByRole("button", { name: "Keep a week longer" })[0],
+      await extendOnce(
+        screen.getAllByRole<HTMLButtonElement>("button", {
+          name: "Keep a week longer",
+        })[0],
       )
-      expect(workspaceExtend).toHaveBeenCalledWith("api", 168)
     } finally {
       cleanup()
       vi.useRealTimers()
@@ -264,11 +280,11 @@ describe("InboxPage items", () => {
     ] as Parameters<typeof workspaces.set>[0])
     show([{ name: "docker", state: { initialized: true } }])
 
-    screen.getByRole("button", { name: "Keep a week longer" }).click()
-
-    await vi.waitFor(() => {
-      expect(workspaceExtend).toHaveBeenCalledWith("api", 168)
-    })
+    await extendOnce(
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Keep a week longer",
+      }),
+    )
   })
 
   it("keeps an earlier question when a newer task has started", () => {
@@ -338,8 +354,6 @@ describe("Inbox freshness", () => {
     agentTasks.set({ tasks })
     show([{ name: "docker", state: { initialized: true } }])
   }
-  afterEach(() => vi.clearAllMocks())
-
   it("warns on an empty failed refresh and retries to a confirmed empty list", async () => {
     activeContext.set("default")
     agentTasks.set({ context: "default", tasks: [], refreshFailed: true })
