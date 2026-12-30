@@ -128,6 +128,18 @@ Devsy uses the saved Git tree, even if you edited the original folder or the age
 
 The check stops if startup changed the Git snapshot. Ignored files are outside that check. The command runs with `sh -e` and its output goes to stderr. JSON reports `comparison`, `candidate`, `tree`, `provider` and `passed`. Require both `passed: true` and a zero process exit. Startup errors can leave no result. Devsy tries to delete the temporary workspace even on failure or interruption. A cleanup error names the workspace. This does not keep a branch or replace the original test result.
 
+## Check the same change across providers
+
+For a portability check, copy the full tree ID from the candidate you reviewed. Name every target explicitly. Each provider runs the same test in a fresh restricted workspace. Startup can run project hooks and use billable resources.
+
+```sh
+devsy agent compare matrix fix-login claude-2 --require-tree "$reviewed_tree" \
+  --target-provider docker --target-provider incus --parallel 2 \
+  --test-cmd 'make test' --timeout 30m --result-format json
+```
+
+The timeout applies separately to each target. At most two run at once by default. Devsy checks provider configuration before launching anything. A failed target does not cancel the rest. Inspect `targets` in request order: `ran` says whether Devsy reached the test command, `passed` includes successful cleanup. Require both exit zero and an overall `passed: true`. The summary omits command output. To diagnose a failure, run `compare check` explicitly on that provider. Neither command keeps a branch or calls the writer.
+
 ## Answer, resume, and stop
 
 A `name=command` agent can report that it needs input, or that it is not signed

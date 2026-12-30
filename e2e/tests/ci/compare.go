@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/devsy-org/devsy/internal/compare"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/onsi/ginkgo/v2"
@@ -14,16 +15,17 @@ import (
 )
 
 const (
-	compareCommand  = "compare"
-	agentCommand    = "agent"
-	agentFlag       = "--agent"
-	compareName     = "e2e-compare"
-	standIn         = "stand-in-agent.sh"
-	placementFlag   = "--candidate-provider"
-	alternateName   = "compare-alternate"
-	dockerPlacement = "--provider=docker"
-	goodCandidate   = "good"
-	brokenCandidate = "broken"
+	compareCommand   = "compare"
+	agentCommand     = "agent"
+	agentFlag        = "--agent"
+	compareName      = "e2e-compare"
+	standIn          = "stand-in-agent.sh"
+	placementFlag    = "--candidate-provider"
+	alternateName    = "compare-alternate"
+	comparisonDocker = "docker"
+	dockerPlacement  = "--provider=docker"
+	goodCandidate    = "good"
+	brokenCandidate  = "broken"
 )
 
 type comparedCandidate struct {
@@ -105,6 +107,27 @@ var _ = ginkgo.DescribeTable(
 	),
 )
 
+func checkMatrix(ctx context.Context, f *framework.Framework, tree string) {
+	before := comparisonWorkspaceProviders(ctx, f)
+	args := []string{
+		agentCommand, compareCommand, "matrix", compareName, goodCandidate,
+		"--require-tree", tree, "--target-provider=docker", "--target-provider", alternateName,
+		"--test-cmd=grep -q 'add notes' stand-in/task.txt", resultFormatJSONFlag,
+	}
+	out, stderr, err := f.ExecCommandCapture(ctx, args)
+	framework.ExpectNoError(err, stderr)
+	var result compare.MatrixResult
+	framework.ExpectNoError(json.Unmarshal([]byte(out), &result))
+	gomega.Expect(result.Passed).To(gomega.BeTrue())
+	gomega.Expect(result.Tree).To(gomega.Equal(tree))
+	gomega.Expect(result.Targets).To(gomega.HaveLen(2))
+	for i, name := range []string{comparisonDocker, alternateName} {
+		gomega.Expect(result.Targets[i].Provider).To(gomega.Equal(name))
+		gomega.Expect(result.Targets[i].Passed).To(gomega.BeTrue())
+	}
+	gomega.Expect(comparisonWorkspaceProviders(ctx, f)).To(gomega.Equal(before))
+}
+
 func checkSavedCandidate(ctx context.Context, f *framework.Framework) {
 	before := comparisonWorkspaceProviders(ctx, f)
 	tree := compared(ctx, f)[goodCandidate].Tree
@@ -152,10 +175,16 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			framework.ExpectNoError(err)
 			source, f := setupCI(initialDir)
 			framework.ExpectNoError(
-				f.DevsyProviderAdd(ctx, "--from-existing", "docker", "--name", alternateName),
+				f.DevsyProviderAdd(
+					ctx,
+					"--from-existing",
+					comparisonDocker,
+					"--name",
+					alternateName,
+				),
 			)
 			ginkgo.DeferCleanup(f.DevsyProviderDelete, alternateName)
-			framework.ExpectNoError(f.DevsyProviderUse(ctx, "docker"))
+			framework.ExpectNoError(f.DevsyProviderUse(ctx, comparisonDocker))
 			framework.ExpectNoError(
 				os.WriteFile(filepath.Join(source, standIn), script, 0o600))
 			gitIn(ctx, source, "init", "--quiet", "--initial-branch=main")
@@ -192,7 +221,7 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			candidates := compared(ctx, f)
 			placements := comparisonWorkspaceProviders(ctx, f)
 			for id, expected := range map[string]string{
-				goodCandidate: "docker", brokenCandidate: "docker", "asks": alternateName,
+				goodCandidate: comparisonDocker, brokenCandidate: comparisonDocker, "asks": alternateName,
 			} {
 				candidate := candidates[id]
 				gomega.Expect(candidate.Provider).To(gomega.Equal(expected))
@@ -248,6 +277,7 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			gomega.Expect(diff).To(gomega.ContainSubstring("+add notes"))
 
 			checkSavedCandidate(ctx, f)
+			checkMatrix(ctx, f, candidates[goodCandidate].Tree)
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
 				agentCommand, compareCommand, "keep", compareName, goodCandidate, guard,
