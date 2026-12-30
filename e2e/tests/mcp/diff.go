@@ -34,6 +34,9 @@ var _ = ginkgo.Describe("MCP comparison diffs", ginkgo.Label("mcp"), func() {
 			gomega.Expect(out["diff"]).To(gomega.ContainSubstring("+first line"))
 			if id == largeDiff {
 				gomega.Expect(out["diff"]).To(gomega.HaveSuffix("... diff cut at 200 KiB"))
+				gomega.Expect(out).NotTo(gomega.HaveKey("tree"))
+			} else {
+				gomega.Expect(out["tree"]).To(gomega.MatchRegexp(`^[0-9a-f]{40,64}$`))
 			}
 		}
 	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
@@ -59,7 +62,7 @@ func saveComparison(ctx context.Context) {
 		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, "change"), []byte(text), 0o600))
 		git("add", "change")
 		comparison.Candidates = append(comparison.Candidates, &compare.Candidate{
-			ID: id, Tree: git("write-tree"),
+			ID: id, Tree: git("write-tree"), State: compare.StateChanged, Files: 1,
 		})
 	}
 	framework.ExpectNoError(store.Save(comparison))
