@@ -55,6 +55,31 @@ var _ = ginkgo.Describe("offline setup selection", ginkgo.Label("logs", "setup-l
 			framework.ExpectNoError(err)
 			gomega.Expect(verdict).To(gomega.HaveKeyWithValue("passed", true))
 			gomega.Expect(verdict).To(gomega.HaveKeyWithValue("runId", current.RunID))
+			statusArgs := []string{
+				"workspace", "setup-status", ws.ID, "--result-format=plain", "--run",
+			}
+			text, _, err := f.ExecCommandCapture(ctx, append(statusArgs, current.RunID))
+			framework.ExpectNoError(err)
+			gomega.Expect(text).To(gomega.HavePrefix("Passed:"))
+			gomega.Expect(text).To(gomega.ContainSubstring(
+				"devsy workspace logs offline --source setup --run " + current.RunID))
+			gomega.Expect(text).To(gomega.ContainSubstring("failed=0 unresolved=0"))
+			spec.WorkspaceUID = ws.UID
+			failed, err := store.CreateRun(spec)
+			framework.ExpectNoError(err)
+			framework.ExpectNoError(
+				store.SetCommandState(failed.RunID, workspacelogs.CommandFailed),
+			)
+			text, _, err = f.ExecCommandCapture(ctx, append(statusArgs, failed.RunID))
+			gomega.Expect(err).To(gomega.HaveOccurred())
+			gomega.Expect(text).To(gomega.HavePrefix("Failed:"))
+			gomega.Expect(text).To(gomega.ContainSubstring("--run " + failed.RunID))
+			pending, err := store.CreateRun(spec)
+			framework.ExpectNoError(err)
+			text, _, err = f.ExecCommandCapture(ctx, append(statusArgs, pending.RunID))
+			gomega.Expect(err).To(gomega.HaveOccurred())
+			gomega.Expect(text).To(gomega.HavePrefix("Incomplete:"))
+			gomega.Expect(text).To(gomega.ContainSubstring("--run " + pending.RunID))
 			_, _, err = f.ExecCommandCapture(ctx, append(args, prior.RunID))
 			gomega.Expect(err).To(gomega.HaveOccurred())
 			_, err = f.DevsySetupLogsRead(ctx, ws.ID, "--run", prior.RunID)

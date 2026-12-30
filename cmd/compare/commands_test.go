@@ -131,6 +131,35 @@ func TestStatusShowsProviderForEachTry(t *testing.T) {
 	assert.Equal(t, "remote", decoded.Candidates[2].Provider)
 }
 
+func TestReviewHintRequiresSavedChangedTree(t *testing.T) {
+	tree := strings.Repeat("a", 40)
+	c := &compare.Comparison{Name: "demo name"}
+	for _, tc := range []struct {
+		name      string
+		candidate compare.Candidate
+		want      bool
+	}{
+		{"saved", compare.Candidate{ID: "a'b", State: compare.StateChanged, Tree: tree}, true},
+		{"unsaved", compare.Candidate{ID: "a", State: compare.StateChanged, Tree: tree, Unsaved: true}, false},
+		{"pending", compare.Candidate{ID: "a", State: compare.StatePending, Tree: tree}, false},
+		{"missing", compare.Candidate{ID: "a", State: compare.StateChanged}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := hint(compare.Store{}, c, &tc.candidate)
+			if tc.want {
+				assert.Contains(
+					t,
+					got,
+					`devsy agent compare diff 'demo name' 'a'"'"'b' --require-tree `+tree,
+				)
+			} else {
+				assert.NotContains(t, got, "--require-tree")
+			}
+			assert.NotContains(t, got, "compare keep")
+		})
+	}
+}
+
 func TestDeleteKeepsUnkeptChangesUnlessForced(t *testing.T) {
 	store := saved(t, &compare.Candidate{ID: "a", Files: 1, State: compare.StateChanged})
 

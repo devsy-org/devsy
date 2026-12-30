@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/exitcode"
@@ -55,7 +56,7 @@ func (cmd *LogsCmd) showSetupStatus(c *cobra.Command, args []string, timeout tim
 	if err != nil {
 		return err
 	}
-	return printSetupVerdict(c, mode, v)
+	return printSetupVerdict(c, mode, args[0], v)
 }
 
 func SetupStatus(
@@ -94,21 +95,36 @@ func (t setupTarget) verdict(
 	return r.setupStatus(ctx, t, timeout)
 }
 
-func printSetupVerdict(c *cobra.Command, mode string, v *workspacelogs.SetupVerdict) error {
+func printSetupVerdict(
+	c *cobra.Command,
+	mode, workspace string,
+	v *workspacelogs.SetupVerdict,
+) error {
 	var err error
 	if mode == output.ModeJSON {
 		err = writeJSONLine(c.OutOrStdout(), v)
 	} else {
+		verdict := "Incomplete"
+		if v.Passed {
+			verdict = "Passed"
+		} else if len(v.Failed) > 0 || v.CommandState == workspacelogs.CommandFailed ||
+			v.CommandState == workspacelogs.CommandCanceled {
+			verdict = "Failed"
+		}
+		logs := shellescape.QuoteCommand([]string{
+			"devsy", cmdWorkspace, "logs", workspace, "--source", "setup", "--run", v.RunID,
+		})
 		_, err = fmt.Fprintf(
 			c.OutOrStdout(),
-			"Run %s: command=%s capture=%s complete=%t failed=%d unresolved=%d passed=%t\n",
+			"%s: run %s; command=%s capture=%s complete=%t failed=%d unresolved=%d\nInspect setup output: %s\n",
+			verdict,
 			v.RunID,
 			v.CommandState,
 			v.CaptureState,
 			v.Complete,
 			len(v.Failed),
 			len(v.Unresolved),
-			v.Passed,
+			logs,
 		)
 	}
 	if err == nil && !v.Passed {

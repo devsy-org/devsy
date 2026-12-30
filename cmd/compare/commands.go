@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/batch"
@@ -59,6 +60,11 @@ func (s *session) list() error {
 			all = []*compare.Comparison{}
 		}
 		return printJSON(os.Stdout, all)
+	}
+	if len(all) == 0 {
+		_, err = fmt.Fprintln(os.Stdout,
+			"No comparisons. Start one with: devsy agent compare run --help")
+		return err
 	}
 	rows := make([][]string, 0, len(all))
 	for _, c := range all {
@@ -309,9 +315,9 @@ by 'devsy agent compare keep' stay in your repository.`,
 			}
 			defer unlock()
 			if unkept := comparison.Unkept(); unkept > 0 && !force {
-				return fmt.Errorf("%d candidates have changes and none was kept: keep one with "+
-					"'devsy agent compare keep %s <candidate>', or pass %s to discard them",
-					unkept, args[0], names.Flag(names.Force))
+				return fmt.Errorf("%d candidates have changes and none was kept: review them with "+
+					"devsy agent compare status %s, or pass %s to discard them",
+					unkept, shellescape.Quote(args[0]), names.Flag(names.Force))
 			}
 			runner, err := s.runner()
 			if err != nil {

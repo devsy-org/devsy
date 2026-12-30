@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/secretstore"
 	"github.com/devsy-org/devsy/internal/batch"
@@ -268,12 +269,20 @@ func hint(store compare.Store, c *compare.Comparison, candidate *compare.Candida
 		candidate.State == compare.StateCancelled
 	switch {
 	case candidate.State == compare.StateWaiting:
-		parts = append(parts, "last output: "+candidate.LastOutput,
-			"answer with: devsy agent compare answer "+c.Name+" "+candidate.ID+" \"...\"")
+		answer := shellescape.QuoteCommand([]string{
+			"devsy", "agent", "compare", "answer", c.Name, candidate.ID, "...",
+		})
+		parts = append(parts, "last output: "+candidate.LastOutput, "answer with: "+answer)
 	case candidate.State == compare.StateUnchanged:
 		parts = append(parts, "last output: "+candidate.LastOutput)
 	case logged:
 		parts = append(parts, "log: "+store.LogPath(c.Name, candidate))
+	}
+	if candidate.State == compare.StateChanged && !candidate.Unsaved && candidate.Tree != "" {
+		parts = append(parts, "review with: "+shellescape.QuoteCommand([]string{
+			"devsy", "agent", "compare", "diff", c.Name, candidate.ID,
+			"--require-tree", candidate.Tree,
+		}))
 	}
 	parts = append(parts, startHint(c, candidate)...)
 	parts = append(parts, loginHint(c, candidate)...)
@@ -298,7 +307,7 @@ func loginHint(c *compare.Comparison, candidate *compare.Candidate) []string {
 	login := compare.LoginVariables(candidate.Agent)
 	if len(login) == 0 {
 		return []string{"give it a login with " + names.Flag(names.PassEnv) + ", then run " +
-			c.Name + " again"}
+			shellescape.Quote(c.Name) + " again"}
 	}
 	return []string{"set one of " + strings.Join(login, ", ") + " and add it with " +
 		names.Flag(names.PassEnv) + " to a new comparison"}
