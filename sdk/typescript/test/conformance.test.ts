@@ -31,11 +31,13 @@ interface Input {
   task?: string
   taskName?: string
   agents?: string[]
+  candidateProviders?: Readonly<Record<string, string>>
   tries?: number
   testCommand?: string
   candidate?: string
   other?: string
   branch?: string
+  reviewId?: string
   agent?: string
   answer?: string
   directory?: string
@@ -45,6 +47,7 @@ interface Input {
 
 interface Expected {
   code?: string
+  message?: string
   exitCode?: number
   commandExit?: number
   invalid?: boolean
@@ -97,10 +100,12 @@ function poolFields(session: PoolSession) {
   }
 }
 
-function states(comparison: Comparison) {
-  return Object.fromEntries(
-    comparison.candidates.map(({ id, state }) => [id, state]),
-  )
+function comparisonCandidates(comparison: Comparison) {
+  return comparison.candidates.map(({ id, state, provider }) => ({
+    id,
+    state,
+    ...(provider !== undefined && { provider }),
+  }))
 }
 
 const operations = {
@@ -138,8 +143,22 @@ const operations = {
     fields(await client.agentAnswer(name, answer)),
   agentDiff: (client, { name }) => client.agentDiff(name),
   verifyGoal: (client, { directory = "" }) => client.verifyGoal(directory),
+  agentReview: (client, { name, taskName = "" }) =>
+    client.agentReview(name, taskName),
   agentKeep: async (client, { name, branch, source }) =>
     fields(await client.agentKeep(name, { branch, source })),
+  agentKeepReviewed: async (
+    client,
+    { name, taskName = "", reviewId = "", branch, source },
+  ) =>
+    fields(
+      await client.agentKeepReviewed(name, {
+        name: taskName,
+        reviewId,
+        branch,
+        source,
+      }),
+    ),
   agentWait: async (client, { name, taskName = "" }) => {
     const task = await client.agentWait(name, taskName)
     return {
@@ -153,9 +172,11 @@ const operations = {
     }
   },
   compare: async (client, { source = "", task = "", agents = [], ...input }) =>
-    states(await client.compare({ ...input, source, task, agents })),
+    comparisonCandidates(
+      await client.compare({ ...input, source, task, agents }),
+    ),
   compareStatus: async (client, { name }) =>
-    states(await client.compareStatus(name)),
+    comparisonCandidates(await client.compareStatus(name)),
   compareDiff: (client, { name, candidate = "", other }) =>
     client.compareDiff(name, candidate, other),
   compareKeep: (client, { name, candidate = "", branch }) =>
@@ -193,7 +214,8 @@ function matches(error: unknown, want: Expected): boolean {
   return (
     error instanceof DevsyError &&
     error.code === want.code &&
-    error.exitCode === (want.exitCode ?? 0)
+    error.exitCode === (want.exitCode ?? 0) &&
+    error.message.includes(want.message ?? "")
   )
 }
 
@@ -228,7 +250,7 @@ for (const item of cases) {
     } catch (error) {
       failure = error
       if (error instanceof DevsyError && error.comparison) {
-        result = states(error.comparison)
+        result = comparisonCandidates(error.comparison)
       }
     }
 

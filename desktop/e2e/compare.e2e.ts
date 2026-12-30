@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test"
 import { launchApp, resetMockState } from "./electron-app.js"
 
 const STATE = join(tmpdir(), "devsy-mock-compare.json")
+const PROVIDERS_STATE = join(tmpdir(), "devsy-mock-state.json")
 
 interface MockState {
   comparisons: Record<string, { pid: number }>
@@ -96,6 +97,63 @@ test.describe("Compare agents", () => {
     await expect(dialog).toBeHidden()
     await expect(page.locator('[data-slot="compare-kept"]')).toContainText(
       "compare/say-hello-claude",
+    )
+  })
+
+  test("places individual tries and retains placement after resume", async () => {
+    writeFileSync(
+      PROVIDERS_STATE,
+      JSON.stringify({
+        providers: {
+          docker: {
+            config: { name: "docker", options: {} },
+            state: { initialized: true },
+            default: true,
+          },
+          remote: {
+            config: { name: "remote", options: {} },
+            state: { initialized: true },
+            default: false,
+          },
+        },
+        workspaces: [],
+        tasks: {},
+        deletedTasks: {},
+      }),
+    )
+    await open(page, "/compare")
+    await page.reload()
+    await page.getByRole("button", { name: "New comparison" }).first().click()
+    await page.locator("#compare-source").fill("/repo")
+    await page.locator("#compare-task").fill("Placement")
+    await page.getByRole("button", { name: "Codex" }).click()
+    await page.getByLabel("Tries per agent").fill("2")
+    await expect(
+      page.getByLabel("Provider for codex-2").locator("option[value=remote]"),
+    ).toHaveCount(1)
+    await page.getByLabel("Provider for codex-2").selectOption("remote")
+    await page.getByRole("button", { name: "Start comparison" }).click()
+    await expect(page.locator('[data-candidate="codex-1"]')).toContainText(
+      "Provider docker",
+    )
+    await expect(page.locator('[data-candidate="codex-2"]')).toContainText(
+      "Provider remote",
+    )
+    await page.getByRole("button", { name: "Stop", exact: true }).click()
+    await expect(
+      page.getByRole("button", { name: "Finish the rest" }),
+    ).toBeVisible()
+    await page.getByRole("button", { name: "Finish the rest" }).click()
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "0 of 2 finished",
+      { timeout: 15000 },
+    )
+    await expect(page.locator('[data-candidate="codex-2"]')).toContainText(
+      "Provider remote",
+    )
+    release()
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "2 of 2 ready to review",
     )
   })
 

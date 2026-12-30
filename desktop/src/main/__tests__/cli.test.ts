@@ -488,6 +488,64 @@ describe("CliRunner", () => {
     )
   })
 
+  it("requires a review id and forwards it to keep", async () => {
+    const mock = vi.mocked(execFile) as unknown as ReturnType<typeof vi.fn>
+    mock.mockImplementation(
+      (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+        callback(null, { stdout: "{}", stderr: "" }),
+    )
+    registerAgentTaskIpc(cli, { refresh: async () => {} } as AgentTaskMonitor)
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === "agent_task_keep")?.[1]
+    await expect(
+      handler?.({} as never, { workspace: "api", name: "review" }),
+    ).rejects.toThrow("Review")
+    expect(mock).not.toHaveBeenCalled()
+    await handler?.({} as never, {
+      workspace: "api",
+      name: "review",
+      reviewId: "snapshot",
+    })
+    expect(mock.mock.calls[0][1]).toEqual(
+      expect.arrayContaining([
+        "agent",
+        "keep",
+        "api",
+        "review",
+        "--review-id=snapshot",
+      ]),
+    )
+  })
+
+  it("requests a structured agent review", async () => {
+    const mock = vi.mocked(execFile) as unknown as ReturnType<typeof vi.fn>
+    mock.mockImplementation(
+      (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+        callback(null, {
+          stdout: '{"state":{},"id":"snapshot","diff":"change"}',
+          stderr: "",
+        }),
+    )
+    registerAgentTaskIpc(cli, { refresh: async () => {} } as AgentTaskMonitor)
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === "agent_task_review")?.[1]
+    expect(
+      await handler?.({} as never, { workspace: "api", name: "review" }),
+    ).toMatchObject({ id: "snapshot", diff: "change" })
+    expect(mock.mock.calls[0][1]).toEqual(
+      expect.arrayContaining([
+        "agent",
+        "review",
+        "api",
+        "review",
+        "--result-format",
+        "json",
+      ]),
+    )
+  })
+
   it("rejects non-JSON result formats on run before executing", async () => {
     const mockExecFile = vi.mocked(execFile) as unknown as ReturnType<
       typeof vi.fn

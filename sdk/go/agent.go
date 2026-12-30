@@ -33,6 +33,19 @@ type AgentTask struct {
 	ExitCode    *int     `json:"exitCode,omitempty"`
 }
 
+type AgentReviewState struct {
+	Name     string `json:"name"`
+	Status   string `json:"status"`
+	Turn     *int   `json:"turn,omitempty"`
+	ExitCode *int   `json:"exitCode,omitempty"`
+}
+
+type AgentReview struct {
+	State AgentReviewState `json:"state"`
+	ID    *string          `json:"id,omitempty"`
+	Diff  string           `json:"diff"`
+}
+
 type AgentStartOptions struct {
 	Workspace   string
 	Task        string
@@ -196,13 +209,59 @@ func (c *Client) AgentDiff(ctx context.Context, workspace, name string) (string,
 	return string(out), err
 }
 
+func (c *Client) AgentReview(
+	ctx context.Context, workspace, name string,
+) (*AgentReview, error) {
+	if err := checkNames(workspace, name); err != nil {
+		return nil, err
+	}
+	out, err := c.run(ctx, invocation{args: []string{cmdAgent, "review", "--", workspace, name}})
+	if err != nil {
+		return nil, err
+	}
+	return readAgentReview(out, name)
+}
+
+func readAgentReview(out []byte, name string) (*AgentReview, error) {
+	var reply struct {
+		State AgentReviewState `json:"state"`
+		ID    *string          `json:"id"`
+		Diff  *string          `json:"diff"`
+	}
+	if err := json.Unmarshal(out, &reply); err != nil {
+		return nil, fmt.Errorf("devsy: read the agent review: %w", err)
+	}
+	if reply.State.Name != name || reply.State.Status == "" || reply.Diff == nil ||
+		(reply.ID != nil && *reply.ID == "") {
+		return nil, errors.New("devsy: invalid review for the requested agent task")
+	}
+	return &AgentReview{State: reply.State, ID: reply.ID, Diff: *reply.Diff}, nil
+}
+
 func (c *Client) AgentKeep(
 	ctx context.Context, workspace string, opts AgentKeepOptions,
 ) (*AgentTask, error) {
 	if err := checkTask(workspace, opts.Name); err != nil {
 		return nil, err
 	}
-	args := []string{cmdAgent, "keep"}
+	return c.keepAgent(ctx, workspace, opts, []string{cmdAgent, cmdKeep})
+}
+
+func (c *Client) AgentKeepReviewed(
+	ctx context.Context, workspace, reviewID string, opts AgentKeepOptions,
+) (*AgentTask, error) {
+	if err := checkNames(workspace, opts.Name); err != nil {
+		return nil, err
+	}
+	if reviewID == "" {
+		return nil, errors.New("a review ID is required")
+	}
+	return c.keepAgent(ctx, workspace, opts, []string{cmdAgent, cmdKeep, "--review-id=" + reviewID})
+}
+
+func (c *Client) keepAgent(
+	ctx context.Context, workspace string, opts AgentKeepOptions, args []string,
+) (*AgentTask, error) {
 	if opts.Branch != "" {
 		args = append(args, "--branch="+opts.Branch)
 	}

@@ -88,12 +88,30 @@ export function registerAgentTaskIpc(
     await after(cli.runRaw(["agent", "resume", workspace, `--name=${name}`]))
   })
 
-  for (const verb of ["stop", "discard", "keep"] as const) {
+  for (const verb of ["stop", "discard"] as const) {
     ipcMain.handle(`agent_task_${verb}`, async (_event, args: Target) => {
       const [workspace, name] = target(args)
       await after(cli.runRaw(["agent", verb, workspace, name]))
     })
   }
+
+  ipcMain.handle(
+    "agent_task_keep",
+    async (_event, args: Target & { reviewId: string }) => {
+      const [workspace, name] = target(args)
+      if (typeof args.reviewId !== "string" || !args.reviewId.trim())
+        throw new Error("Review the complete changes before keeping them.")
+      await after(
+        cli.runRaw([
+          "agent",
+          "keep",
+          workspace,
+          name,
+          `--review-id=${args.reviewId}`,
+        ]),
+      )
+    },
+  )
 
   ipcMain.handle("agent_task_output", async (_event, args: Target) => {
     const [workspace, name] = target(args)
@@ -104,8 +122,15 @@ export function registerAgentTaskIpc(
     return log.trimEnd()
   })
 
-  ipcMain.handle("agent_task_diff", (_event, args: Target) => {
+  ipcMain.handle("agent_task_review", (_event, args: Target) => {
     const [workspace, name] = target(args)
-    return cli.runRaw(["agent", "diff", workspace, name])
+    return cli.run([
+      "agent",
+      "review",
+      workspace,
+      name,
+      "--result-format",
+      "json",
+    ])
   })
 }
