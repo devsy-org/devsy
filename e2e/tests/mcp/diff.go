@@ -37,6 +37,7 @@ var _ = ginkgo.Describe("MCP comparison diffs", ginkgo.Label("mcp"), func() {
 				gomega.Expect(out).NotTo(gomega.HaveKey("tree"))
 			} else {
 				gomega.Expect(out["tree"]).To(gomega.MatchRegexp(`^[0-9a-f]{40,64}$`))
+				gomega.Expect(out["diff"]).To(gomega.ContainSubstring("Subproject commit "))
 			}
 		}
 	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
@@ -54,6 +55,10 @@ func saveComparison(ctx context.Context) {
 	}
 	git("init", "-q")
 	comparison := &compare.Comparison{Name: "review", Base: git("write-tree")}
+	git("config", "diff.ignoreSubmodules", "all")
+	id := git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+		"commit-tree", comparison.Base, "-m", "module")
+	git("update-index", "--add", "--cacheinfo", "160000,"+id+",module")
 	for _, id := range []string{"small", largeDiff} {
 		text := "first line\n"
 		if id == largeDiff {
