@@ -157,6 +157,8 @@ commit and leaves uncommitted changes behind. Omit `--base` for a workspace.
 It supports only branch delivery. Use `--context` and `--provider` to find
 the source workspace.
 
+To run project tests and builds separately, set `--check-provider` or `workspace.checkProvider` in the task file. For example, `--workspace-provider writer --check-provider clean` keeps the writer and planner on `writer` and runs the baseline and clean checks on `clean`. Both providers must keep the project folder on this computer. Live checks and deployment commands still run on the host. The record includes the explicit `checkProvider`. Changing it starts a new run instead of reusing the previous evidence. Omit it to use one provider for both roles.
+
 For either source, use `--workspace-context` and `--workspace-provider`
 for the workspaces Devsy starts to write and check the change. In a task file,
 use `workspace.context` and `workspace.provider`. These workspaces refuse host
