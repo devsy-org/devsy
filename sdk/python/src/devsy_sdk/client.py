@@ -12,6 +12,7 @@ from functools import partial
 from typing import IO, Any, Literal, NoReturn
 
 from ._process import Input, Invocation, Outcome, Sink, Stdout, last_envelope, run
+from ._setup import SetupVerdict, parse_setup_verdict, setup_status_args
 from ._tar import Received, pack
 from .errors import DevsyError, ErrorCode, ExitError
 
@@ -24,6 +25,7 @@ class Workspace:
     container_id: str
     user: str
     folder: str
+    run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -291,6 +293,28 @@ class Client:
         out = self._call(["workspace", "status", name], timeout)
         state: State = json.loads(out)["state"]
         return state
+
+    def setup_status(
+        self,
+        name: str,
+        run_id: str,
+        *,
+        wait_timeout_ms: int = 0,
+        timeout: float | None = None,
+    ) -> SetupVerdict:
+        _check_name(name)
+        args = setup_status_args(name, run_id, wait_timeout_ms)
+        outcome = self._invoke(Invocation(args, timeout))
+        error = outcome.error
+        not_passing = isinstance(error, DevsyError) and error.exit_code == 1
+        if error and not not_passing:
+            raise error
+        verdict = parse_setup_verdict(outcome.stdout, run_id)
+        if verdict and verdict.passed != not_passing:
+            return verdict
+        if error:
+            raise error
+        raise RuntimeError("devsy: invalid setup verdict for the requested run")
 
     def list(self, *, timeout: float | None = None) -> _Summaries:
         out = self._call(["workspace", "list", "--skip-platform"], timeout)
@@ -838,6 +862,7 @@ class Client:
             container_id=result.get("containerId", ""),
             user=result.get("remoteUser", ""),
             folder=result.get("remoteWorkspaceFolder", ""),
+            run_id=result.get("runId") or None,
         )
 
     def _comparison(

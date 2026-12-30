@@ -96,8 +96,20 @@ const review: AgentTask = {
 }
 
 it("closes old confirmations and restores controls after refresh", async () => {
+  vi.mocked(agentTaskReview).mockResolvedValue({
+    state: review,
+    id: "snapshot",
+    diff: "+new",
+  })
   agentTasks.set({ tasks: [review] })
   render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+  await vi.waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Discard" })
+        .disabled,
+    ).toBe(false),
+  )
   await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
   expect(screen.getByRole("dialog")).toBeTruthy()
   agentTasks.set({ tasks: [{ ...review, stale: true }] })
@@ -140,6 +152,33 @@ it("requires a complete review and consumes its id when keeping", async () => {
   expect(keep.disabled).toBe(true)
 })
 
+it("requires review again after discard is rejected", async () => {
+  vi.mocked(agentTaskReview).mockResolvedValue({
+    state: review,
+    id: "snapshot",
+    diff: "+new",
+  })
+  vi.mocked(agentTaskDiscard).mockRejectedValueOnce(new Error("Review changed"))
+  agentTasks.set({ tasks: [review] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  const discard = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Discard",
+  })
+  expect(discard.disabled).toBe(true)
+  await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+  await vi.waitFor(() => expect(discard.disabled).toBe(false))
+  await fireEvent.click(discard)
+  await fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Discard" }),
+  )
+  await vi.waitFor(() =>
+    expect(agentTaskDiscard).toHaveBeenCalledWith("api", "review", "snapshot"),
+  )
+  expect(discard.disabled).toBe(true)
+  await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+  await vi.waitFor(() => expect(discard.disabled).toBe(false))
+})
+
 it.each([
   { state: review, diff: "+partial" },
   { state: review, id: "id", diff: "x".repeat(200 * 1024 + 1) },
@@ -155,11 +194,27 @@ it.each([
       .disabled,
   ).toBe(true)
   expect(agentTaskKeep).not.toHaveBeenCalled()
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Discard" }).disabled,
+  ).toBe(true)
+  expect(agentTaskDiscard).not.toHaveBeenCalled()
 })
 
 it("closes discard when newer work takes over the folder", async () => {
+  vi.mocked(agentTaskReview).mockResolvedValue({
+    state: review,
+    id: "snapshot",
+    diff: "+new",
+  })
   agentTasks.set({ tasks: [review] })
   render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+  await vi.waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Discard" })
+        .disabled,
+    ).toBe(false),
+  )
   await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
   expect(screen.getByRole("dialog")).toBeTruthy()
   const next: AgentTask = {
@@ -277,6 +332,18 @@ it("clears drafts and confirmations across workspace and context switches", asyn
   agentTasks.set({ context: "second", tasks: [review] })
   await vi.waitFor(() =>
     expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy(),
+  )
+  vi.mocked(agentTaskReview).mockResolvedValue({
+    state: review,
+    id: "snapshot",
+    diff: "+new",
+  })
+  await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+  await vi.waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Discard" })
+        .disabled,
+    ).toBe(false),
   )
   await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
   agentTasks.set({

@@ -49,6 +49,7 @@ export interface Envelope {
   containerId?: string
   remoteUser?: string
   remoteWorkspaceFolder?: string
+  runId?: string
 }
 
 const commandExitPrefix = "SSH command failed with exit code "

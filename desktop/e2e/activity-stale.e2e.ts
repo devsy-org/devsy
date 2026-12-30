@@ -46,6 +46,11 @@ test("Activity blocks stale decisions and recovers after refresh", async () => {
     })
     const section = page.locator('[data-slot="background-agents"]')
     await expect(section.getByText("Review cached work")).toBeVisible()
+    await expect(
+      section.getByRole("button", { name: "Discard" }),
+    ).toBeDisabled()
+    await section.getByRole("button", { name: "Review changes" }).click()
+    await expect(section.getByRole("button", { name: "Discard" })).toBeEnabled()
     await section.getByRole("button", { name: "Discard" }).click()
     await expect(page.getByRole("dialog")).toBeVisible()
     writeFileSync(unreachable, JSON.stringify(["test-workspace"]))
