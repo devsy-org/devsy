@@ -332,6 +332,7 @@ jobs:
             desktop/release/*.AppImage
             desktop/release/*.deb
             desktop/release/*.rpm
+            desktop/release/*.blockmap
 
       - name: upload macOS dmg for homebrew cask
         if: runner.os == 'macOS'
@@ -401,7 +402,11 @@ jobs:
 
   deploy-update-metadata:
     name: Deploy Electron Update Metadata
-    needs: [build-desktop, build-mac-desktop]
+    needs: [build-desktop, build-mac-desktop, finalize]
+    if: >-
+      ${{ !cancelled() && needs.build-desktop.result == 'success' &&
+      needs.build-mac-desktop.result == 'success' &&
+      needs.finalize.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -676,10 +681,10 @@ jobs:
 
   finalize:
     name: Finalize Release
-    needs: [build-flatpak, deploy-update-metadata, publish-homebrew]
+    needs: [build-mac-desktop, build-flatpak, publish-homebrew]
     if: >-
       ${{ !cancelled() && needs.build-flatpak.result == 'success' &&
-      needs.deploy-update-metadata.result == 'success' &&
+      needs.build-mac-desktop.result == 'success' &&
       (needs.publish-homebrew.result == 'success' ||
       (contains(inputs.tag || github.ref_name, '-') && needs.publish-homebrew.result == 'skipped')) }}
     permissions:
@@ -753,10 +758,11 @@ jobs:
 
   check-release-retry:
     name: Request a retry check for the failed tag build
-    needs: [finalize, verify-homebrew, publish-sdk]
+    needs: [finalize, deploy-update-metadata, verify-homebrew, publish-sdk]
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' &&
       fromJSON(github.run_attempt) <= 5 && (needs.finalize.result != 'success' ||
+      needs.deploy-update-metadata.result == 'failure' ||
       needs.verify-homebrew.result == 'failure' || needs.verify-homebrew.result == 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
