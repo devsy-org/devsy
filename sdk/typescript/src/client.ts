@@ -200,6 +200,21 @@ export interface CompareOptions extends CallOptions {
   log?: Sink
 }
 
+export interface CompareCheckOptions extends CallOptions {
+  provider: string
+  testCommand: string
+  timeoutMs?: number
+  log?: Sink
+}
+
+export interface CompareCheckResult {
+  comparison: string
+  candidate: string
+  tree: string
+  provider: string
+  passed: boolean
+}
+
 export interface Candidate {
   id: string
   agent: string
@@ -676,6 +691,48 @@ export class Client {
     })
   }
 
+  async compareCheck(
+    name: string,
+    candidate: string,
+    options: CompareCheckOptions,
+  ): Promise<CompareCheckResult> {
+    checkName(name)
+    checkName(candidate)
+    const args = [
+      "agent",
+      "compare",
+      "check",
+      name,
+      candidate,
+      ...compareCheckFlags(options),
+    ]
+    let out = ""
+    try {
+      await this.invoke(
+        {
+          args,
+          signal: options.signal,
+          stderr: options.log,
+          received: (text) => (out = text),
+        },
+        options.provider,
+      )
+    } catch (error) {
+      if (error instanceof DevsyError || error instanceof ExitError) {
+        const result = parseCompareCheck(out, name, candidate, options.provider)
+        if (result && !result.passed) error.checkResult = result
+      }
+      throw error
+    }
+    const result = parseCompareCheck(out, name, candidate, options.provider)
+    if (!result?.passed) {
+      throw new Error(
+        "devsy: invalid result for the requested comparison check",
+      )
+    }
+    return result
+  }
+
   async compareKeep(
     name: string,
     candidate: string,
@@ -1044,6 +1101,28 @@ function candidateProviderFlags(
     })
 }
 
+function compareCheckFlags(options: CompareCheckOptions): string[] {
+  if (
+    typeof options.provider !== "string" ||
+    !/^[a-z0-9-]{1,32}$/.test(options.provider)
+  ) {
+    throw new Error("a valid provider is required for the comparison check")
+  }
+  if (!options.testCommand?.trim()) {
+    throw new Error("a test command is required for the comparison check")
+  }
+  const timeoutMs = options.timeoutMs ?? 0
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) {
+    throw new Error(
+      "check timeout must be a nonnegative number of milliseconds",
+    )
+  }
+  return [
+    `--test-cmd=${options.testCommand}`,
+    ...flag("--timeout", timeoutMs ? `${timeoutMs}ms` : undefined),
+  ]
+}
+
 const nonDoneWaitStates = [
   "waiting",
   "failed",
@@ -1123,6 +1202,35 @@ function parseComparison(out: string): Comparison | undefined {
   } catch {
     return undefined
   }
+}
+
+function parseCompareCheck(
+  out: string,
+  name: string,
+  candidate: string,
+  provider: string,
+): CompareCheckResult | undefined {
+  try {
+    const reply: CompareCheckResult | null = JSON.parse(out)
+    if (
+      reply?.comparison !== name ||
+      reply.candidate !== candidate ||
+      reply.provider !== provider
+    ) {
+      return undefined
+    }
+    const { tree, passed } = reply
+    if (
+      typeof tree === "string" &&
+      /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(tree) &&
+      typeof passed === "boolean"
+    ) {
+      return { comparison: name, candidate, tree, provider, passed }
+    }
+  } catch {
+    return undefined
+  }
+  return undefined
 }
 
 function trustFlag(trusted: boolean | undefined): string {
