@@ -17,6 +17,7 @@ let selected = $state.raw<LogRunSummary>()
 let cursor = $state<string>()
 let query = $state("")
 let failed = $state(false)
+let incomplete = $state(false)
 let loading = $state(false)
 let error = $state("")
 let retryAfter = $state<string>()
@@ -24,10 +25,13 @@ let back = $state<HTMLButtonElement | HTMLAnchorElement | null>(null)
 let list = $state<HTMLUListElement>()
 let matches = $derived.by(() => {
   const term = query.trim().toLowerCase()
-  if (!term && !failed) return runs
+  if (!term && !failed && !incomplete) return runs
   return runs.filter(
     (run) =>
       (!failed || run.commandState === "failed") &&
+      (!incomplete ||
+        run.captureState === "partial" ||
+        run.captureState === "unavailable") &&
       (!term ||
         run.workspaceIdAtStart?.toLowerCase().includes(term) ||
         run.runId.toLowerCase().includes(term) ||
@@ -103,6 +107,7 @@ onMount(() => {
       <div class="flex flex-wrap gap-2">
         <Input type="search" bind:value={query} class="min-w-48 flex-1" aria-label="Search setup history" placeholder="Search loaded runs by workspace, command or run ID" />
         <Button variant={failed ? "secondary" : "outline"} aria-pressed={failed} onclick={() => (failed = !failed)}>Failed commands</Button>
+        <Button variant={incomplete ? "secondary" : "outline"} aria-pressed={incomplete} onclick={() => (incomplete = !incomplete)}>Incomplete output</Button>
       </div>
     {/if}
     {#if matches.length}
@@ -124,9 +129,9 @@ onMount(() => {
         {/each}
       </ul>
     {:else if runs.length}
-      <p role="status" class="text-sm text-muted-foreground">No loaded runs match these filters.</p>
+      <p role="status" class="text-sm text-muted-foreground">No loaded runs match these filters.{#if cursor} Load older runs to search further back.{/if}</p>
     {:else if !loading && !error}
-      <p role="status" class="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">No retained setup runs in this context.</p>
+      <p role="status" class="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{#if cursor}No runs loaded. Load older runs to search further back.{:else}No retained setup runs in this context.{/if}</p>
     {/if}
     {#if error}
       <LoadError title={retryAfter ? "Could not load older runs" : "Could not refresh setup history"} message={error} onRetry={() => load(retryAfter)} />
