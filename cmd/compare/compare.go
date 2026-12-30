@@ -61,6 +61,7 @@ func NewCompareCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		newDiffCmd(globalFlags),
 		newAnswerCmd(globalFlags),
 		newKeepCmd(globalFlags),
+		newExportCmd(globalFlags),
 		newCancelCmd(globalFlags),
 		newDeleteCmd(globalFlags),
 	)

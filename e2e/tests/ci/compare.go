@@ -167,6 +167,16 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			gomega.Expect(candidates["asks"].State).To(gomega.Equal("waiting"))
 			gomega.Expect(candidates["asks"].WorkspaceKept).To(gomega.BeTrue())
 
+			patch := filepath.Join(ginkgo.GinkgoT().TempDir(), "candidate.patch")
+			out, _, err := f.ExecCommandCapture(ctx, []string{
+				agentCommand, compareCommand, "export", compareName, goodCandidate,
+				"--output", patch, resultFormatJSONFlag,
+			})
+			framework.ExpectNoError(err)
+			gomega.Expect(out).To(gomega.ContainSubstring(head))
+			gitIn(ctx, source, "apply", "--check", patch)
+			gomega.Expect(gitIn(ctx, source, "status", "--porcelain")).To(gomega.BeEmpty())
+
 			_, _, err = f.ExecCommandCapture(ctx, []string{
 				agentCommand,
 				compareCommand,
