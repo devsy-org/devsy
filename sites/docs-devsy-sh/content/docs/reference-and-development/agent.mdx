@@ -44,6 +44,8 @@ DEVSY_WORKSPACE_AGENT_BINARY=./devsy-agent-linux-amd64.bin devsy workspace up ./
 
 If you also use `DEVSY_AGENT_BINARY` with a machine provider such as Incus, point it at a full Linux CLI. The small helper cannot manage a machine.
 
+For a development build on a machine provider, leave `DEVSY_AGENT_URL` unset to use the matching machine binary when no local helper is available for that architecture. Setting the URL explicitly asks the machine to use that download source. A helper from a different release may not understand the development CLI's commands.
+
 ## Docker management policy
 
 For the `docker` driver, the `agent.docker` section controls how Devsy manages Docker on the agent machine:

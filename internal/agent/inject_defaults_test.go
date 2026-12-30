@@ -102,6 +102,33 @@ func TestApplyPreferDownloadDefaults_DevBuildPrefersLocal(t *testing.T) {
 	assert.True(t, opts.SkipVersionCheck)
 }
 
+func TestMachineDoesNotTreatDevelopmentFallbackAsMirror(t *testing.T) {
+	t.Setenv(config.EnvAgentURL, "")
+	opts := &InjectOptions{}
+	opts.ApplyDefaults()
+	urls := opts.downloadURLs()
+	assert.Equal(t, config.AgentLatestDownloadURL+"/devsy-linux-amd64", urls.Amd)
+	assert.Equal(t, config.AgentLatestDownloadURL+"/devsy-linux-arm64", urls.Arm)
+	t.Setenv(config.EnvAgentURL, urls.Base)
+	assert.False(t, hasWorkspaceAgentDownload(config.DefaultAgentDownloadURL()))
+}
+
+func TestMachineKeepsExplicitAgentSource(t *testing.T) {
+	const mirror = "https://example.com/tooling"
+	for _, tc := range []struct{ name, env, base string }{
+		{"explicit latest", config.AgentLatestDownloadURL, config.AgentLatestDownloadURL},
+		{"mirror", "", mirror},
+		{"versioned", "", config.AgentDownloadBaseURL + "v1.41.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(config.EnvAgentURL, tc.env)
+			opts := &InjectOptions{DownloadURL: tc.base}
+			opts.ApplyDefaults()
+			assert.Equal(t, tc.base, opts.downloadURLs().Base)
+		})
+	}
+}
+
 func TestApplyPreferDownloadDefaults_ExplicitPreferencePreserved(t *testing.T) {
 	t.Setenv(config.EnvAgentURL, "http://localhost:8080")
 	t.Setenv(config.EnvAgentPreferDownload, "false")

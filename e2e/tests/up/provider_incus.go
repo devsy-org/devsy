@@ -57,6 +57,7 @@ var _ = ginkgo.Describe("Incus release lifecycle", ginkgo.Label("incus"), func()
 			os.WriteFile(filepath.Join(folder, ".devcontainer.json"), []byte(content), 0o600),
 		)
 		incusUp(ctx, f, id, folder)
+		checkIncusHelper(ctx, f, id)
 		incusRunAgent(ctx, f, id)
 		framework.ExpectNoError(
 			f.ExecCommandStdout(ctx, []string{cmdWorkspace, "stop", id, noStatusFlag}),
@@ -104,6 +105,21 @@ func incusState(ctx context.Context, f *framework.Framework, id, want string) {
 	)
 	framework.ExpectNoError(err)
 	gomega.Expect(out["state"]).To(gomega.Equal(want))
+}
+
+func checkIncusHelper(ctx context.Context, f *framework.Framework, id string) {
+	if os.Getenv(config.EnvAgentURL) != "" || os.Getenv(config.EnvAgentBinary) != "" {
+		return
+	}
+	const versionFlag = "--version"
+	host, err := f.ExecCommandOutput(ctx, []string{versionFlag})
+	framework.ExpectNoError(err)
+	out, err := f.ExecCommandOutput(ctx, []string{
+		cmdWorkspace, compatibilityExecCommand, id, noStatusFlag, "--",
+		config.ContainerDevsyHelperLocation, versionFlag,
+	})
+	framework.ExpectNoError(err)
+	gomega.Expect(strings.TrimSpace(out)).To(gomega.Equal(strings.TrimSpace(host)))
 }
 
 func incusRunAgent(ctx context.Context, f *framework.Framework, id string) {
