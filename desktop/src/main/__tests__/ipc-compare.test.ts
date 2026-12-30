@@ -106,6 +106,54 @@ describe("guarded comparison IPC", () => {
     return { cli, invoke: (args: object) => invoke?.({} as never, args) }
   }
 
+  it("runs the explicit check and validates the returned identity", async () => {
+    vi.mocked(ipcMain.handle).mockClear()
+    const request = {
+      name: "demo",
+      candidate: "one",
+      tree,
+      provider: "remote",
+      command: "npm test",
+    }
+    const result = {
+      comparison: "demo",
+      candidate: "one",
+      tree,
+      provider: "remote",
+      passed: true,
+    }
+    const cli = { run: vi.fn().mockResolvedValue(result) }
+    registerCompareIpc({ cli } as unknown as IpcDependencies)
+    const invoke = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([name]) => name === "compare_check")?.[1]
+    expect(await invoke?.({} as never, request)).toEqual(result)
+    expect(cli.run).toHaveBeenCalledWith([
+      "agent",
+      "compare",
+      "check",
+      "demo",
+      "one",
+      "--test-cmd=npm test",
+      "--provider=remote",
+      "--result-format=json",
+    ])
+    for (const invalid of [
+      null,
+      {},
+      { ...result, tree: "b".repeat(40) },
+      { ...result, provider: "docker" },
+      { ...result, candidate: "two" },
+      { ...result, comparison: "other" },
+      { ...result, passed: "true" },
+    ]) {
+      cli.run.mockResolvedValueOnce(invalid)
+      await expect(invoke?.({} as never, request)).rejects.toThrow()
+    }
+    cli.run.mockRejectedValueOnce(new Error("test failed"))
+    await expect(invoke?.({} as never, request)).rejects.toThrow("test failed")
+  })
+
   it("passes the saved tree to diff and keep", async () => {
     const diff = handler("compare_diff")
     await diff.invoke({ name: "demo", candidate: "one", tree })

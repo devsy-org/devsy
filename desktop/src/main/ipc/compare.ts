@@ -1,7 +1,11 @@
 import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { app, dialog, ipcMain } from "electron"
-import type { CompareStartRequest, Comparison } from "../../shared/compare.js"
+import type {
+  CompareCheckRequest,
+  CompareStartRequest,
+  Comparison,
+} from "../../shared/compare.js"
 import {
   compareCandidateIds,
   validateCompareName,
@@ -151,6 +155,48 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         ...(args.other ? [id(args.other)] : []),
         ...(args.tree === undefined ? [] : [treeFlag(args.tree)]),
       ])
+    },
+  )
+
+  ipcMain.handle(
+    "compare_check",
+    async (_event, request: CompareCheckRequest) => {
+      const name = id(request.name)
+      const candidate = id(request.candidate)
+      const provider = request.provider
+      if (typeof provider !== "string" || !/^[a-z0-9-]{1,32}$/.test(provider))
+        throw new Error("Choose a valid provider.")
+      treeFlag(request.tree)
+      if (typeof request.command !== "string" || !request.command.trim())
+        throw new Error("Enter a test command.")
+      const result = await cli.run<unknown>([
+        "agent",
+        "compare",
+        "check",
+        name,
+        candidate,
+        `--test-cmd=${request.command}`,
+        `--provider=${provider}`,
+        "--result-format=json",
+      ])
+      if (!result || typeof result !== "object" || Array.isArray(result))
+        throw new Error("Invalid check result.")
+      const value = result as Record<string, unknown>
+      if (
+        value.comparison !== name ||
+        value.candidate !== candidate ||
+        value.tree !== request.tree ||
+        value.provider !== provider ||
+        typeof value.passed !== "boolean"
+      )
+        throw new Error("The check result does not match the selected change.")
+      return {
+        comparison: name,
+        candidate,
+        tree: request.tree,
+        provider,
+        passed: value.passed,
+      }
     },
   )
 

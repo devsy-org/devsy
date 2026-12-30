@@ -25,7 +25,12 @@ import type {
   AgentTaskStartRequest,
 } from "$shared/agent-tasks.js"
 import type { AppNavigationAcknowledgment } from "$shared/app-route.js"
-import type { CompareStartRequest, Comparison } from "$shared/compare.js"
+import type {
+  CompareCheckRequest,
+  CompareCheckResult,
+  CompareStartRequest,
+  Comparison,
+} from "$shared/compare.js"
 import type { ExpiryChoice, ExpiryPrompt } from "$shared/expiry.js"
 import type {
   LinuxDesktopIntegrationResult,
@@ -766,6 +771,12 @@ export async function compareDiff(
   tree?: string,
 ): Promise<string> {
   return invoke<string>("compare_diff", { name, candidate, other, tree })
+}
+
+export async function compareCheck(
+  request: CompareCheckRequest,
+): Promise<CompareCheckResult> {
+  return invoke<CompareCheckResult>("compare_check", { ...request })
 }
 
 export async function compareLog(name: string): Promise<string> {

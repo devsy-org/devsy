@@ -74,6 +74,22 @@ export interface Comparison {
   review?: CompareReview[]
 }
 
+export interface CompareCheckRequest {
+  name: string
+  candidate: string
+  tree: string
+  provider: string
+  command: string
+}
+
+export interface CompareCheckResult {
+  comparison: string
+  candidate: string
+  tree: string
+  provider: string
+  passed: boolean
+}
+
 export interface CompareStartRequest {
   name: string
   source: string
