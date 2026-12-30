@@ -78,6 +78,7 @@ func setupLogsArgs(g *flags.GlobalFlags, in setupLogsInput, after string) []stri
 		{names.Source, "setup"},
 		{names.ResultFormat, "json"},
 		{names.Context, g.Context},
+		{names.Owner, string(g.Owner)},
 		{"run", in.RunID},
 		{"hook", in.Hook},
 		{"after", after},

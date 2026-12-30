@@ -22,6 +22,12 @@ devsy workspace logs WORKSPACE_NAME --source setup --run RUN_ID --result-format=
 
 The run ID appears in the result of `devsy workspace up` and in the output of a detached creation task. Use `--list` to find IDs for earlier runs. See [Troubleshooting](./troubleshooting.mdx#read-setup-history) for more ways to read history.
 
+Listing runs and opening a complete run use local records. They work even
+if the provider or machine is no longer configured. An incomplete run can
+still refresh from the same workspace. After deletion, omit the workspace
+name and use `--run RUN_ID`. A new workspace with the same name does not
+inherit the old workspace's history.
+
 Runs made with a Devsy version that did not record history have none.
 
 For a detached creation, Devsy waits up to 30 seconds for the background worker to register. Workspace setup continues after the command returns. If the worker cannot register within that time, the launch fails and Devsy cleans it up.
