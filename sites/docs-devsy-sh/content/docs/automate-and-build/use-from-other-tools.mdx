@@ -33,17 +33,26 @@ Without `--no-status`, `up`, `stop` and `delete` also print one JSON object per 
 ## Wait for a background start
 
 `workspace up --detach --result-format json` returns a task object. Save its
-`id`. To wait for the result without streaming logs or starting a second job:
+`id` as the operation ID. To find retained operations for an exact workspace ID,
+check an operation by ID, or wait without streaming logs:
 
 ```sh
+devsy workspace operation list --workspace "$workspace_id" --result-format json
+devsy workspace operation status "$id" --result-format json
 devsy workspace operation wait "$id" --timeout 10m --result-format json
 ```
 
-On success, stdout contains one `result` object like the final line of
-`workspace up`. On failure, read the error on stderr. A timeout or interrupt
-stops the wait and leaves the operation running. Wait again with the same ID,
-or use `devsy workspace operation logs "$id" --follow` to see progress.
-Omitting `--timeout` or passing `0` waits without a deadline.
+`list` returns records with `id` and `status`, plus `workspaceId`, `command`
+and `runId` when recorded. For a completed operation, `status` and `wait`
+report the same outcome without starting another job. On success, stdout
+contains one `result` object like the final line of `workspace up`, with the
+same `runId` as the task and list entry when setup history was recorded. On
+failure, both commands exit nonzero and report the error on stderr without a
+result on stdout.
+
+A timeout or interrupt stops the wait and leaves the operation running. Wait
+again with the same ID, or use `devsy workspace operation logs "$id" --follow`
+to see progress. Omitting `--timeout` or passing `0` waits without a deadline.
 
 The result covers `workspace up`. Later lifecycle hooks can still be running.
 Use `devsy workspace logs --source setup --run "$run_id"` with the returned

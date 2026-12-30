@@ -1,6 +1,7 @@
 package toolcontract_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -152,6 +153,17 @@ func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 	for name, value := range outputs {
 		s.NoError(s.contract.CheckOutput(name, s.filled(value)), broken)
 	}
+}
+
+func (s *ContractSuite) TestDetachedTaskOutput() {
+	var stdout bytes.Buffer
+	s.Require().NoError(devcconfig.WriteTaskRunJSON(&stdout, "operation-one", "run-one"))
+	var result map[string]any
+	s.Require().NoError(json.Unmarshal(stdout.Bytes(), &result))
+	s.NoError(s.contract.CheckOutput("detachedTask", result), broken)
+	s.Equal("task", result["kind"], broken)
+	s.Equal("operation-one", result["id"], broken)
+	s.Equal("run-one", result["runId"], broken)
 }
 
 func statuses(names []string) []agenttask.Status {

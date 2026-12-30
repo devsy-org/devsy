@@ -21,6 +21,7 @@ commands:
     use: bool "true"
   provider list: {}
   workspace up:
+    detach: bool "false"
     id: string ""
     source: string ""
     ide-launch: auto|headless|skip "auto"
@@ -46,6 +47,11 @@ commands:
     container-status: bool "true"
     timeout: string "30s"
   workspace describe: {}
+  workspace operation status: {}
+  workspace operation list:
+    workspace: string ""
+  workspace operation wait:
+    timeout: duration "0s"
   workspace watch:
     exit-with-stdin: bool "false"
   workspace ssh:
@@ -182,6 +188,17 @@ outputs:
     containerId: string
     remoteUser: string
     remoteWorkspaceFolder: string
+    runId: string?
+  detachedTask:
+    kind: string
+    id: string
+    runId: string?
+  operationState:
+    id: string
+    workspaceId: string?
+    command: string?
+    status: string
+    runId: string?
   statusLine:
     kind: string
     schemaVersion: number
