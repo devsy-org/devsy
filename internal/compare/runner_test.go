@@ -57,12 +57,8 @@ func (w *localWorkspaces) Exec(ctx context.Context, id string, streams batch.Str
 	if dir == "" {
 		return errTestWorkspace
 	}
-	if w.slowSnapshots > 0 && streams.Script == batch.SnapshotScript {
-		select {
-		case <-time.After(w.slowSnapshots):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	if err := w.delaySnapshot(ctx, streams.Script); err != nil {
+		return err
 	}
 	cmd := exec.CommandContext(ctx, "sh", "-s")
 	cmd.Dir = dir
@@ -80,6 +76,18 @@ func (w *localWorkspaces) Delete(_ context.Context, id string, _ io.Writer) erro
 	}
 	w.deleted = append(w.deleted, id)
 	return nil
+}
+
+func (w *localWorkspaces) delaySnapshot(ctx context.Context, script string) error {
+	if w.slowSnapshots <= 0 || script != batch.SnapshotScript {
+		return nil
+	}
+	select {
+	case <-time.After(w.slowSnapshots):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (w *localWorkspaces) setDownAfterAgent() {

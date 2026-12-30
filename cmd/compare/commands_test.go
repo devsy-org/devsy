@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -33,6 +34,28 @@ func execute(t *testing.T, args ...string) error {
 	cmd.SetArgs(args)
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
 	return cmd.ExecuteContext(t.Context())
+}
+
+func TestCandidateTreeGuard(t *testing.T) {
+	const flag = "--require-tree="
+	previous, current := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, command := range []string{"diff", "keep"} {
+		t.Run(command, func(t *testing.T) {
+			candidate := &compare.Candidate{ID: "mine", Tree: current, Files: 1}
+			store := saved(t, candidate)
+			run := func(tree string) error { return execute(t, command, "demo", "mine", flag+tree) }
+			require.ErrorContains(t, run(""), "full Git tree ID")
+			require.ErrorContains(t, run(previous), "review it again")
+			candidate.Unsaved = true
+			require.NoError(
+				t,
+				store.Save(
+					&compare.Comparison{Name: "demo", Candidates: []*compare.Candidate{candidate}},
+				),
+			)
+			require.ErrorContains(t, run(current), "review it again")
+		})
+	}
 }
 
 func TestResumeRefusesFlagsThatDescribeTheTask(t *testing.T) {

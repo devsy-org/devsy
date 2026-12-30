@@ -54,6 +54,7 @@ set, and with no input.
 | `--timeout` | Time limit for each candidate, 1 hour by default |
 | `--keep-workspaces` | Keeps each workspace so you can look inside |
 | `--candidate-provider candidate=provider` | Runs one candidate on a provider in the current context. Repeat for other candidates |
+| `--dry-run` | Validates and previews a new comparison without starting it |
 
 Candidates without a mapping use `--provider` if supplied, or the current
 context's default provider. With `--tries`, use the full candidate ID, including
@@ -70,6 +71,23 @@ Devsy rejects malformed mappings, unknown candidate or provider names, and more
 than one mapping for the same candidate before starting any workspaces.
 
 Ignored files, such as `.env` and `node_modules`, are not copied.
+
+## Preview a comparison
+
+Add `--dry-run` to a new comparison command to check the source and candidate
+mappings before you start. The plan lists the source, candidate IDs, agent names,
+providers, workspace IDs, tries, whether a test is configured, and how many
+candidates can run at once.
+
+```sh
+devsy agent compare run fix-login --task-file task.md --agent claude --tries 2 \
+  --dry-run --result-format=json
+```
+
+Use `--result-format=text` for a readable summary. The plan leaves out task text,
+commands, secrets, and provider option values. It does not resolve secrets,
+launch workspaces, or create a comparison run. Use a new name: `--dry-run`
+cannot preview or resume an existing run.
 
 ## Compare and keep
 
@@ -151,6 +169,17 @@ On a workspace made from a local folder, open **Activity** and select **Give sev
 
 The desktop app does not yet offer `--trust-repository`, `--pass-env`, secrets, or a time limit. Use the command line for those.
 
+## Keep the same files you reviewed
+
+Read `candidates[].tree` from `devsy agent compare status fix-login --result-format json`. Pass that full Git tree ID to both commands. Use the same value even if the comparison has since resumed.
+
+```sh
+devsy agent compare diff fix-login claude-2 --require-tree="$tree"
+devsy agent compare keep fix-login claude-2 --require-tree="$tree"
+```
+
+Devsy refuses an empty ID, an unsaved candidate or a different tree. Get a new status and review again instead of dropping the flag. With two candidates, `diff` checks the first one only. The ID identifies file contents and modes, not the base commit, task or test outcome. Without this flag the commands use the latest saved result.
+
 ## Projects that pin a port or a name
 
 A project with a fixed host port, container name, or Compose project name cannot
@@ -168,6 +197,16 @@ would. Read [Workspace trust](../workspaces/workspace-trust) first.
 - The repository must be on your computer.
 - Git submodules and Git LFS files are not fetched into the copies.
 - The agents' commits become one commit.
+
+## Export a patch without keeping a branch
+
+```sh
+devsy agent compare export fix-login claude-2 --output login.patch --result-format json
+```
+
+The patch includes binary changes and deletions. The output file must be new, on a filesystem that supports hard links. Keep it private: the patch contains the actual edits. Export does not create a branch or mark a candidate as kept.
+
+The JSON result gives you `base`, `tree`, `path`, `comparison` and `candidate`. In a clean copy at the same base, run `git apply --check login.patch` before `git apply --index login.patch`. Compare `git write-tree` with `tree`. With `--include-uncommitted`, the base includes your starting edits. The patch does not carry those edits, so the recipient needs that same starting snapshot.
 
 ## Remove a comparison
 

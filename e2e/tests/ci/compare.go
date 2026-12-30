@@ -205,6 +205,16 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			gomega.Expect(candidates["asks"].State).To(gomega.Equal("waiting"))
 			gomega.Expect(candidates["asks"].WorkspaceKept).To(gomega.BeTrue())
 
+			patch := filepath.Join(ginkgo.GinkgoT().TempDir(), "candidate.patch")
+			out, _, err := f.ExecCommandCapture(ctx, []string{
+				agentCommand, compareCommand, "export", compareName, goodCandidate,
+				"--output", patch, resultFormatJSONFlag,
+			})
+			framework.ExpectNoError(err)
+			gomega.Expect(out).To(gomega.ContainSubstring(head))
+			gitIn(ctx, source, "apply", "--check", patch)
+			gomega.Expect(gitIn(ctx, source, "status", "--porcelain")).To(gomega.BeEmpty())
+
 			_, _, err = f.ExecCommandCapture(ctx, []string{
 				agentCommand,
 				compareCommand,
@@ -217,12 +227,21 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			framework.ExpectNoError(err)
 			gomega.Expect(compared(ctx, f)["asks"].State).To(gomega.Equal("changed"))
 
+			const treeFlag = "--require-tree="
+			guard := treeFlag + candidates[goodCandidate].Tree
+			for _, rejected := range []string{treeFlag, treeFlag + gitIn(ctx, source, "rev-parse", "HEAD^{tree}")} {
+				_, _, err = f.ExecCommandCapture(ctx, []string{
+					agentCommand, compareCommand, "keep", compareName, goodCandidate, rejected,
+				})
+				gomega.Expect(err).To(gomega.HaveOccurred())
+			}
 			diff, _, err := f.ExecCommandCapture(ctx, []string{
 				agentCommand,
 				compareCommand,
 				"diff",
 				compareName,
 				goodCandidate,
+				guard,
 				resultFormatPlainFlag,
 			})
 			framework.ExpectNoError(err)
@@ -231,7 +250,7 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			checkSavedCandidate(ctx, f)
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				agentCommand, compareCommand, "keep", compareName, goodCandidate,
+				agentCommand, compareCommand, "keep", compareName, goodCandidate, guard,
 			})
 			framework.ExpectNoError(err)
 			branch := "compare/" + compareName + "-good"
