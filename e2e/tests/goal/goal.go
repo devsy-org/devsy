@@ -2,8 +2,10 @@ package goal
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -26,6 +28,10 @@ const (
 	writer         = "standin"
 	agentCommand   = "agent"
 	jsonResultFlag = "--result-format=json"
+	verifyCommand  = "verify"
+	noStatusFlag   = "--no-status"
+	recordFilename = "record.json"
+	checkFilename  = "check.log"
 )
 
 type project struct {
@@ -100,7 +106,7 @@ func verify(
 	wantExit int,
 ) goal.Verification {
 	stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
-		agentCommand, "verify", record.EvidenceDir, jsonResultFlag, "--no-status",
+		agentCommand, verifyCommand, record.EvidenceDir, jsonResultFlag, noStatusFlag,
 	})
 	if wantExit == 0 {
 		framework.ExpectNoError(err, "devsy agent verify: %s", stderr)
@@ -128,7 +134,7 @@ func copyEvidence(record goal.Record, dest *os.Root) []string {
 		framework.ExpectNoError(dest.MkdirAll(filepath.Dir(path), 0o750))
 		framework.ExpectNoError(dest.WriteFile(path, data, 0o600))
 	}
-	copyFile("record.json")
+	copyFile(recordFilename)
 	var paths []string
 	for _, gate := range record.Gates {
 		for _, evidence := range gate.Evidence {
@@ -167,12 +173,12 @@ var _ = ginkgo.Describe("delivery verification", ginkgo.Label("goal"), func() {
 		record := goal.Record{ID: "review", Outcome: goal.OutcomeRejected}
 		data, err := json.Marshal(record)
 		framework.ExpectNoError(err)
-		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, "record.json"), data, 0o600))
+		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, recordFilename), data, 0o600))
 		f := framework.NewDefaultFramework("bin")
 		record.EvidenceDir = dir
 		before := verify(ctx, f, record, 0)
 		stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
-			"agent", "verify", dir, "--require-delivered", "--result-format", "json", "--no-status",
+			agentCommand, verifyCommand, dir, "--require-delivered", jsonResultFlag, noStatusFlag,
 		})
 		exit, ok := errors.AsType[*exec.ExitError](err)
 		gomega.Expect(ok).To(gomega.BeTrue(), stderr)
@@ -182,7 +188,72 @@ var _ = ginkgo.Describe("delivery verification", ginkgo.Label("goal"), func() {
 		gomega.Expect(verdict).To(gomega.Equal(before))
 		gomega.Expect(verdict.Matches).To(gomega.BeTrue())
 	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+
+	ginkgo.It("requires intact delivery of the requested commit", func(ctx context.Context) {
+		t := ginkgo.GinkgoT()
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		t.Setenv("DEVSY_HOME", home)
+		t.Setenv("DEVSY_CONFIG", "")
+		t.Setenv("DEVSY_UI", "")
+		t.Setenv("DEVSY_DISABLE_TELEMETRY", "true")
+		commit := strings.Repeat("a", 40)
+		dir := t.TempDir()
+		writeDeliveredEvidence(dir, commit)
+		f := framework.NewDefaultFramework("bin")
+		args := []string{
+			agentCommand,
+			verifyCommand,
+			dir,
+			jsonResultFlag,
+			noStatusFlag,
+			"--require-commit",
+		}
+		const intact = `{"id":"review","outcome":"delivered","matches":true,"problems":[]}`
+		stdout, stderr, err := f.ExecCommandCapture(ctx, append(args, commit))
+		framework.ExpectNoError(err, "devsy agent verify: %s", stderr)
+		gomega.Expect(stdout).To(gomega.MatchJSON(intact))
+
+		other := strings.Repeat("b", 40)
+		stdout, stderr, err = f.ExecCommandCapture(ctx, append(args, other))
+		exit, ok := errors.AsType[*exec.ExitError](err)
+		gomega.Expect(ok).To(gomega.BeTrue(), "devsy agent verify: %v (%s)", err, stderr)
+		gomega.Expect(exit.ExitCode()).To(gomega.Equal(3), stderr)
+		gomega.Expect(stdout).To(gomega.MatchJSON(intact))
+
+		framework.ExpectNoError(os.Remove(filepath.Join(dir, checkFilename)))
+		stdout, stderr, err = f.ExecCommandCapture(ctx, append(args, other))
+		exit, ok = errors.AsType[*exec.ExitError](err)
+		gomega.Expect(ok).To(gomega.BeTrue(), "devsy agent verify: %v (%s)", err, stderr)
+		gomega.Expect(exit.ExitCode()).To(gomega.Equal(2), stderr)
+		gomega.Expect(stdout).To(gomega.MatchJSON(
+			`{"id":"review","outcome":"delivered","matches":false,"problems":["test: evidence check.log is missing"]}`,
+		))
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 })
+
+func writeDeliveredEvidence(dir, commit string) {
+	content := []byte("passed\n")
+	framework.ExpectNoError(os.WriteFile(filepath.Join(dir, checkFilename), content, 0o600))
+	record := goal.Record{
+		ID: "review", Outcome: goal.OutcomeDelivered, Commit: commit, Attempts: 1,
+		Gates: []goal.Gate{
+			{
+				Name:    "test",
+				Attempt: 1,
+				Checker: goal.CheckerHost,
+				Passed:  true,
+				Evidence: []goal.Evidence{
+					{Path: checkFilename, SHA256: fmt.Sprintf("%x", sha256.Sum256(content))},
+				},
+			},
+		},
+	}
+	data, err := json.Marshal(record)
+	framework.ExpectNoError(err)
+	framework.ExpectNoError(os.WriteFile(filepath.Join(dir, recordFilename), data, 0o600))
+}
 
 var _ = ginkgo.Describe(
 	"devsy agent run test suite",

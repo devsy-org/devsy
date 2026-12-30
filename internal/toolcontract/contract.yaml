@@ -99,6 +99,7 @@ commands:
     source: string ""
   agent verify:
     require-delivered: bool "false"
+    require-commit: string ""
   pool list: {}
   pool status:
     request-id: string ""

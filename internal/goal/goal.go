@@ -551,6 +551,7 @@ func verifyRecord(dir string, record *Record) (Verification, error) {
 	}
 	return Verification{
 		ID: record.ID, Outcome: record.Outcome, Matches: len(problems) == 0, Problems: problems,
+		Commit: record.Commit,
 	}, nil
 }
 

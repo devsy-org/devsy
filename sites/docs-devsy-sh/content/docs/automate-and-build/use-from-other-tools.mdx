@@ -191,6 +191,21 @@ and a `delivered` outcome. Exit `3` means the evidence matches but the recorded
 outcome is not `delivered`. Evidence problems still take precedence (exit `2`),
 and record errors still exit `1` without a verdict.
 
+To require delivery of a specific commit, pass its full Git hash:
+
+```sh
+devsy agent verify "$evidence_dir" --require-commit "$expected_commit" --result-format json --no-status
+```
+
+Use exactly 40 or 64 lowercase hexadecimal characters. An empty, abbreviated,
+or otherwise invalid value exits `1` without a verdict. `--require-commit`
+already requires delivery, so you can use it with or without `--require-delivered`.
+Exit `0` requires intact evidence of delivery for that exact commit. Exit `3`
+means the evidence is intact but records a different commit or a non-delivery
+outcome. Evidence problems still exit `2`, and record errors still exit `1`
+without a verdict. The JSON verdict has the same fields and values as it does
+without the flag, even when the command exits `3`.
+
 ## Read a pool job
 
 On the Linux host running the [pool](../coding-agents/agent-pools), use

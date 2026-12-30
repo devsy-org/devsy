@@ -156,6 +156,7 @@ type Verification struct {
 	Outcome  string   `json:"outcome"`
 	Matches  bool     `json:"matches"`
 	Problems []string `json:"problems"`
+	Commit   string   `json:"-"`
 }
 
 type Plan struct {
