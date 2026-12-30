@@ -302,6 +302,25 @@ func (m *RunManifest) producer(id string) int {
 	return slices.IndexFunc(m.Producers, func(p ProducerRef) bool { return p.ProducerID == id })
 }
 
+func (m *RunManifest) refreshDiscoverySealed() {
+	if m.DiscoverySealed || len(m.Producers) == 0 {
+		return
+	}
+	for _, p := range m.Producers {
+		if !p.Sealed && m.canDiscover(p) {
+			return
+		}
+	}
+	m.DiscoverySealed = true
+}
+
+func (m *RunManifest) canDiscover(p ProducerRef) bool {
+	if p.ParentProducerID == "" {
+		return true
+	}
+	return p.State == ProducerRunning && m.producer(p.ParentProducerID) < 0
+}
+
 // refreshCapture settles a clean run to complete once nothing more can arrive.
 func (m *RunManifest) refreshCapture() {
 	if m.CaptureState == CaptureRecording && !m.Active() {

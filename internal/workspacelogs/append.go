@@ -588,15 +588,3 @@ func (s *Store) registerFromFirstRecord(rec *Record) error {
 		State: ProducerRunning, Location: rec.Location,
 	})
 }
-
-func (m *RunManifest) refreshDiscoverySealed() {
-	if m.DiscoverySealed || len(m.Producers) == 0 {
-		return
-	}
-	for _, p := range m.Producers {
-		if p.ParentProducerID == "" && !p.Sealed {
-			return
-		}
-	}
-	m.DiscoverySealed = true
-}

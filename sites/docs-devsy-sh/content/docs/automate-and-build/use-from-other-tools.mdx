@@ -76,6 +76,8 @@ The result covers `workspace up`. Later lifecycle hooks can still be running.
 Use `devsy workspace logs --source setup --run "$run_id"` with the returned
 `runId` when you need the hook results.
 
+On a remote machine, setup history includes the container's hooks as well as the host steps. Older helpers could miss the container records. If you depend on a hook from an older run, update Devsy on the machine and check a fresh setup run. An update cannot restore missing records.
+
 For one machine-readable verdict without the logs, run `devsy workspace setup-status <workspace> --run "$run_id" --timeout 5m --result-format json`. Use the exact `runId` from `workspace up`. Omitting the timeout or passing zero checks once. A positive timeout waits for capture to finish. Expiry stops the wait, not the setup.
 
 To start work only when that run passes, add `--require-setup "$run_id" --setup-timeout 5m` to `agent start` or to `workspace exec <workspace>` before `--`. Both check the named workspace's identity and the exact retained run. They refuse a failed, missing or incomplete result. The default is to check once. The setup timeout is separate from the agent's own `--timeout`. A refusal does not retry setup or submit the task. Use the run from the startup you depend on: an older success does not tell you whether a later startup passed.

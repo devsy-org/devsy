@@ -47,6 +47,60 @@ func batchOf(runID, producerID string, recs ...Record) BatchRequest {
 	return req
 }
 
+func TestProviderMirrorsContainerBeforeItsRemoteParentCloses(t *testing.T) {
+	for _, state := range []InvocationState{InvocationFailed, InvocationSucceeded} {
+		t.Run(string(state), func(t *testing.T) {
+			host := newSinkFixture(t)
+			root := newTestRecorder(t, host.store, host.runID, nil)
+			relay, _ := newTestStore(t)
+			spec := RunSpec{RunID: host.runID, Context: testContext, Command: "up"}
+			sink, err := NewSink(SinkOptions{Store: relay, Spec: spec})
+			require.NoError(t, err)
+			provider, err := NewRecorder(RecorderOptions{
+				Backend: relay, RunID: host.runID, ParentProducerID: root.ProducerID(),
+				Location: LocationProviderHost,
+			})
+			require.NoError(t, err)
+			child, inv := NewID(), NewID()
+			seq := newSeq(host.runID, child)
+			result, err := sink.Append(batchOf(host.runID, child,
+				seq.rec(Record{
+					Kind: KindProducer, ProducerState: ProducerRunning,
+					ParentProducerID: provider.ProducerID(), Location: LocationContainer,
+				}),
+				seq.invocation(inv, hookCreate, state), seq.terminal(true),
+			))
+			require.NoError(t, err)
+			require.Equal(t, MirrorAccepted, result.Result)
+			provider.Close(ProducerTerminal, false)
+			manifest, err := relay.Manifest(host.runID)
+			require.NoError(t, err)
+			require.True(t, manifest.Complete())
+			require.ErrorIs(
+				t,
+				relay.RegisterProducer(host.runID, ProducerRef{ProducerID: NewID()}),
+				ErrDiscoverySealed,
+			)
+			for _, id := range []string{provider.ProducerID(), child} {
+				records, err := NewStoreSource(relay).ReadAfter(host.runID, id, 0, MaxPageBytes)
+				require.NoError(t, err)
+				forwarded, err := host.sink.Append(batchOf(host.runID, id, records...))
+				require.NoError(t, err)
+				require.Equal(t, MirrorAccepted, forwarded.Result)
+			}
+			root.Close(ProducerTerminal, true)
+			require.NoError(t, host.store.SetCommandState(host.runID, CommandSucceeded))
+			verdict, err := host.store.Verdict(t.Context(), host.runID)
+			require.NoError(t, err)
+			require.True(t, verdict.Complete)
+			require.Equal(t, state == InvocationSucceeded, verdict.Passed)
+			if state == InvocationFailed {
+				require.Equal(t, []string{inv}, verdict.Failed)
+			}
+		})
+	}
+}
+
 func TestSinkAcceptsAndDeduplicates(t *testing.T) {
 	f := newSinkFixture(t)
 	pid := NewID()
