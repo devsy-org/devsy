@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/svelte"
 import { afterEach, expect, it, vi } from "vitest"
+import "@testing-library/jest-dom/vitest"
 
 vi.mock("$lib/ipc/commands.js", () => ({
   agentTaskAnswer: vi.fn(async () => {}),
@@ -24,8 +25,10 @@ import {
   agentTaskDiscard,
   agentTaskKeep,
   agentTaskRefresh,
+  agentTaskResume,
   agentTaskReview,
   agentTaskStart,
+  agentTaskStop,
   workspaceLogRuns,
 } from "$lib/ipc/commands.js"
 import { agentTasks } from "$lib/stores/agent-tasks.js"
@@ -260,10 +263,10 @@ it("waits for the running task before accepting an older task's choice", async (
 
   agentTasks.set({ tasks: [waiting] })
   await vi.waitFor(() => {
-    expect(choice.disabled).toBe(false)
-    expect(send.disabled).toBe(false)
+    expect(screen.getByRole("button", { name: "file name" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled()
   })
-  await fireEvent.click(choice)
+  await fireEvent.click(screen.getByRole("button", { name: "file name" }))
   expect(agentTaskAnswer).toHaveBeenCalledWith(
     "api",
     "health",
@@ -303,23 +306,18 @@ it("closes old confirmations and restores controls after refresh", async () => {
   expect(screen.getByRole("dialog")).toBeTruthy()
   agentTasks.set({ tasks: [{ ...review, stale: true }] })
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: "Keep changes" })
-      .disabled,
-  ).toBe(true)
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: "Discard" }).disabled,
-  ).toBe(true)
+  expect(screen.queryByRole("button", { name: "Keep changes" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
   await fireEvent.click(screen.getByRole("button", { name: "Refresh" }))
   expect(agentTaskRefresh).toHaveBeenCalled()
   expect(agentTaskDiscard).not.toHaveBeenCalled()
   agentTasks.set({ tasks: [review] })
   await vi.waitFor(() =>
     expect(
-      screen.getByRole<HTMLButtonElement>("button", { name: "Keep changes" })
-        .disabled,
-    ).toBe(true),
+      screen.getByRole("button", { name: "Review changes" }),
+    ).toBeEnabled(),
   )
+  expect(screen.queryByRole("button", { name: "Keep changes" })).toBeNull()
 })
 
 it("requires a complete review and consumes its id when keeping", async () => {
@@ -330,15 +328,16 @@ it("requires a complete review and consumes its id when keeping", async () => {
   })
   agentTasks.set({ tasks: [review] })
   render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
-  const keep = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Keep changes",
-  })
-  expect(keep.disabled).toBe(true)
+  expect(screen.queryByRole("button", { name: "Keep changes" })).toBeNull()
   await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
-  await vi.waitFor(() => expect(keep.disabled).toBe(false))
-  await fireEvent.click(keep)
+  const reviewed = await screen.findByRole("region", {
+    name: "Review review · Turn 1",
+  })
+  await fireEvent.click(
+    within(reviewed).getByRole("button", { name: "Keep changes" }),
+  )
   expect(agentTaskKeep).toHaveBeenCalledWith("api", "review", "snapshot")
-  expect(keep.disabled).toBe(true)
+  expect(screen.queryByRole("button", { name: "Keep changes" })).toBeNull()
 })
 
 it("requires review again after discard is rejected", async () => {
@@ -350,22 +349,18 @@ it("requires review again after discard is rejected", async () => {
   vi.mocked(agentTaskDiscard).mockRejectedValueOnce(new Error("Review changed"))
   agentTasks.set({ tasks: [review] })
   render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
-  const discard = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Discard",
-  })
-  expect(discard.disabled).toBe(true)
+  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
   await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
-  await vi.waitFor(() => expect(discard.disabled).toBe(false))
-  await fireEvent.click(discard)
+  await fireEvent.click(await screen.findByRole("button", { name: "Discard" }))
   await fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", { name: "Discard" }),
   )
   await vi.waitFor(() =>
     expect(agentTaskDiscard).toHaveBeenCalledWith("api", "review", "snapshot"),
   )
-  expect(discard.disabled).toBe(true)
+  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
   await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
-  await vi.waitFor(() => expect(discard.disabled).toBe(false))
+  expect(await screen.findByRole("button", { name: "Discard" })).toBeEnabled()
 })
 
 it.each([
@@ -378,14 +373,9 @@ it.each([
   render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
   await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
   await vi.waitFor(() => expect(agentTaskReview).toHaveBeenCalled())
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: "Keep changes" })
-      .disabled,
-  ).toBe(true)
+  expect(screen.queryByRole("button", { name: "Keep changes" })).toBeNull()
   expect(agentTaskKeep).not.toHaveBeenCalled()
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: "Discard" }).disabled,
-  ).toBe(true)
+  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
   expect(agentTaskDiscard).not.toHaveBeenCalled()
 })
 
@@ -519,9 +509,7 @@ it("clears drafts and confirmations across workspace and context switches", asyn
     ).toBe(""),
   )
   agentTasks.set({ context: "second", tasks: [review] })
-  await vi.waitFor(() =>
-    expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy(),
-  )
+  await screen.findByRole("button", { name: "Review changes" })
   vi.mocked(agentTaskReview).mockResolvedValue({
     state: review,
     id: "snapshot",
@@ -542,6 +530,54 @@ it("clears drafts and confirmations across workspace and context switches", asyn
   await view.rerender({ workspaceId: "other" })
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   expect(agentTaskDiscard).not.toHaveBeenCalled()
+})
+
+it("opens a follow-up only on request and forgets it when the turn changes", async () => {
+  agentTasks.set({ tasks: [review] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  expect(screen.queryByRole("textbox")).toBeNull()
+  await fireEvent.click(screen.getByRole("button", { name: "Ask for changes" }))
+  const draft = screen.getByRole("textbox", { name: "Changes for review" })
+  expect(draft).toHaveFocus()
+  await fireEvent.input(draft, { target: { value: "Old draft" } })
+  agentTasks.set({ tasks: [{ ...review, turn: 2 }] })
+  await vi.waitFor(() => expect(screen.queryByRole("textbox")).toBeNull())
+  await fireEvent.click(screen.getByRole("button", { name: "Ask for changes" }))
+  const currentDraft = screen.getByRole("textbox", {
+    name: "Changes for review",
+  })
+  expect(currentDraft).toHaveValue("")
+  await fireEvent.input(currentDraft, {
+    target: { value: "Use a shorter greeting" },
+  })
+  await fireEvent.click(screen.getByRole("button", { name: "Send request" }))
+  expect(agentTaskAnswer).toHaveBeenCalledExactlyOnceWith(
+    "api",
+    "review",
+    "Use a shorter greeting",
+    undefined,
+  )
+})
+
+it("shows a failure and offers retry again after stopping a running task", async () => {
+  const failed = {
+    ...review,
+    files: 0,
+    status: "failed" as const,
+    error: "Tests did not pass",
+  }
+  agentTasks.set({ tasks: [failed] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  expect(screen.getByText("Tests did not pass")).toBeVisible()
+  await fireEvent.click(screen.getByRole("button", { name: "Run again" }))
+  expect(agentTaskResume).toHaveBeenCalledExactlyOnceWith("api", "review")
+  const running = { ...review, turn: 2, status: "running" as const }
+  agentTasks.set({ tasks: [running] })
+  await fireEvent.click(await screen.findByRole("button", { name: "Stop" }))
+  expect(agentTaskStop).toHaveBeenCalledExactlyOnceWith("api", "review")
+  agentTasks.set({ tasks: [{ ...running, status: "stopped" }] })
+  expect(await screen.findByRole("button", { name: "Run again" })).toBeEnabled()
+  expect(screen.queryByRole("button", { name: "Keep changes" })).toBeNull()
 })
 
 it("drops a deferred diff after stale recovery", async () => {
