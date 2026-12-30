@@ -15,7 +15,9 @@ test("verifies evidence through the palette and clears changed inputs", async ()
     await page
       .getByPlaceholder("Search or run an action...")
       .fill("verify delivery evidence")
-    await page.getByRole("option", { name: /Verify delivery evidence/ }).click()
+    await page
+      .getByRole("option", { name: /Verify.*delivery evidence/ })
+      .click()
     await page.getByRole("button", { name: "Choose repository" }).click()
     const goal = page.getByLabel("Goal ID")
     const verify = page.getByRole("button", { name: "Verify evidence" })

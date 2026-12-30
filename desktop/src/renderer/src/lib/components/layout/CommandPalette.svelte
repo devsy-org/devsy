@@ -1,6 +1,7 @@
 <script lang="ts">
 import {
   GitCompareArrows,
+  ClipboardCheck,
   LayoutDashboard,
   Box,
   Boxes,
@@ -64,6 +65,7 @@ const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
   "nav-pools": Boxes,
   "nav-ssh-keys": KeyRound,
   "nav-compare": GitCompareArrows,
+  "nav-evidence": ClipboardCheck,
   "nav-settings": Settings,
 }
 
@@ -120,8 +122,8 @@ const PAGE_ITEMS = [
   page("dashboard", "Inbox", "What needs you", "/"),
   page(
     "evidence",
-    "Verify delivery evidence",
-    "Check a local Git evidence ref",
+    "Verify",
+    "Verify delivery evidence from a local Git ref",
     "/evidence",
   ),
   page("workspaces", "Workspaces", "", "/workspaces"),
@@ -129,12 +131,7 @@ const PAGE_ITEMS = [
   ...(showPools
     ? [page("pools", "Pools", "Inspect local agent sessions", "/pools")]
     : []),
-  page(
-    "compare",
-    "Compare agents",
-    "Run several agents on one task",
-    "/compare",
-  ),
+  page("compare", "Compare", "Compare agents working on one task", "/compare"),
   page("providers", "Providers", "", "/providers"),
   page("machines", "Machines", "", "/machines"),
   page("contexts", "Contexts", "", "/contexts"),

@@ -60,6 +60,7 @@ import type { Workspace } from "$lib/types/index.js"
 import { timeAgo } from "$lib/utils/time.js"
 import { workspaceView } from "$lib/stores/workspace-view.js"
 import { setupFailures } from "$lib/stores/workspace-health.js"
+import { workspaceLogsRoute } from "$shared/app-route.js"
 import {
   workspaceLabel,
   workspaceMatchesQuery,
@@ -228,40 +229,34 @@ async function handleDelete() {
   </div>
 
   {#if !$workspacesLoading && $comparisonsReady && (!$workspacesLoadError || $workspaces.length > 0)}
-    <section aria-label="Workspace overview" class="space-y-3 rounded-lg border bg-muted/20 p-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="font-semibold">Workspace inventory</h2>
-          <p class="text-sm text-muted-foreground">{matching.length} matching · {providers.length} providers{#if $workspacesLoadError} · Data may be out of date{/if}</p>
-        </div>
-        <label class="flex items-center gap-2 text-sm">
-          Provider
-          <select aria-label="Filter by provider" bind:value={providerFilter} class="rounded-md border bg-background px-3 py-2">
-            <option value="">All providers</option>
-            {#each providers as provider}
-              <option value={provider}>{provider}</option>
-            {/each}
-          </select>
-        </label>
-      </div>
-      <div class="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Workspace status filters">
+    <section aria-label="Workspace overview" class="space-y-2">
+      <div class="inline-flex max-w-full flex-wrap gap-1 rounded-md border p-1" aria-label="Workspace status filters">
         {#each [{ value: "all", label: "All", count: matching.length }, { value: "running", label: "Running", count: runningCount }, { value: "stopped", label: "Stopped", count: stoppedCount }, { value: "attention", label: "Needs attention", count: attentionCount }] as filter}
-          <button type="button" aria-pressed={stateFilter === filter.value} onclick={() => (stateFilter = filter.value as typeof stateFilter)} class="rounded-md border bg-background p-3 text-left transition-colors hover:bg-accent aria-pressed:border-primary aria-pressed:bg-accent">
-            <span class="block text-xl font-semibold">{filter.count}</span>
-            <span class="text-sm text-muted-foreground">{filter.label}</span>
+          <button type="button" aria-pressed={stateFilter === filter.value} onclick={() => (stateFilter = filter.value as typeof stateFilter)} class="rounded px-3 py-1.5 text-sm transition-colors hover:bg-accent aria-pressed:bg-accent aria-pressed:font-medium">
+            <span>{filter.count}</span> <span>{filter.label}</span>
           </button>
         {/each}
       </div>
+      {#if $workspacesLoadError}<p class="text-sm text-muted-foreground">Data may be out of date</p>{/if}
     </section>
   {/if}
 
-  <div class="flex gap-2">
+  <div class="flex flex-wrap items-center gap-2">
     <Input
       placeholder="Search by name, source, branch, provider, IDE"
       value={search}
       oninput={(e) => (search = e.currentTarget.value)}
-      class="flex-1"
+      class="min-w-48 flex-1"
     />
+    <label class="flex items-center gap-2 text-sm">
+      <span class="sr-only">Provider</span>
+      <select aria-label="Filter by provider" bind:value={providerFilter} class="rounded-md border bg-background px-3 py-2">
+        <option value="">All providers</option>
+        {#each providers as provider}
+          <option value={provider}>{provider}</option>
+        {/each}
+      </select>
+    </label>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
@@ -361,6 +356,10 @@ async function handleDelete() {
                 <div class="flex flex-wrap items-center gap-1.5">
                   <WorkspaceOperation id={ws.id} status={ws.status} statusError={ws.statusError} density="compact" />
                   <WorkspaceSignals workspace={ws} />
+                  {#if $setupFailures[ws.id]}
+                    {@const failure = $setupFailures[ws.id]}
+                    <Button variant="link" size="sm" class="h-auto p-0" aria-label="View setup output for {label}" onclick={(e: MouseEvent) => { e.stopPropagation(); goto(workspaceLogsRoute(ws.id, { context: ws.context ?? "default", runId: failure.runId, invocationId: failure.invocationId })) }}>View output</Button>
+                  {/if}
                 </div>
               </Table.Cell>
               <Table.Cell class="text-sm text-muted-foreground">{timeAgo(ws.lastUsed)}</Table.Cell>
