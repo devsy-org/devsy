@@ -194,7 +194,11 @@ Open **Compare** in the sidebar or press `Cmd/Ctrl + K` and search for **Compare
 
 The app checks the saved Git tree when it loads the change and again when you keep it. If the result changes, view it again before keeping it. An older CLI that cannot check the tree can still show changes, but cannot keep them from the app; update the CLI to use Keep.
 
-To recheck a saved candidate, view its change against **Your code**, choose an initialized provider, enter a test command, and select **Run recheck**. The command runs in a fresh workspace on that provider; the agent is not rerun. The result identifies the candidate and tree, and is cleared when the selection or tree changes. Rechecking does not keep or approve a branch. A CLI that supports `agent compare check` is required.
+To recheck a saved candidate, view its change against **Your code**, choose an initialized provider, enter a test command, and select **Run recheck**. This uses `agent compare check`.
+
+To run the same command on several providers, turn on **Check across providers**, then select up to 16 initialized providers and select **Run recheck**. This uses `agent compare matrix`. Desktop lists each provider in the order you selected it, even if the check did not pass overall. **Not run** means the test never started on that provider.
+
+Each provider uses a fresh workspace. Rechecking does not rerun the agent, keep the change, or approve it. Changing the profile, candidate, tree, providers, or command clears the recheck result. Use a CLI that supports the recheck mode you select.
 
 You can keep a result, or answer a candidate that stopped to ask, once the other candidates finish or after you select **Stop**. If a candidate fails, **Show run output** shows what the run printed.
 

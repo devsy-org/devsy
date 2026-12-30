@@ -90,6 +90,25 @@ export interface CompareCheckResult {
   passed: boolean
 }
 
+export const MAX_COMPARE_PROVIDERS = 16
+
+export interface CompareMatrixRequest
+  extends Omit<CompareCheckRequest, "provider"> {
+  context: string
+  providers: string[]
+}
+
+export interface CompareMatrixTarget {
+  provider: string
+  ran: boolean
+  passed: boolean
+}
+
+export interface CompareMatrixResult
+  extends Omit<CompareCheckResult, "provider"> {
+  targets: CompareMatrixTarget[]
+}
+
 export interface CompareStartRequest {
   name: string
   source: string

@@ -3,11 +3,15 @@ import { join } from "node:path"
 import { app, dialog, ipcMain } from "electron"
 import type {
   CompareCheckRequest,
+  CompareMatrixRequest,
+  CompareMatrixResult,
+  CompareMatrixTarget,
   CompareStartRequest,
   Comparison,
 } from "../../shared/compare.js"
 import {
   compareCandidateIds,
+  MAX_COMPARE_PROVIDERS,
   validateCompareName,
 } from "../../shared/compare.js"
 import { trackEvent } from "../analytics.js"
@@ -84,6 +88,119 @@ function failure(log: string): string {
   } catch {
     return "The comparison did not start."
   }
+}
+
+function matrixArgs(request: CompareMatrixRequest): string[] {
+  const { providers, command } = request
+  if (
+    !Array.isArray(providers) ||
+    !providers.length ||
+    providers.length > MAX_COMPARE_PROVIDERS
+  )
+    throw new Error(`Choose between 1 and ${MAX_COMPARE_PROVIDERS} providers.`)
+  if (
+    new Set(providers).size !== providers.length ||
+    providers.some(
+      (name) => typeof name !== "string" || !/^[a-z0-9-]{1,32}$/.test(name),
+    )
+  )
+    throw new Error("Choose distinct, valid providers.")
+  if (typeof command !== "string" || !command.trim())
+    throw new Error("Enter a test command.")
+  return [
+    "agent",
+    "compare",
+    "matrix",
+    id(request.name),
+    id(request.candidate),
+    treeFlag(request.tree),
+    `--test-cmd=${command}`,
+    "--result-format=json",
+    "--context",
+    request.context,
+    ...providers.map((name) => `--target-provider=${name}`),
+  ]
+}
+
+function isMatrixTarget(
+  target: unknown,
+  provider: string,
+): target is CompareMatrixTarget {
+  const value = target as Partial<CompareMatrixTarget> | null
+  return (
+    value?.provider === provider &&
+    typeof value.ran === "boolean" &&
+    typeof value.passed === "boolean" &&
+    (value.ran || !value.passed)
+  )
+}
+
+const MAX_MATRIX_REPORT_LENGTH = 16_384
+
+function matrixReport(
+  stdout: string,
+  code: number,
+  request: CompareMatrixRequest,
+): CompareMatrixResult {
+  if (stdout.length > MAX_MATRIX_REPORT_LENGTH)
+    throw new Error("The recheck report is too large.")
+  const result = JSON.parse(stdout) as CompareMatrixResult | null
+  if (
+    result?.comparison !== request.name ||
+    result.candidate !== request.candidate ||
+    result.tree !== request.tree ||
+    typeof result.passed !== "boolean" ||
+    code < 0 ||
+    result.passed !== (code === 0) ||
+    !Array.isArray(result.targets) ||
+    result.targets.length !== request.providers.length ||
+    !result.targets.every((target, index) =>
+      isMatrixTarget(target, request.providers[index]),
+    ) ||
+    (result.passed && !result.targets.every((target) => target.passed))
+  )
+    throw new Error("The recheck report does not match the request.")
+  return result
+}
+
+function runMatrix(
+  { cli, state }: IpcDependencies,
+  request: CompareMatrixRequest,
+): Promise<CompareMatrixResult> {
+  const args = matrixArgs(request)
+  const profileError = "The active profile changed. Review the change again."
+  if (request.context !== state.currentContext()) throw new Error(profileError)
+  const { promise, resolve, reject } =
+    Promise.withResolvers<CompareMatrixResult>()
+  let stdout = ""
+  void cli
+    .runStreaming(
+      args,
+      (line, stream) => {
+        if (stream === "stdout" && stdout.length <= MAX_MATRIX_REPORT_LENGTH) {
+          stdout += `${line.slice(0, MAX_MATRIX_REPORT_LENGTH - stdout.length + 1)}\n`
+        }
+      },
+      (code, error) => {
+        if (request.context !== state.currentContext()) {
+          reject(new Error(profileError))
+          return
+        }
+        try {
+          resolve(matrixReport(stdout, code, request))
+        } catch {
+          reject(
+            new Error(
+              !stdout && error?.message
+                ? error.message
+                : "No valid recheck report was returned.",
+            ),
+          )
+        }
+      },
+    )
+    .catch(reject)
+  return promise
 }
 
 export function registerCompareIpc(deps: IpcDependencies): void {
@@ -199,6 +316,11 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         passed: value.passed,
       }
     },
+  )
+
+  ipcMain.handle(
+    "compare_matrix",
+    async (_event, request: CompareMatrixRequest) => runMatrix(deps, request),
   )
 
   ipcMain.handle(

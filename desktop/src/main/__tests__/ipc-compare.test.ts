@@ -1,8 +1,12 @@
+import { ChildProcess } from "node:child_process"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
+import type { CompareMatrixRequest } from "../../shared/compare.js"
 
 vi.mock("electron", () => ({
-  app: { getPath: () => "/tmp" },
+  app: { getPath: () => tmpdir() },
   dialog: {},
   ipcMain: { handle: vi.fn() },
 }))
@@ -190,6 +194,177 @@ describe("guarded comparison IPC", () => {
   )
 })
 
+describe("compare_matrix", () => {
+  const request: CompareMatrixRequest = {
+    name: "demo",
+    candidate: "one",
+    tree: "a".repeat(40),
+    context: "work",
+    command: "npm test",
+    providers: ["incus", "docker", "offline"],
+  }
+  const report = {
+    comparison: request.name,
+    candidate: request.candidate,
+    tree: request.tree,
+    passed: false,
+    targets: [
+      { provider: "incus", ran: true, passed: true },
+      { provider: "docker", ran: true, passed: false },
+      { provider: "offline", ran: false, passed: false },
+    ],
+  }
+
+  function setup(
+    stdout = JSON.stringify(report, null, 2),
+    code = 1,
+    profile = request.context,
+  ) {
+    vi.mocked(ipcMain.handle).mockClear()
+    const state = { currentContext: vi.fn().mockReturnValue(profile) }
+    const runStreaming = vi.fn<IpcDependencies["cli"]["runStreaming"]>(
+      async (_args, line, exit) => {
+        for (const value of stdout.split("\n")) await line(value, "stdout")
+        await line("diagnostics are not part of the report", "stderr")
+        exit(code)
+        return new ChildProcess()
+      },
+    )
+    registerCompareIpc({
+      cli: { runStreaming },
+      state,
+    } as unknown as IpcDependencies)
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([name]) => name === "compare_matrix")?.[1]
+    return {
+      runStreaming,
+      state,
+      invoke: (input = request) => handler?.({} as never, input),
+    }
+  }
+
+  it("returns ordered mixed outcomes from a nonzero exit while guarding the exact tree", async () => {
+    const { invoke, runStreaming } = setup()
+    await expect(invoke()).resolves.toEqual(report)
+    expect(runStreaming.mock.calls[0][0]).toEqual([
+      "agent",
+      "compare",
+      "matrix",
+      "demo",
+      "one",
+      `--require-tree=${request.tree}`,
+      "--test-cmd=npm test",
+      "--result-format=json",
+      "--context",
+      "work",
+      "--target-provider=incus",
+      "--target-provider=docker",
+      "--target-provider=offline",
+    ])
+  })
+
+  it.each([
+    ["one", ["docker"]],
+    ["sixteen", Array.from({ length: 16 }, (_, index) => `provider-${index}`)],
+  ] as const)(
+    "accepts an all-passed report for %s selected providers",
+    async (_label, providers) => {
+      const targets = providers.map((provider) => ({
+        provider,
+        ran: true,
+        passed: true,
+      }))
+      const result = { ...report, passed: true, targets }
+      const { invoke } = setup(JSON.stringify(result), 0)
+      await expect(
+        invoke({ ...request, providers: [...providers] }),
+      ).resolves.toEqual(result)
+    },
+  )
+
+  it.each([
+    { providers: [] },
+    {
+      providers: Array.from({ length: 17 }, (_, index) => `provider-${index}`),
+    },
+    { providers: ["docker", "docker"] },
+    { providers: ["--other=target"] },
+    { command: " " },
+    { tree: "wrong" },
+    { context: "other" },
+  ])("rejects invalid requests before running: %j", async (change) => {
+    const { invoke, runStreaming } = setup()
+    await expect(invoke({ ...request, ...change })).rejects.toThrow()
+    expect(runStreaming).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["missing JSON", "", 1],
+    ["broken JSON", "{", 1],
+    ["wrong comparison", { ...report, comparison: "other" }, 1],
+    ["wrong candidate", { ...report, candidate: "two" }, 1],
+    ["wrong tree", { ...report, tree: "b".repeat(40) }, 1],
+    ["missing target", { ...report, targets: report.targets.slice(0, 2) }, 1],
+    ["wrong order", { ...report, targets: [...report.targets].reverse() }, 1],
+    [
+      "wrong type",
+      {
+        ...report,
+        targets: [
+          { ...report.targets[0], ran: "true" },
+          ...report.targets.slice(1),
+        ],
+      },
+      1,
+    ],
+    [
+      "not run but passed",
+      {
+        ...report,
+        targets: [
+          { ...report.targets[0], ran: false },
+          ...report.targets.slice(1),
+        ],
+      },
+      1,
+    ],
+    ["success with failed targets", { ...report, passed: true }, 0],
+    ["failure with zero exit", report, 0],
+    [
+      "success with nonzero exit",
+      {
+        ...report,
+        passed: true,
+        targets: report.targets.map((target) => ({
+          ...target,
+          ran: true,
+          passed: true,
+        })),
+      },
+      1,
+    ],
+    ["interrupted process", report, -1],
+  ] as const)(
+    "rejects %s without showing verdicts",
+    async (_label, value, code) => {
+      const { invoke } = setup(
+        typeof value === "string" ? value : JSON.stringify(value),
+        code,
+      )
+      await expect(invoke()).rejects.toThrow("No valid recheck report")
+    },
+  )
+
+  it("rejects a report after the profile switches during the run", async () => {
+    const { invoke, state } = setup()
+    state.currentContext
+      .mockReturnValueOnce(request.context)
+      .mockReturnValue("other")
+    await expect(invoke()).rejects.toThrow("active profile changed")
+  })
+})
+
 describe("compare_start", () => {
   const request = {
     name: "demo",
@@ -280,15 +455,20 @@ describe("compare_start", () => {
         throw new Error("not found")
       },
       async () => {
-        mkdirSync("/tmp/comparisons", { recursive: true })
-        writeFileSync(`/tmp/comparisons/${request.name}.log`, "no such agent\n")
+        mkdirSync(join(tmpdir(), "comparisons"), { recursive: true })
+        writeFileSync(
+          join(tmpdir(), "comparisons", `${request.name}.log`),
+          "no such agent\n",
+        )
         return 2 ** 30
       },
     )
     try {
       await expect(start()).rejects.toThrow("no such agent")
     } finally {
-      rmSync(`/tmp/comparisons/${request.name}.log`, { force: true })
+      rmSync(join(tmpdir(), "comparisons", `${request.name}.log`), {
+        force: true,
+      })
     }
   })
 })

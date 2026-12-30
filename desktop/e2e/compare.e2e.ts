@@ -17,6 +17,13 @@ interface MockState {
     }
   >
   release: boolean
+  matrix?: {
+    name: string
+    candidate: string
+    tree: string
+    providers: string[]
+    command: string
+  }
 }
 
 function mockState(): MockState {
@@ -92,7 +99,9 @@ test.describe("Compare agents", () => {
     release()
     await expect(page.locator('[data-slot="diff-view"]')).toContainText("Hello")
     const form = page.getByRole("form", { name: "Recheck candidate" })
-    await form.getByLabel("Provider").selectOption({ index: 1 })
+    await form
+      .getByLabel("Provider", { exact: true })
+      .selectOption({ index: 1 })
     await form.getByLabel("Test command").fill("npm test")
     await form.getByRole("button", { name: "Run recheck" }).click()
     await expect(form.getByRole("status")).toContainText("Passed on")
@@ -103,6 +112,83 @@ test.describe("Compare agents", () => {
         (entry) => !entry.branch,
       ),
     ).toBe(true)
+  })
+
+  test("rechecks a saved tree across providers with the keyboard at a narrow width", async () => {
+    writeFileSync(
+      PROVIDERS_STATE,
+      JSON.stringify({
+        providers: Object.fromEntries(
+          ["docker", "offline", "remote", "uninitialized"].map((name) => [
+            name,
+            {
+              config: { name, options: {} },
+              state: { initialized: name !== "uninitialized" },
+              default: name === "docker",
+            },
+          ]),
+        ),
+        workspaces: [],
+        tasks: {},
+        deletedTasks: {},
+      }),
+    )
+    await page.reload()
+    await start(page, "Check portability")
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "0 of 2 finished",
+    )
+    release()
+    await expect(page.locator('[data-slot="diff-view"]')).toContainText("Hello")
+    await page.setViewportSize({ width: 520, height: 770 })
+    expect(await page.evaluate(() => window.innerWidth)).toBe(520)
+    const form = page.getByRole("form", { name: "Recheck candidate" })
+    const mode = form.getByRole("checkbox", { name: "Check across providers" })
+    await mode.press("Space")
+    await expect(mode).toBeChecked()
+    await expect(
+      form.getByRole("checkbox", { name: "uninitialized" }),
+    ).toHaveCount(0)
+    const run = form.getByRole("button", { name: "Run recheck" })
+    const command = form.getByRole("textbox", { name: "Test command" })
+    await command.fill("npm test")
+    await expect(run).toBeDisabled()
+    for (const provider of ["offline", "docker", "remote"]) {
+      const choice = form.getByRole("checkbox", { name: provider, exact: true })
+      await choice.press("Space")
+      await expect(choice).toBeChecked()
+    }
+    expect(mockState().matrix).toBeUndefined()
+    await command.press("Tab")
+    await expect(run).toBeFocused()
+    await run.press("Enter")
+    const results = form.getByRole("list", { name: "Provider results" })
+    await expect(results.getByRole("listitem")).toHaveText([
+      /offline\s+Not run/,
+      /docker\s+Passed/,
+      /remote\s+Failed/,
+    ])
+    expect(
+      await form.evaluate(
+        (element) => element.scrollWidth === element.clientWidth,
+      ),
+    ).toBe(true)
+    expect(mockState().matrix).toEqual({
+      name: "check-portability",
+      candidate: "claude",
+      tree: "a".repeat(40),
+      providers: ["offline", "docker", "remote"],
+      command: "npm test",
+    })
+    expect(
+      mockState().comparisons["check-portability"].candidates.every(
+        (entry) => !entry.branch,
+      ),
+    ).toBe(true)
+    await form
+      .getByRole("checkbox", { name: "remote", exact: true })
+      .press("Space")
+    await expect(results).toHaveCount(0)
   })
 
   test("binds the review action to the selected candidate and blocks pairwise keeps", async () => {
