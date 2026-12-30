@@ -111,6 +111,12 @@ class AgentTask:
 
 
 @dataclass(frozen=True)
+class AgentSetupOptions:
+    run_id: str
+    timeout_ms: int = 0
+
+
+@dataclass(frozen=True)
 class AgentDiscardReceipt:
     workspace: str
     name: str
@@ -487,6 +493,7 @@ class Client:
         login_exit: int | None = None,
         log: Sink | None = None,
         timeout: float | None = None,
+        setup: AgentSetupOptions | None = None,
     ) -> AgentTask:
         _check_task(workspace, name)
         if not task or not agent:
@@ -500,6 +507,7 @@ class Client:
             *_flag("--login-exit", str(login_exit) if login_exit else None),
             *_flag("--timeout", _duration(timeout_after)),
             *(["--replace"] if replace else []),
+            *_agent_setup_flags(setup),
         ]
         args = ["agent", "start", *flags, "--", workspace]
         return self._agent_task(Invocation(args, timeout, stderr=log))
@@ -1065,6 +1073,26 @@ def _check_name(name: str) -> None:
         raise ValueError(
             f'invalid workspace name "{name}": use lowercase letters, digits and dashes'
         )
+
+
+def _agent_setup_flags(setup: AgentSetupOptions | None) -> list[str]:
+    if setup is None:
+        return []
+    if (
+        not isinstance(setup.run_id, str)
+        or not setup.run_id.strip()
+        or setup.run_id.strip() == "latest"
+        or isinstance(setup.timeout_ms, bool)
+        or not isinstance(setup.timeout_ms, int)
+        or not 0 <= setup.timeout_ms <= 9223372036854
+    ):
+        raise ValueError(
+            "an exact setup run ID and nonnegative bounded timeout are required"
+        )
+    flags = [f"--require-setup={setup.run_id}"]
+    if setup.timeout_ms:
+        flags.append(f"--setup-timeout={setup.timeout_ms}ms")
+    return flags
 
 
 def _check_task(workspace: str, name: str | None) -> None:

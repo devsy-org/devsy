@@ -101,6 +101,23 @@ With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](../co
 
 With Devsy 1.35.0 or later, all three SDKs can start an [agent that keeps working in a workspace](../coding-agents/background-agents.mdx). You can check its progress, answer its question, review its changes and keep them. In Go these are `AgentStart`, `AgentStatus`, `AgentAnswer`, `AgentDiff` and `AgentKeep`.
 
+### Require a setup run before starting
+
+Use a CLI and workspace helper that support the setup gate. Supply the exact run
+ID returned by workspace creation, not `latest`. Omit the setup option to retain
+an unguarded start. In Go, pass a `time.Duration` in whole milliseconds. In
+TypeScript and Python, pass the number of milliseconds. Omitting the timeout
+or setting it to zero checks once. Negative waits are rejected.
+
+| Language | Setup option on agent start |
+| --- | --- |
+| Go | `Setup: &devsy.AgentSetupOptions{RunID: runID, Timeout: 30 * time.Second}` |
+| TypeScript | `setup: { runId, timeoutMs: 30000 }` |
+| Python | `setup=AgentSetupOptions(run_id=run_id, timeout_ms=30000)` |
+
+Import `AgentSetupOptions` from `devsy_sdk` in Python. A refused setup or an old
+CLI or helper returns an error; the SDK does not retry without the guard.
+
 ### Discard a reviewed change
 
 Show the review and obtain explicit approval before discarding. With a CLI and

@@ -64,6 +64,12 @@ type conformanceInput struct {
 	RequireTree         string            `json:"requireTree"`
 	Providers           []string          `json:"providers"`
 	Parallel            int               `json:"parallel"`
+	Setup               *conformanceSetup `json:"setup"`
+}
+
+type conformanceSetup struct {
+	RunID     string `json:"runId"`
+	TimeoutMS int64  `json:"timeoutMs"`
 }
 
 type conformanceClient struct {
@@ -87,6 +93,10 @@ type conformanceOutcome struct {
 
 func TestConformance(t *testing.T) {
 	runConformance(t, "cases.json")
+}
+
+func TestAgentSetupConformance(t *testing.T) {
+	runConformance(t, "agent-setup.json")
 }
 
 func TestDiscardConformance(t *testing.T) {
@@ -182,6 +192,18 @@ func runCase(t *testing.T, c conformanceCase) {
 	}
 	if c.Result != nil {
 		expectResult(t, outcome.result, c.Result)
+	}
+}
+
+func TestAgentStartRejectsFractionalSetupWait(t *testing.T) {
+	client, err := New(Options{Binary: os.Args[0]})
+	check(t, err)
+	task, err := client.AgentStart(t.Context(), AgentStartOptions{
+		Workspace: "ws", Task: "review", Agent: "codex",
+		Setup: &AgentSetupOptions{RunID: "run-one", Timeout: time.Microsecond},
+	})
+	if task != nil || err == nil || !strings.Contains(err.Error(), "milliseconds") {
+		t.Fatalf("got (%+v, %v), want an invalid setup timeout error", task, err)
 	}
 }
 
@@ -373,8 +395,14 @@ var operations = map[string]operation{
 func agentStartOperation(
 	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
 ) error {
+	var setup *AgentSetupOptions
+	if in.Setup != nil {
+		setup = &AgentSetupOptions{
+			RunID: in.Setup.RunID, Timeout: time.Duration(in.Setup.TimeoutMS) * time.Millisecond,
+		}
+	}
 	task, err := c.AgentStart(ctx, AgentStartOptions{
-		Workspace: in.Name, Task: in.Task, Agent: in.Agent,
+		Workspace: in.Name, Task: in.Task, Agent: in.Agent, Setup: setup,
 	})
 	o.result = taskFields(task)
 	return err
