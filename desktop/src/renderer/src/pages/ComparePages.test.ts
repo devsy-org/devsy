@@ -11,12 +11,18 @@ import {
   compareDiff,
   compareKeep,
   compareList,
+  compareMatrix,
   compareStart,
   compareStatus,
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
+import { activeContext } from "$lib/stores/contexts.js"
 import { providers, providersLoading } from "$lib/stores/providers.js"
-import type { CompareCheckResult, Comparison } from "$shared/compare.js"
+import type {
+  CompareCheckResult,
+  CompareMatrixResult,
+  Comparison,
+} from "$shared/compare.js"
 import CompareDetailPage from "./CompareDetailPage.svelte"
 import ComparePage from "./ComparePage.svelte"
 
@@ -24,6 +30,7 @@ vi.mock("$lib/ipc/commands.js", () => ({
   compareList: vi.fn(),
   compareStatus: vi.fn(),
   compareCheck: vi.fn(),
+  compareMatrix: vi.fn(),
   compareDiff: vi.fn(),
   compareStart: vi.fn(),
   compareKeep: vi.fn(),
@@ -79,6 +86,7 @@ const finished: Comparison = {
 describe("compare screens", () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    activeContext.set("work")
     providers.set([
       { name: "docker", isDefault: true, state: { initialized: true } },
     ] as never)
@@ -192,6 +200,93 @@ describe("compare screens", () => {
       target: { value: "false" },
     })
     expect(screen.queryByText(/Passed on docker for quick/)).toBeNull()
+  })
+
+  it.each(["profile", "command", "provider", "tree", "candidate"])(
+    "drops an in-flight matrix report after a %s change",
+    async (change) => {
+      const { promise, resolve } = Promise.withResolvers<CompareMatrixResult>()
+      const original = {
+        ...finished,
+        candidates: [
+          finished.candidates[0],
+          { ...finished.candidates[0], id: "slow", tree: "b".repeat(40) },
+        ],
+      }
+      vi.mocked(compareStatus).mockResolvedValue(original)
+      vi.mocked(compareMatrix).mockReturnValue(promise)
+      render(CompareDetailPage, { params: { name: "tax" } })
+      await fireEvent.click(
+        await screen.findByRole("checkbox", { name: "Check across providers" }),
+      )
+      const docker = screen.getByRole("checkbox", { name: "docker" })
+      await fireEvent.click(docker)
+      const command = screen.getByLabelText("Test command")
+      await fireEvent.input(command, { target: { value: "npm test" } })
+      await fireEvent.click(screen.getByRole("button", { name: "Run recheck" }))
+      expect(compareMatrix).toHaveBeenCalledOnce()
+      if (change === "profile") {
+        activeContext.set("other")
+        await waitFor(() =>
+          expect(screen.queryByRole("checkbox", { name: "docker" })).toBeNull(),
+        )
+      } else if (change === "command") {
+        await fireEvent.input(command, { target: { value: "false" } })
+      } else if (change === "provider") {
+        await fireEvent.click(docker)
+      } else if (change === "tree") {
+        vi.mocked(compareStatus).mockResolvedValue({
+          ...original,
+          candidates: [
+            { ...original.candidates[0], tree: "c".repeat(40) },
+            original.candidates[1],
+          ],
+        })
+      } else {
+        await fireEvent.click(
+          screen.getByRole("button", { name: /^slow .*Tests/ }),
+        )
+      }
+      resolve({
+        comparison: "tax",
+        candidate: "quick",
+        tree: "a".repeat(40),
+        passed: true,
+        targets: [{ provider: "docker", ran: true, passed: true }],
+      })
+      if (change === "tree")
+        expect(await screen.findByText(/no longer matches/)).toBeTruthy()
+      await waitFor(() => expect(screen.queryByText("Checking...")).toBeNull())
+      expect(
+        screen.queryByRole("list", { name: "Provider results" }),
+      ).toBeNull()
+      expect(compareKeep).not.toHaveBeenCalled()
+    },
+  )
+
+  it("allows 16 providers and frees a slot when one is removed", async () => {
+    providers.set(
+      Array.from({ length: 17 }, (_, index) => ({
+        name: `provider-${index}`,
+        state: { initialized: true },
+      })) as never,
+    )
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Check across providers" }),
+    )
+    const choice = (index: number) =>
+      screen.getByRole<HTMLInputElement>("checkbox", {
+        name: new RegExp(`^provider-${index}$`),
+      })
+    for (let index = 0; index < 16; index++)
+      await fireEvent.click(choice(index))
+    expect(choice(16).disabled).toBe(true)
+    await fireEvent.click(choice(0))
+    expect(choice(16).disabled).toBe(false)
+    await fireEvent.click(choice(16))
+    expect(choice(16).checked).toBe(true)
+    expect(compareMatrix).not.toHaveBeenCalled()
   })
 
   it("does not show a discarded or stale check as passing", async () => {

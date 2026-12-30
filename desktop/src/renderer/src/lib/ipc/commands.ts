@@ -28,6 +28,8 @@ import type { AppNavigationAcknowledgment } from "$shared/app-route.js"
 import type {
   CompareCheckRequest,
   CompareCheckResult,
+  CompareMatrixRequest,
+  CompareMatrixResult,
   CompareStartRequest,
   Comparison,
 } from "$shared/compare.js"
@@ -784,6 +786,12 @@ export async function compareCheck(
   request: CompareCheckRequest,
 ): Promise<CompareCheckResult> {
   return invoke<CompareCheckResult>("compare_check", { ...request })
+}
+
+export async function compareMatrix(
+  request: CompareMatrixRequest,
+): Promise<CompareMatrixResult> {
+  return invoke<CompareMatrixResult>("compare_matrix", { ...request })
 }
 
 export async function compareLog(name: string): Promise<string> {

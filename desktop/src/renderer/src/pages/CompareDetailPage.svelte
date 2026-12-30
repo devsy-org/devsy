@@ -24,10 +24,12 @@ import {
   compareDiff,
   compareKeep,
   compareLog,
+  compareMatrix,
   compareResume,
   compareStatus,
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
+import { activeContext } from "$lib/stores/contexts.js"
 import { providers } from "$lib/stores/providers.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { workspaces as allWorkspaces } from "$lib/stores/workspaces.js"
@@ -35,7 +37,9 @@ import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   type CompareCandidate,
   type CompareCheckResult,
+  type CompareMatrixResult,
   type Comparison,
+  MAX_COMPARE_PROVIDERS,
   candidateFinished,
   candidateResumable,
   comparisonSummary,
@@ -58,11 +62,24 @@ let diffSeq = 0
 let loadSeq = 0
 let reviewed = $state<{ candidate: string; tree: string }>()
 let checkProvider = $state("")
+let matrixMode = $state(false)
+let matrixProviders = $state<string[]>([])
 let checkCommand = $state("")
-let checkResult = $state<CompareCheckResult>()
+let checkResult = $state<CompareCheckResult | CompareMatrixResult>()
 let checkError = $state("")
 let checking = $state(false)
+let checkingStatus = false
 let checkSeq = 0
+let initializedProviders = $derived(
+  $providers.filter((provider) => provider.state?.initialized === true),
+)
+let checkReady = $derived(
+  !checking &&
+    !!checkCommand.trim() &&
+    (matrixMode
+      ? !!$activeContext && matrixProviders.length > 0
+      : !!checkProvider),
+)
 
 let busy = $state("")
 let stopping = $state(false)
@@ -157,32 +174,39 @@ function invalidateCheck() {
   checkError = ""
 }
 
+function toggleMatrixProvider(provider: string, checked: boolean) {
+  if (checked && matrixProviders.length >= MAX_COMPARE_PROVIDERS) return
+  matrixProviders = checked
+    ? [...matrixProviders, provider]
+    : matrixProviders.filter((entry) => entry !== provider)
+  invalidateCheck()
+}
+
 async function runCheck() {
   const candidate = selected
   const tree = reviewed?.tree ?? ""
-  const request = {
-    name,
-    candidate,
-    tree,
-    provider: checkProvider,
-    command: checkCommand,
-  }
-  if (
-    !canKeep(candidate, tree) ||
-    !request.provider ||
-    !request.command.trim() ||
-    checking
-  )
-    return
+  if (!canKeep(candidate, tree) || !checkReady) return
+  const context = $activeContext
+  const request = { name, candidate, tree, command: checkCommand }
+  const provider = checkProvider
   const seq = ++checkSeq
   checkResult = undefined
   checkError = ""
   checking = true
   try {
-    const result = await compareCheck(request)
+    const result = matrixMode
+      ? await compareMatrix({
+          ...request,
+          context,
+          providers: [...matrixProviders],
+        })
+      : await compareCheck({ ...request, provider })
+    if (seq !== checkSeq || context !== $activeContext) return
+    checkingStatus = true
     const statusSeq = ++loadSeq
     const current = await compareStatus(request.name)
-    if (seq !== checkSeq || statusSeq !== loadSeq) return
+    if (seq !== checkSeq || statusSeq !== loadSeq || context !== $activeContext)
+      return
     comparison = current
     if (
       !canKeep(candidate, tree) ||
@@ -190,8 +214,8 @@ async function runCheck() {
       result.comparison !== request.name ||
       result.candidate !== candidate ||
       result.tree !== tree ||
-      result.provider !== request.provider ||
-      typeof result.passed !== "boolean"
+      typeof result.passed !== "boolean" ||
+      ("provider" in result && result.provider !== provider)
     ) {
       invalidateCheck()
       checkError =
@@ -202,6 +226,7 @@ async function runCheck() {
   } catch (error) {
     if (seq === checkSeq) checkError = extractErrorMessage(error)
   } finally {
+    checkingStatus = false
     checking = false
   }
 }
@@ -321,12 +346,15 @@ function confirmReviewedKeep() {
 
 $effect(() => {
   name
+  $activeContext
   comparison = undefined
   selected = ""
   diff = ""
   reviewed = undefined
   invalidateCheck()
   checkProvider = ""
+  matrixMode = false
+  matrixProviders = []
   checkCommand = ""
   diffSeq++
   stopping = false
@@ -336,8 +364,27 @@ $effect(() => {
   confirmDeleteOpen = false
   load()
   clearInterval(timer)
-  timer = setInterval(load, 3000)
+  timer = setInterval(() => {
+    if (!checkingStatus) void load()
+  }, 3000)
   return () => clearInterval(timer)
+})
+
+$effect(() => {
+  const available = new Set(
+    initializedProviders.map((provider) => provider.name),
+  )
+  if (checkProvider && !available.has(checkProvider)) {
+    checkProvider = ""
+    invalidateCheck()
+  }
+  const remaining = matrixProviders.filter((provider) =>
+    available.has(provider),
+  )
+  if (remaining.length !== matrixProviders.length) {
+    matrixProviders = remaining
+    invalidateCheck()
+  }
 })
 
 $effect(() => {
@@ -582,20 +629,56 @@ onDestroy(() => {
         {/if}
         {#if !against && canKeep(selected, selectedCandidate?.tree ?? "")}
           <form aria-label="Recheck candidate" class="space-y-3 rounded-lg border p-4" onsubmit={(event) => { event.preventDefault(); runCheck() }}>
-            <h3 class="font-semibold">Recheck on a provider (optional)</h3>
-            <p class="text-sm text-muted-foreground">Run your test in a fresh workspace. This does not keep the change or rerun the agent.</p>
-            <label class="block text-sm" for="check-provider">Provider</label>
-            <select id="check-provider" class="w-full rounded-md border bg-background p-2 text-sm" value={checkProvider} onchange={(event) => { checkProvider = event.currentTarget.value; invalidateCheck() }}>
-              <option value="">Choose a provider</option>
-              {#each $providers.filter((provider) => provider.state?.initialized === true) as provider (provider.name)}
-                <option value={provider.name}>{provider.name}</option>
-              {/each}
-            </select>
+            <h3 class="font-semibold">Recheck a saved change (optional)</h3>
+            <p class="text-sm text-muted-foreground">Run your test in a fresh workspace on each selected provider. This does not keep the change or rerun the agent.</p>
+            <label class="flex w-fit items-center gap-2 text-sm">
+              <input type="checkbox" checked={matrixMode} onchange={(event) => { matrixMode = event.currentTarget.checked; invalidateCheck() }} />
+              Check across providers
+            </label>
+            {#if matrixMode}
+              <fieldset class="min-w-0 space-y-2 rounded-md border p-3">
+                <legend class="px-1 text-sm">Providers ({matrixProviders.length} of {MAX_COMPARE_PROVIDERS} selected)</legend>
+                <div class="flex flex-wrap gap-x-5 gap-y-2">
+                  {#each initializedProviders as provider (provider.name)}
+                    {@const chosen = matrixProviders.includes(provider.name)}
+                    <label class="flex min-w-0 items-center gap-2 text-sm [overflow-wrap:anywhere]">
+                      <input type="checkbox" class="shrink-0" checked={chosen} disabled={!chosen && matrixProviders.length >= MAX_COMPARE_PROVIDERS} onchange={(event) => toggleMatrixProvider(provider.name, event.currentTarget.checked)} />
+                      {provider.name}
+                    </label>
+                  {:else}
+                    <p class="text-sm text-muted-foreground">No initialized providers in this profile.</p>
+                  {/each}
+                </div>
+              </fieldset>
+            {:else}
+              <label class="block text-sm" for="check-provider">Provider</label>
+              <select id="check-provider" class="w-full rounded-md border bg-background p-2 text-sm" value={checkProvider} onchange={(event) => { checkProvider = event.currentTarget.value; invalidateCheck() }}>
+                <option value="">Choose a provider</option>
+                {#each initializedProviders as provider (provider.name)}
+                  <option value={provider.name}>{provider.name}</option>
+                {/each}
+              </select>
+            {/if}
             <label class="block text-sm" for="check-command">Test command</label>
             <Input id="check-command" value={checkCommand} oninput={(event) => { checkCommand = event.currentTarget.value; invalidateCheck() }} placeholder="e.g. npm test" />
-            <Button type="submit" size="sm" disabled={checking || !checkProvider || !checkCommand.trim()}>{checking ? "Checking..." : "Run recheck"}</Button>
+            <Button type="submit" size="sm" disabled={!checkReady}>{checking ? "Checking..." : "Run recheck"}</Button>
             {#if checking}<Button type="button" size="sm" variant="outline" onclick={invalidateCheck}>Discard result</Button><span class="ml-2 text-xs text-muted-foreground">The running check will continue.</span>{/if}
-            {#if checkResult}<p role="status" class="text-sm">{checkResult.passed ? "Passed" : "Failed"} on {checkResult.provider} for {checkResult.candidate} (tree {checkResult.tree}).</p>{/if}
+            {#if checkResult && "targets" in checkResult}
+              <div role="status" class="space-y-2 text-sm [overflow-wrap:anywhere]">
+                <p>Recheck {checkResult.passed ? "passed" : "did not pass"} for {checkResult.candidate} (tree <span class="font-mono">{checkResult.tree}</span>).</p>
+                <ol aria-label="Provider results" class="divide-y rounded-md border">
+                  {#each checkResult.targets as target (target.provider)}
+                    {@const verdict = !target.ran ? "Not run" : target.passed ? "Passed" : "Failed"}
+                    <li class="flex flex-wrap justify-between gap-x-4 gap-y-1 px-3 py-2">
+                      <span class="min-w-0 font-medium">{target.provider}</span>
+                      <span class={testsTone(verdict.toLowerCase())}>{verdict}</span>
+                    </li>
+                  {/each}
+                </ol>
+              </div>
+            {:else if checkResult}
+              <p role="status" class="text-sm [overflow-wrap:anywhere]">{checkResult.passed ? "Passed" : "Failed"} on {checkResult.provider} for {checkResult.candidate} (tree {checkResult.tree}).</p>
+            {/if}
           </form>
         {/if}
         {#if checkError}<p role="alert" class="text-sm text-destructive">{checkError}</p>{/if}

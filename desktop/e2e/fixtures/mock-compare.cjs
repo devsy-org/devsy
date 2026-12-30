@@ -139,6 +139,18 @@ module.exports = function compare(args, out) {
     if (!entry?.tree || guard !== `--require-tree=${entry.tree}` || !provider || !args.some((arg) => arg.startsWith("--test-cmd="))) fail("invalid check")
     return out(JSON.stringify({ comparison: name, candidate, tree: entry.tree, provider, passed: true }))
   }
+  if (verb === "matrix") {
+    const entry = comparison.candidates.find((item) => item.id === candidate)
+    const providers = args.filter((arg) => arg.startsWith("--target-provider=")).map((arg) => arg.slice("--target-provider=".length))
+    const command = args.find((arg) => arg.startsWith("--test-cmd="))?.slice("--test-cmd=".length)
+    if (!entry?.tree || guard !== `--require-tree=${entry.tree}` || !command || providers.length < 1 || providers.length > 16) fail("invalid matrix request")
+    state.matrix = { name, candidate, tree: entry.tree, providers, command }
+    save(state)
+    const targets = providers.map((provider) => ({ provider, ran: provider !== "offline", passed: provider === "docker" }))
+    const passed = targets.every((target) => target.passed)
+    if (!passed) process.exitCode = 1
+    return out(JSON.stringify({ comparison: name, candidate, tree: entry.tree, passed, targets }, null, 2))
+  }
   if (verb === "diff")
     return out(
       'diff --git a/greet.py b/greet.py\n-    return "Hi"\n+    return "Hello"',
