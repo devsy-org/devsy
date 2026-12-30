@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/devsy-org/devsy/e2e/framework"
@@ -15,6 +16,10 @@ import (
 const (
 	workspaceFolder            = "--workspace-folder"
 	includeMergedConfiguration = "--include-merged-configuration"
+	configFlag                 = "--config"
+	jsonFormat                 = "json"
+	planCmd                    = "plan"
+	resultFormat               = "--result-format"
 )
 
 const (
@@ -27,20 +32,83 @@ const (
 )
 
 var _ = ginkgo.Describe("config plan command", ginkgo.Label("config-read"), func() {
+	ginkgo.It("accepts one local folder without running hooks", func(ctx context.Context) {
+		initialDir, err := os.Getwd()
+		framework.ExpectNoError(err)
+		f := framework.NewDefaultFramework(initialDir + "/bin")
+		dir := filepath.Join(ginkgo.GinkgoT().TempDir(), "folder with spaces")
+		framework.ExpectNoError(os.Mkdir(dir, 0o750))
+		marker := filepath.Join(dir, "hook-ran")
+		content, err := json.Marshal(
+			map[string]string{"image": "example", "initializeCommand": "touch '" + marker + "'"},
+		)
+		framework.ExpectNoError(err)
+		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, "custom.json"), content, 0o600))
+		for _, format := range []string{jsonFormat, "text"} {
+			positional, positionalErr, err := f.ExecCommandCapture(
+				ctx,
+				[]string{
+					cmdConfig,
+					planCmd,
+					dir,
+					configFlag,
+					"custom.json",
+					resultFormat,
+					format,
+				},
+			)
+			framework.ExpectNoError(err)
+			flagged, flaggedErr, err := f.ExecCommandCapture(
+				ctx,
+				[]string{
+					cmdConfig,
+					planCmd,
+					workspaceFolder,
+					dir,
+					configFlag,
+					"custom.json",
+					resultFormat,
+					format,
+				},
+			)
+			framework.ExpectNoError(err)
+			gomega.Expect(positional).To(gomega.Equal(flagged))
+			gomega.Expect(positionalErr).To(gomega.Equal(flaggedErr))
+			gomega.Expect(positional + positionalErr).
+				To(gomega.ContainSubstring("initializeCommand"))
+		}
+		_, err = os.Stat(marker)
+		gomega.Expect(os.IsNotExist(err)).To(gomega.BeTrue())
+		for _, args := range [][]string{
+			{cmdConfig, planCmd},
+			{cmdConfig, planCmd, ""},
+			{cmdConfig, planCmd, dir, workspaceFolder, dir},
+			{cmdConfig, planCmd, dir, dir},
+		} {
+			_, _, err = f.ExecCommandCapture(ctx, args)
+			gomega.Expect(err).To(gomega.HaveOccurred())
+		}
+		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, "bad.json"), []byte("{"), 0o600))
+		_, _, err = f.ExecCommandCapture(
+			ctx,
+			[]string{cmdConfig, planCmd, dir, configFlag, "bad.json"},
+		)
+		gomega.Expect(err).To(gomega.HaveOccurred())
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 	ginkgo.It("previews startup without exposing configuration values", func(ctx context.Context) {
 		initialDir, err := os.Getwd()
 		framework.ExpectNoError(err)
 		f := framework.NewDefaultFramework(initialDir + "/bin")
 		dir := framework.CopyTestdataNoChdir("tests/configread/testdata")
 		stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
-			"config",
-			"plan",
-			"--workspace-folder",
+			cmdConfig,
+			planCmd,
+			workspaceFolder,
 			dir,
-			"--config",
+			configFlag,
 			"plan.json",
-			"--result-format",
-			"json",
+			resultFormat,
+			jsonFormat,
 		})
 		framework.ExpectNoError(err)
 		gomega.Expect(stdout).To(gomega.ContainSubstring(`"source":"image"`))

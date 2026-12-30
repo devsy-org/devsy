@@ -50,21 +50,49 @@ type planCommand struct {
 func newPlanCmd(f *flags.GlobalFlags) *cobra.Command {
 	p := &planCommand{flags: f}
 	c := &cobra.Command{
-		Use:   "plan",
+		Use:   "plan [folder]",
 		Short: "Preview declared devcontainer startup behavior",
-		Args:  cobra.NoArgs,
+		Args:  p.validateFolder,
 		RunE:  p.run,
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			if len(args) > 0 || cmd.Flags().Changed(names.WorkspaceFolder) {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+			return nil, cobra.ShellCompDirectiveFilterDirs
+		},
 	}
 	cliflags.Add(c,
 		cliflags.String(&p.folder, names.WorkspaceFolder, "", "Path to the workspace folder"),
 		cliflags.String(&p.config, names.Config, "", "Path to a specific devcontainer.json"),
 	)
-	_ = c.MarkFlagRequired(names.WorkspaceFolder)
+	_ = c.MarkFlagDirname(names.WorkspaceFolder)
 	return c
 }
 
-func (p *planCommand) run(c *cobra.Command, _ []string) error {
-	plan, err := PlanStartup(p.folder, p.config)
+func (p *planCommand) validateFolder(c *cobra.Command, args []string) error {
+	if len(args) > 1 {
+		return errors.New(
+			"specify exactly one folder, either as an argument or with --workspace-folder",
+		)
+	}
+	if len(args) > 0 && c.Flags().Changed(names.WorkspaceFolder) {
+		return errors.New("specify either a folder argument or --workspace-folder, not both")
+	}
+	if strings.TrimSpace(p.source(args)) == "" {
+		return errors.New("specify a nonempty folder argument or --workspace-folder")
+	}
+	return nil
+}
+
+func (p *planCommand) source(args []string) string {
+	if len(args) == 1 {
+		return args[0]
+	}
+	return p.folder
+}
+
+func (p *planCommand) run(c *cobra.Command, args []string) error {
+	plan, err := PlanStartup(p.source(args), p.config)
 	if err != nil {
 		return err
 	}
