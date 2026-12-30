@@ -57,6 +57,7 @@ const finished: Comparison = {
       agent: "quick",
       try: 1,
       state: "changed",
+      tree: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       files: 1,
       insertions: 2,
       deletions: 1,
@@ -75,7 +76,7 @@ const finished: Comparison = {
 
 describe("compare screens", () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     providers.set([
       { name: "docker", isDefault: true, state: { initialized: true } },
     ] as never)
@@ -145,7 +146,12 @@ describe("compare screens", () => {
     expect(screen.getByText("remote")).toBeTruthy()
     expect(screen.getByText("docker")).toBeTruthy()
     await waitFor(() =>
-      expect(compareDiff).toHaveBeenCalledWith("tax", "quick", undefined),
+      expect(compareDiff).toHaveBeenCalledWith(
+        "tax",
+        "quick",
+        undefined,
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      ),
     )
     expect(await screen.findByText("+added line")).toBeTruthy()
     expect(
@@ -156,14 +162,111 @@ describe("compare screens", () => {
   it("keeps a candidate only after confirming", async () => {
     vi.mocked(compareKeep).mockResolvedValue()
     render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
     await fireEvent.click(
       await screen.findByRole("button", { name: "Keep this one" }),
     )
     expect(compareKeep).not.toHaveBeenCalled()
     await fireEvent.click(await screen.findByRole("button", { name: "Keep" }))
     await waitFor(() =>
-      expect(compareKeep).toHaveBeenCalledWith("tax", "quick"),
+      expect(compareKeep).toHaveBeenCalledWith(
+        "tax",
+        "quick",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      ),
     )
+  })
+
+  it("invalidates approval after a rejected keep", async () => {
+    vi.mocked(compareKeep).mockRejectedValue(new Error("candidate changed"))
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }))
+    await fireEvent.click(await screen.findByRole("button", { name: "Keep" }))
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "Keep this one",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true),
+    )
+    expect(compareKeep).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not approve an unsupported guarded diff", async () => {
+    vi.mocked(compareDiff)
+      .mockRejectedValueOnce(new Error("unknown flag"))
+      .mockResolvedValue("+visible\n")
+    render(CompareDetailPage, { params: { name: "tax" } })
+    expect(await screen.findByText("+visible")).toBeTruthy()
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Keep this one",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+    expect(compareKeep).not.toHaveBeenCalled()
+  })
+
+  it("does not approve while a guarded diff is loading", async () => {
+    vi.mocked(compareDiff).mockImplementation(() => new Promise(() => {}))
+    render(CompareDetailPage, { params: { name: "tax" } })
+    const button = await screen.findByRole("button", { name: "Keep this one" })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("does not approve a candidate without a saved tree", async () => {
+    vi.mocked(compareStatus).mockResolvedValue({
+      ...finished,
+      candidates: [{ ...finished.candidates[0], tree: undefined }],
+    })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Keep this one",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+  })
+
+  it("clears approval when comparing two candidates", async () => {
+    vi.mocked(compareStatus).mockResolvedValue({
+      ...finished,
+      candidates: [
+        finished.candidates[0],
+        {
+          id: "slow",
+          agent: "slow",
+          try: 1,
+          state: "changed",
+          files: 1,
+          tree: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        },
+      ],
+    })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await screen.findByText("+added line")
+    await fireEvent.click(screen.getByRole("button", { name: "slow" }))
+    await waitFor(() =>
+      expect(compareDiff).toHaveBeenCalledWith(
+        "tax",
+        "quick",
+        "slow",
+        undefined,
+      ),
+    )
+    expect(
+      (
+        screen.getAllByRole("button", {
+          name: "Keep this one",
+        })[0] as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
   })
 
   it("lets the person choose when no provider is the default", async () => {

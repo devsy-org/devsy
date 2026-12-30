@@ -770,8 +770,9 @@ export async function compareDiff(
   name: string,
   candidate: string,
   other?: string,
+  tree?: string,
 ): Promise<string> {
-  return invoke<string>("compare_diff", { name, candidate, other })
+  return invoke<string>("compare_diff", { name, candidate, other, tree })
 }
 
 export async function compareLog(name: string): Promise<string> {
@@ -794,8 +795,9 @@ export async function compareResume(
 export async function compareKeep(
   name: string,
   candidate: string,
+  tree: string,
 ): Promise<void> {
-  return invoke<void>("compare_keep", { name, candidate })
+  return invoke<void>("compare_keep", { name, candidate, tree })
 }
 
 export async function compareAnswer(
