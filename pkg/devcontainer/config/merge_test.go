@@ -615,6 +615,58 @@ func TestMergeLifestyleHooks_MultipleFeatures(t *testing.T) {
 	}
 }
 
+func TestMergeConfigurationEnvironmentPrecedence(t *testing.T) {
+	const shared = "SHARED_CONTAINER"
+	imageValue, projectValue := "image", testProjectName
+	image := &ImageMetadata{
+		RemoteEnv: map[string]*string{
+			"SHARED_REMOTE": &imageValue,
+			"IMAGE_REMOTE":  &imageValue,
+			"UNSET_REMOTE":  &imageValue,
+		},
+		ContainerEnv: map[string]string{shared: imageValue, "IMAGE_CONTAINER": imageValue},
+	}
+	project := &DevContainerConfig{
+		RemoteEnv:    map[string]*string{"SHARED_REMOTE": &projectValue, "UNSET_REMOTE": nil},
+		ContainerEnv: map[string]string{shared: projectValue, "PROJECT_CONTAINER": projectValue},
+	}
+	merged, err := MergeConfiguration(project, []*ImageMetadata{image})
+	require.NoError(t, err)
+	require.Equal(t, projectValue, *merged.RemoteEnv["SHARED_REMOTE"])
+	require.Equal(t, imageValue, *merged.RemoteEnv["IMAGE_REMOTE"])
+	require.Contains(t, merged.RemoteEnv, "UNSET_REMOTE")
+	require.Nil(t, merged.RemoteEnv["UNSET_REMOTE"])
+	require.Equal(t, map[string]string{
+		shared: projectValue, "IMAGE_CONTAINER": imageValue, "PROJECT_CONTAINER": projectValue,
+	}, merged.ContainerEnv)
+}
+
+func TestEnvironmentLayersAndOverlay(t *testing.T) {
+	layer := func(value string) *ImageMetadata {
+		entry := &ImageMetadata{}
+		entry.ContainerEnv = map[string]string{"SOURCE": value}
+		entry.RemoteEnv = map[string]*string{"SOURCE": &value}
+		return entry
+	}
+	project := &DevContainerConfig{}
+	base := []*ImageMetadata{layer("base"), layer("later")}
+	merged, err := MergeConfiguration(project, base)
+	require.NoError(t, err)
+	require.Equal(t, "later", merged.ContainerEnv["SOURCE"])
+	require.Equal(t, "later", *merged.RemoteEnv["SOURCE"])
+
+	configured := layer(testProjectName)
+	project.ContainerEnv = configured.ContainerEnv
+	project.RemoteEnv = configured.RemoteEnv
+	overlay := layer("overlay")
+	overlay.Overlay = true
+	merged, err = MergeConfiguration(project, append([]*ImageMetadata{overlay}, base...))
+	require.NoError(t, err)
+	require.Equal(t, "overlay", merged.ContainerEnv["SOURCE"])
+	require.Equal(t, "overlay", *merged.RemoteEnv["SOURCE"])
+	require.Equal(t, testProjectName, project.ContainerEnv["SOURCE"])
+}
+
 func TestMergeConfigurationLastMountForTargetWins(t *testing.T) {
 	const configJSON = `{
 		"image": "alpine",

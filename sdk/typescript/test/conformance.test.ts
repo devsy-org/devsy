@@ -31,6 +31,7 @@ interface Input {
   task?: string
   taskName?: string
   agents?: string[]
+  candidateProviders?: Readonly<Record<string, string>>
   tries?: number
   testCommand?: string
   candidate?: string
@@ -99,10 +100,12 @@ function poolFields(session: PoolSession) {
   }
 }
 
-function states(comparison: Comparison) {
-  return Object.fromEntries(
-    comparison.candidates.map(({ id, state }) => [id, state]),
-  )
+function comparisonCandidates(comparison: Comparison) {
+  return comparison.candidates.map(({ id, state, provider }) => ({
+    id,
+    state,
+    ...(provider !== undefined && { provider }),
+  }))
 }
 
 const operations = {
@@ -169,9 +172,11 @@ const operations = {
     }
   },
   compare: async (client, { source = "", task = "", agents = [], ...input }) =>
-    states(await client.compare({ ...input, source, task, agents })),
+    comparisonCandidates(
+      await client.compare({ ...input, source, task, agents }),
+    ),
   compareStatus: async (client, { name }) =>
-    states(await client.compareStatus(name)),
+    comparisonCandidates(await client.compareStatus(name)),
   compareDiff: (client, { name, candidate = "", other }) =>
     client.compareDiff(name, candidate, other),
   compareKeep: (client, { name, candidate = "", branch }) =>
@@ -245,7 +250,7 @@ for (const item of cases) {
     } catch (error) {
       failure = error
       if (error instanceof DevsyError && error.comparison) {
-        result = states(error.comparison)
+        result = comparisonCandidates(error.comparison)
       }
     }
 

@@ -185,10 +185,8 @@ func (c *client) destination(ctx context.Context, ws, source, base string) (*rec
 	return &receiver{repo: repo}, nil
 }
 
-func (c *client) keep(ctx context.Context, target [2]string, branch, source string) error {
-	view, err := c.kept(ctx, KeepRequest{
-		Workspace: target[0], Name: target[1], Branch: branch, Source: source,
-	})
+func (c *client) keep(ctx context.Context, request KeepRequest) error {
+	view, err := c.kept(ctx, request)
 	if err != nil {
 		return err
 	}
@@ -214,7 +212,7 @@ func (c *client) kept(ctx context.Context, in KeepRequest) (View, error) {
 		request = append(request, "--branch", in.Branch)
 	}
 	if in.ReviewID != "" {
-		request = append(request, "--review-id="+in.ReviewID)
+		request = append(request, names.FlagValue(names.ReviewID, in.ReviewID))
 	}
 	if target[1] != "" {
 		request = append(request, target[1])

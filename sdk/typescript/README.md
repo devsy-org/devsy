@@ -58,6 +58,13 @@ local Git repository (experimental). `compareStatus`, `compareAnswer`,
 candidate does not finish, `compare` throws a `DevsyError` whose `comparison`
 holds the result.
 
+Set `candidateProviders` to a map from candidate IDs to installed provider names,
+for example `{ claude: "docker", codex: "remote" }`. For multiple tries, use IDs
+such as `claude-2`. Candidates without an override use the comparison's `provider`
+option or the CLI default. `candidate.provider` is `undefined` if the CLI did not
+report it. Overrides require a CLI that supports `--candidate-provider`.
+A rejected mapping returns an error without retrying.
+
 `agentStart` starts an agent that keeps working in a running workspace after the
 call returns (experimental). `agentStatus` reads how it goes, `agentAnswer`
 answers its question, `agentDiff` shows what it changed and `agentKeep` keeps the
