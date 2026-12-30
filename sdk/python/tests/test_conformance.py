@@ -91,6 +91,24 @@ def agent_wait(
     }
 
 
+def agent_review(
+    client: Client, given: dict[str, Any], _: bytearray
+) -> dict[str, object]:
+    review = client.agent_review(given["name"], given["taskName"])
+    state: dict[str, object] = {
+        "name": review.state.name,
+        "status": review.state.status,
+    }
+    if review.state.turn is not None:
+        state["turn"] = review.state.turn
+    if review.state.exit_code is not None:
+        state["exitCode"] = review.state.exit_code
+    result: dict[str, object] = {"state": state, "diff": review.diff}
+    if review.id is not None:
+        result["id"] = review.id
+    return result
+
+
 OPERATIONS: dict[str, Operation] = {
     "status": lambda c, i, _: c.status(i["name"]),
     "list": lambda c, i, _: [
@@ -133,8 +151,18 @@ OPERATIONS: dict[str, Operation] = {
     ),
     "agentDiff": lambda c, i, _: c.agent_diff(i["name"]),
     "verifyGoal": lambda c, i, _: asdict(c.verify_goal(i["directory"])),
+    "agentReview": agent_review,
     "agentKeep": lambda c, i, _: fields(
         c.agent_keep(i["name"], branch=i.get("branch"), source=i.get("source"))
+    ),
+    "agentKeepReviewed": lambda c, i, _: fields(
+        c.agent_keep_reviewed(
+            i["name"],
+            i["taskName"],
+            review_id=i.get("reviewId", ""),
+            branch=i.get("branch"),
+            source=i.get("source"),
+        )
     ),
     "agentWait": agent_wait,
     "compare": lambda c, i, _: states(
@@ -192,6 +220,7 @@ def check(failure: BaseException, want: dict[str, Any]) -> None:
         assert isinstance(failure, DevsyError), failure
         assert failure.code == want["code"]
         assert failure.exit_code == want.get("exitCode", 0)
+        assert want.get("message", "") in str(failure)
 
 
 def test_agent_task_accepts_legacy_positional_arguments() -> None:

@@ -86,6 +86,21 @@ class AgentTask:
 
 
 @dataclass(frozen=True)
+class AgentReviewState:
+    name: str
+    status: str
+    turn: int | None = None
+    exit_code: int | None = None
+
+
+@dataclass(frozen=True)
+class AgentReview:
+    state: AgentReviewState
+    diff: str
+    id: str | None = None
+
+
+@dataclass(frozen=True)
 class Candidate:
     id: str
     agent: str
@@ -431,6 +446,14 @@ class Client:
         args = ["agent", "diff", *_task_target(workspace, name)]
         return self._call(args, timeout).decode()
 
+    def agent_review(
+        self, workspace: str, name: str, *, timeout: float | None = None
+    ) -> AgentReview:
+        _check_name(workspace)
+        _check_name(name)
+        args = ["agent", "review", "--", workspace, name]
+        return _agent_review(json.loads(self._call(args, timeout)), name)
+
     def agent_keep(
         self,
         workspace: str,
@@ -441,8 +464,29 @@ class Client:
         timeout: float | None = None,
     ) -> AgentTask:
         _check_task(workspace, name)
-        flags = [*_flag("--branch", branch), *_flag("--source", source)]
-        args = ["agent", "keep", *flags, *_task_target(workspace, name)]
+        args = ["agent", "keep", *_keep_target(workspace, name, branch, source)]
+        return self._agent_task(Invocation(args, timeout))
+
+    def agent_keep_reviewed(
+        self,
+        workspace: str,
+        name: str,
+        *,
+        review_id: str,
+        branch: str | None = None,
+        source: str | None = None,
+        timeout: float | None = None,
+    ) -> AgentTask:
+        _check_name(workspace)
+        _check_name(name)
+        if not isinstance(review_id, str) or not review_id:
+            raise ValueError("a review ID is required")
+        args = [
+            "agent",
+            "keep",
+            f"--review-id={review_id}",
+            *_keep_target(workspace, name, branch, source),
+        ]
         return self._agent_task(Invocation(args, timeout))
 
     def _agent_task(self, invocation: Invocation) -> AgentTask:
@@ -771,6 +815,16 @@ def _task_target(workspace: str, name: str | None) -> list[str]:
     return ["--", workspace, *([name] if name else [])]
 
 
+def _keep_target(
+    workspace: str, name: str | None, branch: str | None, source: str | None
+) -> list[str]:
+    return [
+        *_flag("--branch", branch),
+        *_flag("--source", source),
+        *_task_target(workspace, name),
+    ]
+
+
 def _pool_wait_args(millis: int) -> list[str]:
     if isinstance(millis, bool) or not isinstance(millis, int) or millis < 0:
         raise ValueError("wait timeout must be a nonnegative number of milliseconds")
@@ -788,6 +842,25 @@ def _pool_session(item: Mapping[str, Any]) -> PoolSession:
         end_reason=item.get("end_reason"),
         ended_at=_time(item["ended_at"]) if item.get("ended_at") else None,
         exit_code=item.get("exit_code"),
+    )
+
+
+def _agent_review(item: object, name: str) -> AgentReview:
+    invalid = "devsy: invalid review for the requested agent task"
+    if not isinstance(item, dict):
+        raise RuntimeError(invalid)
+    state, diff, review_id = item.get("state"), item.get("diff"), item.get("id")
+    if not isinstance(state, dict) or state.get("name") != name:
+        raise RuntimeError(invalid)
+    status = state.get("status")
+    if not isinstance(status, str) or not status or not isinstance(diff, str):
+        raise RuntimeError(invalid)
+    if "id" in item and (not isinstance(review_id, str) or not review_id):
+        raise RuntimeError(invalid)
+    return AgentReview(
+        state=AgentReviewState(name, status, state.get("turn"), state.get("exitCode")),
+        diff=diff,
+        id=review_id,
     )
 
 
