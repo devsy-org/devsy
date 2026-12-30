@@ -153,6 +153,8 @@ agentTaskStates:
   - interrupted
 
 mcpTools:
+  workspace_setup_runs:
+    optional: [name, after, limit]
   agent_start:
     required: [workspace, task, agent]
     optional: [name, pass_env, timeout_seconds, replace, waiting_exit, login_exit]
