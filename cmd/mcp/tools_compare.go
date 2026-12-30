@@ -78,9 +78,7 @@ func (in compareStartInput) args() []string {
 	for _, agent := range in.Agents {
 		args = append(args, names.FlagValue(names.Agent, agent))
 	}
-	for _, id := range slices.Sorted(maps.Keys(in.CandidateProviders)) {
-		args = append(args, names.FlagValue("candidate-provider", id+"="+in.CandidateProviders[id]))
-	}
+	args = in.appendPlacements(args)
 	for _, secret := range in.Secrets {
 		args = append(args, names.FlagValue(names.Secret, secret))
 	}
@@ -106,6 +104,13 @@ func (in compareStartInput) args() []string {
 		if option.on {
 			args = append(args, names.Flag(option.name))
 		}
+	}
+	return args
+}
+
+func (in compareStartInput) appendPlacements(args []string) []string {
+	for _, id := range slices.Sorted(maps.Keys(in.CandidateProviders)) {
+		args = append(args, names.FlagValue("candidate-provider", id+"="+in.CandidateProviders[id]))
 	}
 	return args
 }

@@ -42,6 +42,7 @@ var _ = ginkgo.Describe("devsy agent compare dry run", ginkgo.Label("ci"), func(
 		func(ctx context.Context) {
 			home := comparisonPlanHome()
 			installPlanProvider(home, alternateName)
+			installPlanProvider(home, "docker")
 			source := gitIn(ctx, ".", "rev-parse", "--show-toplevel")
 			f := framework.NewDefaultFramework("bin")
 			stdout, stderr, err := f.ExecCommandCapture(ctx, comparisonPlanArgs(
@@ -69,6 +70,19 @@ var _ = ginkgo.Describe("devsy agent compare dry run", ginkgo.Label("ci"), func(
 			gomega.Expect(comparisonPlanContext(home, "comparisons")).NotTo(gomega.BeADirectory())
 			gomega.Expect(comparisonPlanContext(home, "workspaces")).NotTo(gomega.BeADirectory())
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
+
+	ginkgo.It(
+		"rejects a missing default provider before recording a run",
+		func(ctx context.Context) {
+			home := comparisonPlanHome()
+			f := framework.NewDefaultFramework("bin")
+			_, stderr, err := f.ExecCommandCapture(ctx, comparisonPlanArgs("--provider=absent"))
+			gomega.Expect(err).To(gomega.HaveOccurred())
+			gomega.Expect(stderr).To(gomega.ContainSubstring(`provider "absent" is not installed`))
+			gomega.Expect(comparisonPlanContext(home, "comparisons")).NotTo(gomega.BeADirectory())
+			gomega.Expect(comparisonPlanContext(home, "workspaces")).NotTo(gomega.BeADirectory())
+		},
+	)
 
 	ginkgo.It("rejects an invalid mapping before recording a run", func(ctx context.Context) {
 		home := comparisonPlanHome()
@@ -133,7 +147,7 @@ func comparisonPlanHome() string {
 func installPlanProvider(home, name string) {
 	dir := filepath.Join(comparisonPlanContext(home, "providers"), name)
 	framework.ExpectNoError(os.MkdirAll(dir, 0o700))
-	manifest := `{"name":"compare-alternate","exec":{"command":["true"]}}`
+	manifest := `{"name":"` + name + `","exec":{"command":["true"]}}`
 	framework.ExpectNoError(os.WriteFile(
 		filepath.Join(dir, provider.ProviderConfigFile), []byte(manifest), 0o600,
 	))

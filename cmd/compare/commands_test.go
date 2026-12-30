@@ -81,14 +81,16 @@ func TestStatusShowsProviderForEachTry(t *testing.T) {
 		os.WriteFile(configFile, []byte(`contexts: {default: {defaultProvider: local}}`), 0o600),
 	)
 	pm := config.NewReadOnlyPathManager()
-	providerDir, err := pm.ProviderDir("default", "remote")
-	require.NoError(t, err)
-	require.NoError(t, os.MkdirAll(providerDir, 0o700))
-	manifest := []byte(`{"name":"remote","exec":{"command":["true"]}}`)
-	require.NoError(
-		t,
-		os.WriteFile(filepath.Join(providerDir, provider.ProviderConfigFile), manifest, 0o600),
-	)
+	for _, name := range []string{"local", "remote"} {
+		providerDir, err := pm.ProviderDir("default", name)
+		require.NoError(t, err)
+		require.NoError(t, os.MkdirAll(providerDir, 0o700))
+		manifest := []byte(`{"name":"` + name + `","exec":{"command":["true"]}}`)
+		require.NoError(
+			t,
+			os.WriteFile(filepath.Join(providerDir, provider.ProviderConfigFile), manifest, 0o600),
+		)
+	}
 
 	s, err := newSession(&flags.GlobalFlags{ResultFormat: "json"})
 	require.NoError(t, err)

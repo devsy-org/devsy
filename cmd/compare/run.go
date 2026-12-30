@@ -291,11 +291,18 @@ func validProviderName(name string) bool {
 func (s *session) resolvePlacements(comparison *compare.Comparison) error {
 	pm := config.NewReadOnlyPathManager()
 	comparison.Options.Provider = s.defaultProvider
+	checked := make(map[string]bool)
 	for _, candidate := range comparison.Candidates {
 		if candidate.Provider == "" {
 			candidate.Provider = s.defaultProvider
+		}
+		if candidate.Provider == "" || checked[candidate.Provider] {
 			continue
 		}
+		if !validProviderName(candidate.Provider) {
+			return fmt.Errorf("candidate %q: invalid provider name", candidate.ID)
+		}
+		checked[candidate.Provider] = true
 		_, err := provider.LoadProviderConfigWithPathManager(pm, s.context, candidate.Provider)
 		if errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("candidate %q: provider %q is not installed in context %q",

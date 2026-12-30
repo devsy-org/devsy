@@ -41,6 +41,31 @@ func TestExportRecreatesBinaryAndDeletedFiles(t *testing.T) {
 	require.Equal(t, []byte{0, 1, 255, '\n'}, contents)
 }
 
+func TestExportIgnoresLocalDiffPresentation(t *testing.T) {
+	f := newFixture(t)
+	path := filepath.Join(f.source, "README.md")
+	require.NoError(t, os.WriteFile(path, []byte("start\nold\nend\n"), 0o600))
+	runGit(t, f.source, "commit", "-qam", "add context")
+	c, err := New(
+		"context",
+		f.options(Agent{Name: writerAgent, Command: `sed -i s/old/new/ README.md`}),
+	)
+	require.NoError(t, err)
+	require.NoError(t, f.runner.Run(t.Context(), c))
+	cand := state(t, c, writerAgent)
+	bare := f.runner.Store.source(c.Name)
+	runGit(t, bare, "config", "diff.context", "0")
+	runGit(t, bare, "config", "diff.submodule", "log")
+	dir := t.TempDir()
+	patch, err := f.runner.Store.Export(t.Context(), c, cand, filepath.Join(dir, "change.patch"))
+	require.NoError(t, err)
+	data, err := fs.ReadFile(os.DirFS(dir), "change.patch")
+	require.NoError(t, err)
+	require.Contains(t, string(data), " start\n-old\n+new\n end")
+	runGit(t, f.source, "apply", "--index", patch.Path)
+	require.Equal(t, cand.Tree, runGit(t, f.source, "write-tree"))
+}
+
 func TestExportRefusesOverwriteAndCleansUpFailures(t *testing.T) {
 	f := newFixture(t)
 	c, err := New("portable", f.options(Agent{Name: writerAgent, Command: "echo update > file"}))

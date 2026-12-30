@@ -41,6 +41,7 @@ func (s Store) Export(
 	call := batch.GitCall{Dir: s.source(c.Name), Stdout: file}
 	err = batch.Git(ctx, call, "diff", "--binary", "--full-index", "--no-renames",
 		"--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
+		"--unified=3", "--submodule=short", "--ignore-submodules=none",
 		c.Base, cand.Tree, "--")
 	if err := errors.Join(err, file.Close(), ctx.Err()); err != nil {
 		return nil, fmt.Errorf("write candidate patch: %w", err)
