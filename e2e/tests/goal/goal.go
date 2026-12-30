@@ -29,6 +29,8 @@ const (
 	agentCommand   = "agent"
 	jsonResultFlag = "--result-format=json"
 	verifyCommand  = "verify"
+	runCommand     = "run"
+	stateFlag      = "--state"
 	noStatusFlag   = "--no-status"
 	recordFilename = "record.json"
 	checkFilename  = "check.log"
@@ -72,14 +74,14 @@ func newProject(ctx context.Context) project {
 func (p project) run(ctx context.Context, f *framework.Framework, name, agent string) goal.Record {
 	stdout, stderr, _ := f.ExecCommandCapture(ctx, []string{
 		agentCommand,
-		"run",
+		runCommand,
 		"--source",
 		p.dir,
 		"--name",
 		name,
 		"--attempts",
 		"1",
-		"--state",
+		stateFlag,
 		p.state,
 		"--goal",
 		"Greet visitors with Hello there on the home page",

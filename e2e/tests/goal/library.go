@@ -31,7 +31,7 @@ var _ = ginkgo.Describe("test-only goals", ginkgo.Label("goal"), func() {
 		}
 		f := framework.NewDefaultFramework("bin")
 		stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
-			agentCommand, "run", "--source", p.dir, "--state", p.state, "--name", "library",
+			agentCommand, runCommand, "--source", p.dir, stateFlag, p.state, "--name", "library",
 			"--goal", "Set version to new", "--agent", "writer=echo new > version",
 			"--on-this-machine", "--test-check", "version=grep -Fx new version",
 			"--test-check", "value=test \"$(cat version)\" = new", jsonResultFlag,
