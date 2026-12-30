@@ -107,6 +107,15 @@ export interface GoalVerification {
   problems: string[]
 }
 
+export interface GoalRefOptions extends CallOptions {
+  requireCommit?: string
+  requireDelivered?: boolean
+}
+
+export interface GoalRefVerification extends GoalVerification {
+  requirementsMet: boolean
+}
+
 export interface PoolSession {
   id: string
   pool: string
@@ -288,6 +297,7 @@ interface ListEntry {
 }
 
 const exitEvidenceMismatch = 2
+const exitGoalNotDelivered = 3
 const workspaceName = /^[a-z0-9][a-z0-9-]*$/
 const envName = /^[A-Za-z_][A-Za-z0-9_]*$/
 const typedSource = /^(git|image|local|container|snapshot):/
@@ -472,6 +482,51 @@ export class Client {
     if (failure) throw failure
     throw new Error(
       `devsy: read the verification (needs devsy 1.39.0 or later): unexpected output ${JSON.stringify(out)}`,
+    )
+  }
+
+  async verifyGoalRef(
+    repository: string,
+    goalId: string,
+    options: GoalRefOptions = {},
+  ): Promise<GoalRefVerification> {
+    if (!repository || !goalId) {
+      throw new Error("a local repository and a goal ID are required")
+    }
+    const args = ["agent", "verify", `--from-git=${goalId}`]
+    if (options.requireCommit) {
+      args.push(`--require-commit=${options.requireCommit}`)
+    }
+    if (options.requireDelivered) args.push("--require-delivered")
+    let out = ""
+    let code = 0
+    let failure: DevsyError | undefined
+    try {
+      out = await this.invoke({
+        args: [...args, "--", repository],
+        signal: options.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      if (
+        !(error instanceof DevsyError) ||
+        (error.exitCode !== exitEvidenceMismatch &&
+          error.exitCode !== exitGoalNotDelivered)
+      ) {
+        throw error
+      }
+      failure = error
+      code = error.exitCode
+    }
+    const verdict = parseVerification(out)
+    if (verdict?.id === goalId && validGoalRefVerdict(verdict, code, options)) {
+      return { ...verdict, requirementsMet: code === 0 }
+    }
+    throw (
+      failure ??
+      new Error(
+        "devsy: local Git evidence verification returned an invalid verdict",
+      )
     )
   }
 
@@ -1297,6 +1352,27 @@ function parseVerification(out: string): GoalVerification | undefined {
   } catch {
     return undefined
   }
+}
+
+function validGoalRefVerdict(
+  verdict: GoalVerification,
+  code: number,
+  options: GoalRefOptions,
+): boolean {
+  if (!verdict.outcome || verdict.matches !== (verdict.problems.length === 0)) {
+    return false
+  }
+  if (!verdict.matches) return code === exitEvidenceMismatch
+  if (
+    verdict.outcome !== "delivered" &&
+    (options.requireDelivered || options.requireCommit)
+  ) {
+    return code === exitGoalNotDelivered
+  }
+  return (
+    code === 0 ||
+    (code === exitGoalNotDelivered && Boolean(options.requireCommit))
+  )
 }
 
 function parseComparison(out: string): Comparison | undefined {
