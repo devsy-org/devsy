@@ -164,6 +164,24 @@ saved` and Devsy keeps the copy. Start Docker again and run
 `devsy agent compare run fix-login`: it saves the change without running the agent
 again.
 
+## Recover after renaming a provider
+
+After `devsy provider rename`, update a saved comparison before you resume it:
+
+```sh
+devsy agent compare remap-provider fix-login --from remote --to remote-new
+```
+
+Run this once per affected comparison, in the same Devsy context. The old
+provider name must be gone and the new provider must be installed and initialized.
+The command refuses to change an active comparison, a comparison with no matching
+placements, or one where a workspace for a matching candidate still records any
+provider other than the new name.
+
+The command updates matching candidate placements and the saved default if it
+matches. Other placements and saved results stay as they are. It does not start
+workspaces or look up secrets.
+
 ## In the desktop app
 
 In Devsy 1.36.0 and later, select **Search** or press `Cmd/Ctrl + K` and choose **Compare agents**. This lists comparisons in the current context, including ones started with `devsy agent compare` in a terminal. You need a provider because each candidate runs in its own workspace.

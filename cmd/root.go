@@ -62,8 +62,11 @@ const (
     $ devsy provider add docker`
 )
 
+const comparisonRemapPath = "devsy agent compare remap-provider"
+
 func rootPathManager(target *cobra.Command, home string) config.PathManager {
-	if target.Name() == "up" && cliruntime.TopLevelCommand(target) == "pool" {
+	if target.CommandPath() == comparisonRemapPath ||
+		(target.Name() == "up" && cliruntime.TopLevelCommand(target) == "pool") {
 		return config.NewReadOnlyPathManagerForHome(home)
 	}
 	return config.DefaultPathManager()
@@ -208,7 +211,9 @@ func rootPreRun(
 	}
 	cobraCmd.SilenceUsage = true
 	cliruntime.PreRun(cobraCmd, globalFlags, pm)
-	repairSSHConfigs()
+	if cobraCmd.CommandPath() != comparisonRemapPath {
+		repairSSHConfigs()
+	}
 	return nil
 }
 
