@@ -488,34 +488,61 @@ describe("CliRunner", () => {
     )
   })
 
-  it("requires a review id and forwards it to keep", async () => {
+  it.each(["keep", "discard"])(
+    "requires a review id and forwards it to %s",
+    async (verb) => {
+      const mock = vi.mocked(execFile) as unknown as ReturnType<typeof vi.fn>
+      mock.mockImplementation(
+        (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+          callback(null, { stdout: "{}", stderr: "" }),
+      )
+      registerAgentTaskIpc(cli, { refresh: async () => {} } as AgentTaskMonitor)
+      const handler = vi
+        .mocked(ipcMain.handle)
+        .mock.calls.find(([channel]) => channel === `agent_task_${verb}`)?.[1]
+      await expect(
+        handler?.({} as never, { workspace: "api", name: "review" }),
+      ).rejects.toThrow("Review")
+      expect(mock).not.toHaveBeenCalled()
+      await handler?.({} as never, {
+        workspace: "api",
+        name: "review",
+        reviewId: "snapshot",
+      })
+      expect(mock.mock.calls[0][1]).toEqual(
+        expect.arrayContaining([
+          "agent",
+          verb,
+          "api",
+          "review",
+          "--review-id=snapshot",
+        ]),
+      )
+    },
+  )
+
+  it("does not retry discard without a review id when the helper rejects it", async () => {
     const mock = vi.mocked(execFile) as unknown as ReturnType<typeof vi.fn>
     mock.mockImplementation(
       (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
-        callback(null, { stdout: "{}", stderr: "" }),
+        callback(new Error("unknown flag: --review-id") as never, {
+          stdout: "",
+          stderr: "unknown flag",
+        }),
     )
     registerAgentTaskIpc(cli, { refresh: async () => {} } as AgentTaskMonitor)
     const handler = vi
       .mocked(ipcMain.handle)
-      .mock.calls.find(([channel]) => channel === "agent_task_keep")?.[1]
+      .mock.calls.find(([channel]) => channel === "agent_task_discard")?.[1]
     await expect(
-      handler?.({} as never, { workspace: "api", name: "review" }),
-    ).rejects.toThrow("Review")
-    expect(mock).not.toHaveBeenCalled()
-    await handler?.({} as never, {
-      workspace: "api",
-      name: "review",
-      reviewId: "snapshot",
-    })
-    expect(mock.mock.calls[0][1]).toEqual(
-      expect.arrayContaining([
-        "agent",
-        "keep",
-        "api",
-        "review",
-        "--review-id=snapshot",
-      ]),
-    )
+      handler?.({} as never, {
+        workspace: "api",
+        name: "review",
+        reviewId: "snapshot",
+      }),
+    ).rejects.toThrow()
+    expect(mock).toHaveBeenCalledTimes(1)
+    expect(mock.mock.calls[0][1]).toContain("--review-id=snapshot")
   })
 
   it("requests a structured agent review", async () => {
