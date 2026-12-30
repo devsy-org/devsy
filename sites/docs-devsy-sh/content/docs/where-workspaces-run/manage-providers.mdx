@@ -91,6 +91,10 @@ For a separate kernel, create a new workspace with `--provider-option INCUS_TYPE
 
 Set `INCUS_PROJECT` and `INCUS_PROFILE` to choose an existing project and profile. Both default to `default`. Set `INCUS_IMAGE` to use a different image, for example one with Docker preinstalled. Keep the project and local machine record until you delete the workspace. The [Incus provider guide](https://github.com/devsy-org/providers/tree/main/incus) lists the options and explains how the provider identifies a machine.
 
+Use `devsy provider profile list incus` to see the available sizes. Provider 0.1.2 adds `small` (2 CPUs and 4 GiB), `medium` (4 CPUs and 8 GiB) and `large` (8 CPUs and 16 GiB). For example, use `--machine-profile small --provider-option INCUS_MEMORY_GIB=6` when creating a workspace. The limits apply to the whole guest. They do not resize existing machines.
+
+To test a released provider from a Devsy checkout, use a disposable Linux host with Incus configured. `DEVSY_E2E_INCUS=1 mise run cli:test:e2e:focus 'Incus release lifecycle'` creates a temporary guest and runs a command agent. Set `DEVSY_E2E_INCUS_TYPE=vm` to test a VM instead. The test uses a private Devsy home, downloads the provider and guest image, and deletes its test workspace.
+
 ### MicroSandbox
 
 Install the external provider and create a workspace:
