@@ -98,6 +98,7 @@ class Candidate:
     insertions: int | None = None
     deletions: int | None = None
     unsaved: bool | None = None
+    provider: str | None = None
 
 
 @dataclass(frozen=True)
@@ -470,6 +471,7 @@ class Client:
         include_uncommitted: bool = False,
         trust_source: bool = False,
         provider: str | None = None,
+        candidate_providers: Mapping[str, str] | None = None,
         log: Sink | None = None,
         timeout: float | None = None,
     ) -> Comparison:
@@ -500,6 +502,7 @@ class Client:
             *(f"{flag}={value}" for flag, value in optional if value),
             *(["--include-uncommitted"] if include_uncommitted else []),
             *(["--trust-repository"] if trust_source else []),
+            *_candidate_provider_flags(candidate_providers),
         ]
         return self._comparison(Invocation(args, timeout, stderr=log), provider)
 
@@ -945,6 +948,17 @@ def _parse_verification(out: bytes) -> GoalVerification | None:
     return verdict if valid else None
 
 
+def _candidate_provider_flags(providers: Mapping[str, str] | None) -> list[str]:
+    flags = []
+    for candidate, provider in sorted((providers or {}).items()):
+        if not candidate.strip() or not provider.strip():
+            raise ValueError(
+                "candidate provider mappings require a nonempty selector and provider"
+            )
+        flags.append(f"--candidate-provider={candidate}={provider}")
+    return flags
+
+
 def _parse_comparison(out: bytes) -> Comparison | None:
     try:
         parsed = json.loads(out)
@@ -965,6 +979,7 @@ def _parse_comparison(out: bytes) -> Comparison | None:
                     insertions=item.get("insertions"),
                     deletions=item.get("deletions"),
                     unsaved=item.get("unsaved"),
+                    provider=item.get("provider"),
                 )
                 for item in parsed.get("candidates") or []
             ],
