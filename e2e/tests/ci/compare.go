@@ -30,6 +30,7 @@ type comparedCandidate struct {
 	ID            string `json:"id"`
 	Workspace     string `json:"workspace"`
 	Provider      string `json:"provider"`
+	Tree          string `json:"tree"`
 	State         string `json:"state"`
 	Tests         string `json:"tests"`
 	Files         int    `json:"files"`
@@ -106,10 +107,26 @@ var _ = ginkgo.DescribeTable(
 
 func checkSavedCandidate(ctx context.Context, f *framework.Framework) {
 	before := comparisonWorkspaceProviders(ctx, f)
+	tree := compared(ctx, f)[goodCandidate].Tree
+	_, stderr, err := f.ExecCommandCapture(ctx, []string{
+		agentCommand,
+		compareCommand,
+		"check",
+		compareName,
+		goodCandidate,
+		"--provider",
+		alternateName,
+		"--test-cmd=false",
+		"--require-tree=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	})
+	gomega.Expect(err).To(gomega.HaveOccurred())
+	gomega.Expect(stderr).To(gomega.ContainSubstring("no longer matches"))
+	gomega.Expect(comparisonWorkspaceProviders(ctx, f)).To(gomega.Equal(before))
 	for _, command := range []string{"exit 7", "grep -q 'add notes' stand-in/task.txt"} {
 		out, _, err := f.ExecCommandCapture(ctx, []string{
 			agentCommand, compareCommand, "check", compareName, goodCandidate,
 			"--provider", alternateName, "--test-cmd=" + command, resultFormatJSONFlag,
+			"--require-tree", tree,
 		})
 		var result struct {
 			Passed   bool   `json:"passed"`
