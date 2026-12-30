@@ -40,7 +40,7 @@ Hooks after `waitFor` can finish after `up` returns. The default `waitFor` is `u
 devsy workspace setup-status WORKSPACE_NAME --run RUN_ID --timeout 5m
 ```
 
-Use the exact run ID from `workspace up`. Without `--timeout`, Devsy checks once. A successful result requires a successful command, complete history and no failed, canceled or unresolved steps. A skipped hook counts as skipped, not failed. The check does not rerun setup or start a stopped workspace. Use `workspace logs --source setup --run RUN_ID` to investigate. A later start or another workspace with the same name cannot replace the selected run.
+Use the exact run ID from `workspace up`. Without `--timeout`, Devsy checks once. Text output leads with Passed, Failed or Incomplete, shows failed and unresolved counts, and gives a logs command for that exact run. A successful result requires a successful command, complete history and no failed, canceled or unresolved steps. A skipped hook counts as skipped, not failed. The check does not rerun setup or start a stopped workspace. A later start or another workspace with the same name cannot replace the selected run.
 
 ## Retention and limits
 

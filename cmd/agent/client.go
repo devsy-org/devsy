@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ import (
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/pkg/config"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 )
 
 const (
@@ -106,13 +108,22 @@ func (c *client) raw(ctx context.Context, request call, stdout io.Writer) error 
 	}
 	text := strings.TrimSpace(stderr.String())
 	if c.setup.Run != "" && text != "" {
-		return fmt.Errorf(
-			"start with required setup: %s: %v",
-			batch.Printable(lastLines(text, 3)),
-			err,
-		)
+		return fmt.Errorf("start with required setup: %s", setupFailure(text))
 	}
 	return explain(request.workspace, text, err)
+}
+
+func setupFailure(text string) string {
+	line := text[strings.LastIndexByte(text, '\n')+1:]
+	var reply devcconfig.ErrorEnvelope
+	if json.Unmarshal([]byte(line), &reply) == nil && reply.Kind == devcconfig.KindError &&
+		reply.Message != "" {
+		text = reply.Message
+		if reply.Hint != "" {
+			text += "\n" + reply.Hint
+		}
+	}
+	return batch.Printable(lastLines(text, 3))
 }
 
 func explain(workspace, text string, err error) error {

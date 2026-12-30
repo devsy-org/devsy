@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/exitcode"
@@ -16,6 +17,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/spf13/cobra"
 )
+
+const setupRunFlag = "--" + flagRun
 
 func newSetupStatusCmd(global *flags.GlobalFlags) *cobra.Command {
 	logs := &LogsCmd{GlobalFlags: global}
@@ -55,7 +58,7 @@ func (cmd *LogsCmd) showSetupStatus(c *cobra.Command, args []string, timeout tim
 	if err != nil {
 		return err
 	}
-	return printSetupVerdict(c, mode, v)
+	return printSetupVerdict(c, mode, setupTarget{workspaceID: args[0], context: cmd.Context}, v)
 }
 
 func SetupStatus(
@@ -94,21 +97,52 @@ func (t setupTarget) verdict(
 	return r.setupStatus(ctx, t, timeout)
 }
 
-func printSetupVerdict(c *cobra.Command, mode string, v *workspacelogs.SetupVerdict) error {
+func (t setupTarget) inspectRun(runID string) string {
+	args := []string{
+		config.BinaryName,
+		cmdWorkspace,
+		cmdLogs,
+		t.workspaceID,
+		names.Flag(names.Source),
+		sourceSetup,
+		setupRunFlag,
+		runID,
+	}
+	if t.context != "" {
+		args = append(args, names.Flag(names.Context), t.context)
+	}
+	return shellescape.QuoteCommand(args)
+}
+
+func printSetupVerdict(
+	c *cobra.Command,
+	mode string,
+	target setupTarget,
+	v *workspacelogs.SetupVerdict,
+) error {
 	var err error
 	if mode == output.ModeJSON {
 		err = writeJSONLine(c.OutOrStdout(), v)
 	} else {
+		verdict := "Incomplete"
+		if v.Passed {
+			verdict = "Passed"
+		} else if len(v.Failed) > 0 || v.CommandState == workspacelogs.CommandFailed ||
+			v.CommandState == workspacelogs.CommandCanceled {
+			verdict = "Failed"
+		}
+		logs := target.inspectRun(v.RunID)
 		_, err = fmt.Fprintf(
 			c.OutOrStdout(),
-			"Run %s: command=%s capture=%s complete=%t failed=%d unresolved=%d passed=%t\n",
+			"%s: run %s; command=%s capture=%s complete=%t failed=%d unresolved=%d\nInspect setup output: %s\n",
+			verdict,
 			v.RunID,
 			v.CommandState,
 			v.CaptureState,
 			v.Complete,
 			len(v.Failed),
 			len(v.Unresolved),
-			v.Passed,
+			logs,
 		)
 	}
 	if err == nil && !v.Passed {

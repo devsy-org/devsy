@@ -24,6 +24,7 @@ import (
 const (
 	cmdInternal     = "internal"
 	cmdWorkspace    = "workspace"
+	cmdLogs         = "logs"
 	sourceContainer = "container"
 	sourceSetup     = "setup"
 	runLatest       = "latest"
@@ -584,7 +585,7 @@ func (a *agentRefresher) fetch(
 func (a *agentRefresher) command(runID, after string) string {
 	words := []string{
 		shellescape.Quote(a.client.AgentPath()),
-		cmdInternal, "agent", cmdWorkspace, "logs", "--source", sourceSetup,
+		cmdInternal, "agent", cmdWorkspace, cmdLogs, "--source", sourceSetup,
 		"--context", shellescape.Quote(a.client.Context()),
 		"--id", shellescape.Quote(a.client.Workspace()),
 		"--uid", shellescape.Quote(a.uid),

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/secretstore"
 	"github.com/devsy-org/devsy/internal/batch"
@@ -185,7 +186,7 @@ func (s *session) print(w io.Writer, c *compare.Comparison) error {
 			candidate.ID, c.ProviderFor(candidate), string(candidate.State), changes(candidate),
 			tests(candidate), seconds(candidate.AgentSeconds), batch.Printable(note(c, candidate)),
 		})
-		if hint := hint(s.store, c, candidate); hint != "" {
+		if hint := s.hint(c, candidate); hint != "" {
 			hints = append(hints, candidate.ID+": "+batch.Printable(hint))
 		}
 	}
@@ -262,19 +263,40 @@ func note(c *compare.Comparison, candidate *compare.Candidate) string {
 	return strings.Join(parts, "; ")
 }
 
-func hint(store compare.Store, c *compare.Comparison, candidate *compare.Candidate) string {
+func (s *session) stateHints(c *compare.Comparison, candidate *compare.Candidate) []string {
 	var parts []string
-	logged := candidate.State == compare.StateFailed || candidate.State == compare.StateNoLogin ||
-		candidate.State == compare.StateCancelled
-	switch {
-	case candidate.State == compare.StateWaiting:
-		parts = append(parts, "last output: "+candidate.LastOutput,
-			"answer with: devsy agent compare answer "+c.Name+" "+candidate.ID+" \"...\"")
-	case candidate.State == compare.StateUnchanged:
+	switch candidate.State {
+	case compare.StateWaiting:
+		answer := shellescape.QuoteCommand([]string{
+			"devsy",
+			"agent",
+			"compare",
+			"answer",
+			c.Name,
+			candidate.ID,
+			"...",
+			"--context",
+			s.context,
+		})
+		parts = append(parts, "last output: "+candidate.LastOutput, "answer with: "+answer)
+	case compare.StateUnchanged:
 		parts = append(parts, "last output: "+candidate.LastOutput)
-	case logged:
-		parts = append(parts, "log: "+store.LogPath(c.Name, candidate))
+	case compare.StateFailed, compare.StateNoLogin, compare.StateCancelled:
+		parts = append(parts, "log: "+s.store.LogPath(c.Name, candidate))
+	case compare.StateChanged:
+		if !candidate.Unsaved && candidate.Tree != "" {
+			parts = append(parts, "review with: "+shellescape.QuoteCommand([]string{
+				"devsy", "agent", "compare", "diff", c.Name, candidate.ID,
+				"--require-tree", candidate.Tree, "--context", s.context,
+			}))
+		}
+	case compare.StatePending, compare.StateRunning:
 	}
+	return parts
+}
+
+func (s *session) hint(c *compare.Comparison, candidate *compare.Candidate) string {
+	parts := s.stateHints(c, candidate)
 	parts = append(parts, startHint(c, candidate)...)
 	parts = append(parts, loginHint(c, candidate)...)
 	if candidate.WorkspaceKept {
@@ -298,7 +320,7 @@ func loginHint(c *compare.Comparison, candidate *compare.Candidate) []string {
 	login := compare.LoginVariables(candidate.Agent)
 	if len(login) == 0 {
 		return []string{"give it a login with " + names.Flag(names.PassEnv) + ", then run " +
-			c.Name + " again"}
+			shellescape.Quote(c.Name) + " again"}
 	}
 	return []string{"set one of " + strings.Join(login, ", ") + " and add it with " +
 		names.Flag(names.PassEnv) + " to a new comparison"}

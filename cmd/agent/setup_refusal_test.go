@@ -10,7 +10,17 @@ import (
 
 	"github.com/devsy-org/devsy/internal/batch"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/stretchr/testify/require"
 )
+
+func TestSetupRefusalDisplaysTheReasonInsteadOfNestedJSON(t *testing.T) {
+	const message = `{"kind":"error","outcome":"error","code":"UNKNOWN","message":"setup failed","hint":"inspect run one"}`
+	c, fake := testClient(failing("status line\n" + message))
+	c.setup.Run = "one"
+	err := c.raw(t.Context(), call{workspace: "demo"}, io.Discard)
+	require.EqualError(t, err, "start with required setup: setup failed\ninspect run one")
+	require.Len(t, fake.scripts, 1)
+}
 
 type refusingWorkspaces struct{ err error }
 
