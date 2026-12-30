@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import {
@@ -44,6 +44,9 @@ interface Input {
   requestId?: string
   runId?: string
   timeoutMs?: number
+  id?: string
+  folder?: string
+  commit?: string
 }
 
 interface Expected {
@@ -119,6 +122,10 @@ const operations = {
   delete: (client, { name, force }) => client.delete(name, { force }),
   create: (client, input) =>
     client.create({ ...input, source: input.source ?? "" }),
+  fork: (
+    client,
+    { source = "", id = "", provider = "", folder = "", commit = "" },
+  ) => client.fork({ source, id, provider, folder, commit }),
   start: (client, { name, trustSource }) => client.start(name, { trustSource }),
   exec: (client, { name, args = [], cwd, env }, stderr) =>
     client.exec(name, args, {
@@ -194,12 +201,26 @@ const operations = {
 } satisfies Record<string, Operation>
 
 const binary = fileURLToPath(new URL("fake-devsy.ts", import.meta.url))
-const cases: Case[] = []
-for (const name of ["cases.json", "setup-status.json"]) {
-  const file = new URL(`../../conformance/${name}`, import.meta.url)
-  const group: Case[] = JSON.parse(await readFile(file, "utf8"))
-  cases.push(...group)
+async function readCases(name: string): Promise<Case[]> {
+  const text = await readFile(
+    new URL(`../../conformance/${name}`, import.meta.url),
+    "utf8",
+  )
+  const path = JSON.stringify(resolve("fork checkout"))
+  return JSON.parse(
+    text
+      .replaceAll(String.raw`\"@checkout@\"`, () =>
+        JSON.stringify(path).slice(1, -1),
+      )
+      .replaceAll("@checkout@", () => path.slice(1, -1)),
+  )
 }
+
+const cases = [
+  ...(await readCases("cases.json")),
+  ...(await readCases("setup-status.json")),
+  ...(await readCases("fork-cases.json")),
+]
 
 test("setup status preserves cancellation", async () => {
   const reason = new Error("caller cancelled")

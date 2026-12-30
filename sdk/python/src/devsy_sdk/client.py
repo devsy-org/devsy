@@ -29,6 +29,23 @@ class Workspace:
 
 
 @dataclass(frozen=True)
+class ForkOptions:
+    source: str
+    id: str
+    provider: str
+    folder: str | os.PathLike[str]
+    commit: str
+
+
+@dataclass(frozen=True)
+class ForkResult:
+    id: str
+    provider: str
+    folder: str
+    commit: str
+
+
+@dataclass(frozen=True)
 class Summary:
     name: str
     provider: str
@@ -247,6 +264,23 @@ class Client:
                 with contextlib.suppress(Exception):
                     self.delete(name, force=True)
             raise
+
+    def fork(self, options: ForkOptions, *, timeout: float | None = None) -> ForkResult:
+        expected = _fork_destination(options)
+        args = [
+            "workspace",
+            "fork",
+            f"--id={expected.id}",
+            f"--to={expected.provider}",
+            f"--workspace-folder={expected.folder}",
+            f"--require-commit={expected.commit}",
+            "--",
+            options.source,
+        ]
+        got = json.loads(self._call(args, timeout))
+        if not _matches_fork(got, expected):
+            raise RuntimeError("devsy: workspace fork returned an unexpected result")
+        return expected
 
     def start(
         self,
@@ -896,6 +930,39 @@ class Client:
 
 def _ignore(_: bytes) -> None:
     return None
+
+
+def _fork_destination(options: ForkOptions) -> ForkResult:
+    _check_fork_name(options.source, 48, "source workspace ID")
+    _check_fork_name(options.id, 48, "new workspace ID")
+    _check_fork_name(options.provider, 32, "target provider")
+    if options.id == options.source:
+        raise ValueError("a different workspace ID is required")
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", options.commit):
+        raise ValueError("a full lowercase Git commit ID is required")
+    folder = os.fspath(options.folder)
+    if not folder.strip() or "\0" in folder:
+        raise ValueError("a new checkout folder is required")
+    absolute = os.path.abspath(folder)
+    if os.name == "posix" and absolute.startswith("//"):
+        absolute = "/" + absolute.lstrip("/")
+    return ForkResult(options.id, options.provider, absolute, options.commit)
+
+
+def _matches_fork(got: object, expected: ForkResult) -> bool:
+    if not isinstance(got, dict):
+        return False
+    return (
+        got.get("id") == expected.id
+        and got.get("provider") == expected.provider
+        and got.get("folder") == expected.folder
+        and got.get("commit") == expected.commit
+    )
+
+
+def _check_fork_name(value: str, max_length: int, label: str) -> None:
+    if len(value) > max_length or not re.fullmatch(r"[a-z0-9-]+", value):
+        raise ValueError(f"a valid {label} is required")
 
 
 def _check_name(name: str) -> None:

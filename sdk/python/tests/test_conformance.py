@@ -12,16 +12,37 @@ from typing import Any
 
 import pytest
 
-from devsy_sdk import Client, Comparison, DevsyError, ExitError, PoolSession
+from devsy_sdk import (
+    Client,
+    Comparison,
+    DevsyError,
+    ExitError,
+    ForkOptions,
+    PoolSession,
+)
 from devsy_sdk.client import AgentTask
 
 HERE = Path(__file__).parent
-CASES = [
-    case
-    for name in ("cases.json", "setup-status.json")
-    for case in json.loads((HERE.parent.parent / "conformance" / name).read_text())
-]
+CONFORMANCE = HERE.parent.parent / "conformance"
 OPTIONS = {"shareHostCredentials": "share_host_credentials"}
+
+
+def fork_cases() -> list[dict[str, Any]]:
+    path = json.dumps(os.path.abspath("fork checkout"))
+    cases: list[dict[str, Any]] = json.loads(
+        (CONFORMANCE / "fork-cases.json")
+        .read_text()
+        .replace(r"\"@checkout@\"", json.dumps(path)[1:-1])
+        .replace("@checkout@", path[1:-1])
+    )
+    return cases
+
+
+CASES = [
+    *json.loads((CONFORMANCE / "cases.json").read_text()),
+    *json.loads((CONFORMANCE / "setup-status.json").read_text()),
+    *fork_cases(),
+]
 
 Operation = Callable[[Client, dict[str, Any], bytearray], Any]
 
@@ -146,6 +167,7 @@ OPERATIONS: dict[str, Operation] = {
     "stop": lambda c, i, _: c.stop(i["name"]),
     "delete": lambda c, i, _: c.delete(i["name"], force=i.get("force", False)),
     "create": create,
+    "fork": lambda c, i, _: asdict(c.fork(ForkOptions(**i))),
     "start": lambda c, i, _: c.start(
         i["name"], trust_source=i.get("trustSource", False)
     ),
