@@ -38,6 +38,7 @@ Import it as `devsy "github.com/devsy-org/devsy/sdk/go"`. A runnable program is 
 | `Start`, `Stop`, `Delete` | Change an existing workspace |
 | `Status`, `List` | Read state |
 | `SetupStatus` | [Check the setup verdict for an exact `Workspace.RunID`](../README.md#check-a-workspaces-setup) |
+| `AgentInbox` | [Read the agent task queue, with optional workspace and group filters](../README.md#read-the-agent-inbox) |
 | `Exec`, `Output` | Run a command, with separate stdin, stdout and stderr |
 | `CopyTo`, `CopyFrom` | Copy a file or folder in or out |
 | `Terminal` | Get an `*exec.Cmd` for an interactive shell |

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import IO, Any, Literal, NoReturn
 
+from ._inbox import AgentInboxGroup, AgentInboxResult, inbox_args, parse_agent_inbox
 from ._process import Input, Invocation, Outcome, Sink, Stdout, last_envelope, run
 from ._setup import SetupVerdict, parse_setup_verdict, setup_status_args
 from ._tar import Received, pack
@@ -509,6 +510,16 @@ class Client:
             target = _task_target(workspace or "", name)
         out = self._call(["agent", "status", *target], timeout)
         return [_agent_task(item) for item in json.loads(out)]
+
+    def agent_inbox(
+        self,
+        *,
+        workspace: str | None = None,
+        group: AgentInboxGroup | None = None,
+        timeout: float | None = None,
+    ) -> AgentInboxResult:
+        out = self._call(inbox_args(workspace, group), timeout)
+        return parse_agent_inbox(out)
 
     def agent_wait(
         self, workspace: str, name: str, *, timeout: float | None = None

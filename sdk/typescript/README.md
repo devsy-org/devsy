@@ -44,6 +44,7 @@ A runnable program is in [examples/quickstart.ts](examples/quickstart.ts):
 | `start`, `stop`, `delete` | Change an existing workspace |
 | `status`, `list` | Read state |
 | `setupStatus` | [Check the setup verdict for an exact `workspace.runId`](../README.md#check-a-workspaces-setup) |
+| `agentInbox` | [Read the agent task queue, with optional workspace and group filters](../README.md#read-the-agent-inbox) |
 | `exec`, `output` | Run a command, with separate stdin, stdout and stderr |
 | `copyTo`, `copyFrom` | Copy a file or folder in or out |
 | `terminal` | Get the command and arguments for an interactive shell |

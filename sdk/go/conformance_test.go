@@ -28,6 +28,8 @@ type conformanceCase struct {
 
 type conformanceInput struct {
 	Name                string            `json:"name"`
+	Workspace           string            `json:"workspace"`
+	Group               AgentInboxGroup   `json:"group"`
 	Session             string            `json:"session"`
 	Source              string            `json:"source"`
 	Provider            string            `json:"provider"`
@@ -85,6 +87,10 @@ type conformanceOutcome struct {
 
 func TestConformance(t *testing.T) {
 	runConformance(t, "cases.json")
+}
+
+func TestInboxConformance(t *testing.T) {
+	runConformance(t, "inbox-cases.json")
 }
 
 func TestCompareMatrixConformance(t *testing.T) {
@@ -230,6 +236,14 @@ const nameKey = "name"
 type operation func(context.Context, *Client, conformanceInput, *conformanceOutcome) error
 
 var operations = map[string]operation{
+	"agentInbox": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		result, err := c.AgentInbox(ctx, AgentInboxOptions{
+			Workspace: in.Workspace,
+			Group:     in.Group,
+		})
+		o.result = result
+		return err
+	},
 	"agentWait":     agentWaitOperation,
 	"compare":       compareOperation,
 	"compareStatus": compareStatusOperation,
