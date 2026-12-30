@@ -37,7 +37,7 @@ func TestStartupPlanOutput(t *testing.T) {
 			require.Contains(t, out.String(), "SYS_ADMIN")
 			require.Contains(t, out.String(), "postCreateCommand")
 			if format == jsonFormat {
-				var plan startupPlan
+				var plan StartupPlan
 				require.NoError(t, json.Unmarshal(out.Bytes(), &plan))
 				require.Equal(t, "image", plan.Source)
 				require.Equal(t, []string{"bind"}, plan.MountKinds)
@@ -89,12 +89,12 @@ func TestStartupPlanSourceAndDefaultBoundary(t *testing.T) {
 	}
 }
 
-func loadStartupPlan(t *testing.T, content string) (startupPlan, error) {
+func loadStartupPlan(t *testing.T, content string) (StartupPlan, error) {
 	t.Helper()
 	dir := t.TempDir()
 	require.NoError(
 		t,
 		os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(content), 0o600),
 	)
-	return (&planCommand{folder: dir}).load()
+	return PlanStartup(dir, "")
 }

@@ -16,7 +16,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type startupPlan struct {
+type StartupPlan struct {
 	Source           string           `json:"source"`
 	HostRequirements planRequirements `json:"hostRequirements"`
 	Privileged       bool             `json:"privileged"`
@@ -64,7 +64,7 @@ func newPlanCmd(f *flags.GlobalFlags) *cobra.Command {
 }
 
 func (p *planCommand) run(c *cobra.Command, _ []string) error {
-	plan, err := p.load()
+	plan, err := PlanStartup(p.folder, p.config)
 	if err != nil {
 		return err
 	}
@@ -78,15 +78,15 @@ func (p *planCommand) run(c *cobra.Command, _ []string) error {
 	return writePlan(c, plan)
 }
 
-func (p *planCommand) load() (startupPlan, error) {
-	cfg, err := devcconfig.ParseStaticDevContainerJSON(p.folder, p.config)
+func PlanStartup(folder, configPath string) (StartupPlan, error) {
+	cfg, err := devcconfig.ParseStaticDevContainerJSON(folder, configPath)
 	if err != nil {
-		return startupPlan{}, err
+		return StartupPlan{}, err
 	}
 	return buildStartupPlan(cfg)
 }
 
-func writePlan(c *cobra.Command, plan startupPlan) error {
+func writePlan(c *cobra.Command, plan StartupPlan) error {
 	_, err := fmt.Fprintf(
 		c.OutOrStdout(),
 		"Source: %s\nHost requirements: CPUs %d, memory %s, storage %s, GPU %s\n"+
@@ -120,8 +120,8 @@ func writePlan(c *cobra.Command, plan startupPlan) error {
 	return nil
 }
 
-func buildStartupPlan(cfg *devcconfig.DevContainerConfig) (startupPlan, error) {
-	p := startupPlan{
+func buildStartupPlan(cfg *devcconfig.DevContainerConfig) (StartupPlan, error) {
+	p := StartupPlan{
 		Source:       "unspecified",
 		WaitFor:      string(setup.DefaultWaitFor),
 		Capabilities: []string{},
@@ -137,7 +137,7 @@ func buildStartupPlan(cfg *devcconfig.DevContainerConfig) (startupPlan, error) {
 	return p, nil
 }
 
-func populateAccess(p *startupPlan, cfg *devcconfig.DevContainerConfig) {
+func populateAccess(p *StartupPlan, cfg *devcconfig.DevContainerConfig) {
 	switch {
 	case len(cfg.DockerComposeFile) > 0:
 		p.Source = "compose"
@@ -160,7 +160,7 @@ func otherAccess(cfg *devcconfig.DevContainerConfig) bool {
 	return len(cfg.RunArgs) > 0 || len(cfg.SecurityOpt) > 0 || len(cfg.Features) > 0
 }
 
-func populateMounts(p *startupPlan, cfg *devcconfig.DevContainerConfig) {
+func populateMounts(p *StartupPlan, cfg *devcconfig.DevContainerConfig) {
 	for _, mount := range cfg.Mounts {
 		if mount != nil {
 			p.MountKinds = append(p.MountKinds, safeMountKind(mount.Type))
@@ -196,7 +196,7 @@ func safeCapability(capability string) string {
 	return "unknown"
 }
 
-func planHost(p *startupPlan, h *devcconfig.HostRequirements) error {
+func planHost(p *StartupPlan, h *devcconfig.HostRequirements) error {
 	if h == nil {
 		return nil
 	}
@@ -223,7 +223,7 @@ func planHost(p *startupPlan, h *devcconfig.HostRequirements) error {
 	return nil
 }
 
-func planLifecycle(p *startupPlan, cfg *devcconfig.DevContainerConfig) error {
+func planLifecycle(p *StartupPlan, cfg *devcconfig.DevContainerConfig) error {
 	if cfg.WaitFor != "" {
 		p.WaitFor = cfg.WaitFor
 	}
