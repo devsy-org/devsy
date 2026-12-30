@@ -21,6 +21,9 @@ import {
 import { goto } from "$lib/router.js"
 import { showPools } from "$lib/utils/pools.js"
 import { paletteOpen } from "$lib/stores/command-palette.js"
+import { agentTasks } from "$lib/stores/agent-tasks.js"
+import { activeContext } from "$lib/stores/contexts.js"
+import { inboxItems } from "$lib/stores/inbox.js"
 import { workspaceJobs, workspaces } from "$lib/stores/workspaces.js"
 import {
   availableActions,
@@ -41,8 +44,10 @@ import * as Command from "$lib/components/ui/command/index.js"
 import { paletteFilter } from "$lib/utils/paletteFilter.js"
 import { routeShortcutLabel } from "$lib/utils/app-shortcuts.js"
 import { newWorkspaceRoute } from "$shared/app-route.js"
+import { DECISION_CATEGORY, paletteDecisions } from "./paletteDecisions.js"
 
 const CATEGORY_ICONS: Record<string, typeof LayoutDashboard> = {
+  [DECISION_CATEGORY]: ClipboardCheck,
   Workspaces: Box,
   Providers: Plug,
   Machines: Server,
@@ -163,8 +168,18 @@ let actionItems = $derived(
   }),
 )
 
+let decisions = $derived(
+  $paletteOpen
+    ? paletteDecisions(
+        $inboxItems,
+        { active: $activeContext, tasks: $agentTasks.context },
+        query,
+      )
+    : [],
+)
+
 let allItems = $derived.by(() => {
-  const items: PaletteItem[] = []
+  const items: PaletteItem[] = [...decisions]
 
   const recent = [...$workspaces].sort(
     (a, b) => Date.parse(b.lastUsed ?? "") - Date.parse(a.lastUsed ?? "") || 0,
@@ -245,6 +260,7 @@ let grouped = $derived.by(() => {
 })
 
 function selectItem(item: PaletteItem) {
+  if (item.category === DECISION_CATEGORY && !decisions.includes(item)) return
   if (item.href) goto(item.href)
   if (item.action) item.action()
   paletteOpen.set(false)
@@ -266,9 +282,9 @@ function selectItem(item: PaletteItem) {
             {#if Icon}
               <Icon class="h-4 w-4 shrink-0 text-muted-foreground" />
             {/if}
-            <span class="min-w-0 flex-1 truncate font-medium">{item.label}</span>
+            <span class="min-w-0 flex-1 truncate font-medium" title={item.label}>{item.label}</span>
             {#if item.description}
-              <span class="max-w-56 truncate text-xs text-muted-foreground">{item.description}</span>
+              <span class="max-w-[45%] truncate text-xs text-muted-foreground" title={item.description}>{item.description}</span>
             {/if}
             {#if item.href && routeShortcutLabel(item.href)}
               <Command.Shortcut>{routeShortcutLabel(item.href)}</Command.Shortcut>

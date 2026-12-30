@@ -185,6 +185,11 @@ let isBusy = $derived.by(() => {
 const BUILD_OPS = new Set(["Start", "Open IDE", "Recovery", "Rebuild", "Reset"])
 
 let activeTab = $state("activity")
+let linkedTask = $derived.by(() => {
+  const params = new URLSearchParams($querystring ?? "")
+  if (params.get("context") !== workspace?.context) return undefined
+  return params.get("task") ?? undefined
+})
 $effect(() => {
   const tab = new URLSearchParams($querystring ?? "").get("tab")
   if (tab && TABS.includes(tab)) activeTab = tab
@@ -1115,7 +1120,7 @@ async function savePresentation() {
       <Tabs.Content value="activity" class="min-h-0 overflow-y-auto">
         {#if isRunning || ($agentTasks.context === workspace.context && $agentTasks.tasks.some((task) => task.workspace === id))}
           <div class="mt-4">
-            <BackgroundAgents workspaceId={id} context={workspace.context} running={isRunning} {agents} compareSource={workspace.source?.localFolder ?? ""} />
+            <BackgroundAgents workspaceId={id} context={workspace.context} running={isRunning} {agents} {linkedTask} compareSource={workspace.source?.localFolder ?? ""} />
           </div>
         {/if}
         {#if isRunning && agents.length > 0}
