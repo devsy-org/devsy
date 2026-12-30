@@ -47,7 +47,7 @@ func (l *loop) limitArgs(workspace string) []string {
 	return args
 }
 
-func (s session) startLimited(ctx context.Context) error {
+func (s session) startPlannerWorkspace(ctx context.Context) error {
 	res, err := s.step(ctx, "up", agentTimeout, s.l.upArgs(s.dir, s.workspace)...)
 	if err != nil {
 		return err

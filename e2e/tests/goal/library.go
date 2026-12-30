@@ -14,7 +14,48 @@ import (
 	"github.com/onsi/gomega"
 )
 
+const (
+	runGoalCommand = "run"
+	goalNameFlag   = "--name"
+	goalFlag       = "--goal"
+	goalAgentFlag  = "--agent"
+	goalSourceFlag = "--source"
+	goalStateFlag  = "--state"
+)
+
 var _ = ginkgo.Describe("test-only goals", ginkgo.Label("goal"), func() {
+	ginkgo.DescribeTable(
+		"rejects unusable check placement before starting work",
+		func(ctx context.Context, extra []string) {
+			t := ginkgo.GinkgoT()
+			t.Setenv("DEVSY_HOME", t.TempDir())
+			args := []string{
+				agentCommand,
+				runGoalCommand,
+				goalNameFlag,
+				"placement",
+				goalFlag,
+				"change version",
+				goalAgentFlag,
+				"writer=false",
+				goalSourceFlag,
+				t.TempDir(),
+				goalStateFlag,
+				t.TempDir(),
+			}
+			_, stderr, err := framework.NewDefaultFramework("bin").
+				ExecCommandCapture(ctx, append(args, extra...))
+			gomega.Expect(err).To(gomega.HaveOccurred())
+			gomega.Expect(stderr).To(gomega.MatchRegexp("check.provider"))
+		},
+		ginkgo.Entry(
+			"host-only execution",
+			[]string{"--on-this-machine", "--check-provider=docker"},
+		),
+		ginkgo.Entry("empty provider", []string{"--check-provider", ""}),
+		ginkgo.Entry("invalid provider", []string{"--check-provider=../other"}),
+	)
+
 	ginkgo.It("checks a library change against the base and the result", func(ctx context.Context) {
 		t := ginkgo.GinkgoT()
 		t.Setenv("DEVSY_HOME", t.TempDir())
@@ -31,10 +72,24 @@ var _ = ginkgo.Describe("test-only goals", ginkgo.Label("goal"), func() {
 		}
 		f := framework.NewDefaultFramework("bin")
 		stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
-			agentCommand, "run", "--source", p.dir, "--state", p.state, "--name", "library",
-			"--goal", "Set version to new", "--agent", "writer=echo new > version",
-			"--on-this-machine", "--test-check", "version=grep -Fx new version",
-			"--test-check", "value=test \"$(cat version)\" = new", jsonResultFlag,
+			agentCommand,
+			runGoalCommand,
+			goalSourceFlag,
+			p.dir,
+			goalStateFlag,
+			p.state,
+			goalNameFlag,
+			"library",
+			goalFlag,
+			"Set version to new",
+			goalAgentFlag,
+			"writer=echo new > version",
+			"--on-this-machine",
+			"--test-check",
+			"version=grep -Fx new version",
+			"--test-check",
+			"value=test \"$(cat version)\" = new",
+			jsonResultFlag,
 		})
 		framework.ExpectNoError(err, "%s %s", stdout, stderr)
 		var record goal.Record

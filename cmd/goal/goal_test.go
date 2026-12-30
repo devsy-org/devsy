@@ -138,6 +138,42 @@ func TestSourceAndGeneratedWorkspacesUseSeparateContexts(t *testing.T) {
 	assert.Equal(t, goal.OutcomeDelivered, out.Outcome)
 }
 
+func TestGoalCheckProviderDoesNotMoveWriterOrSource(t *testing.T) {
+	dir, seed, _ := commandSource(t)
+	t.Setenv("GOAL_SOURCE_CONTEXT", "remote")
+	t.Setenv("GOAL_SOURCE_PROVIDER", "incus")
+	t.Setenv("GOAL_SOURCE_DIR", seed)
+	t.Setenv("GOAL_WORKSPACE_PROVIDER", "writer-host")
+	t.Setenv("GOAL_CHECK_PROVIDER", "test-host")
+	task := commandTask(t)
+	task.Source = "source-workspace"
+	path := commandTaskFile(t, dir, task)
+	args := []string{
+		"--file",
+		path,
+		"--state",
+		filepath.Join(dir, "state"),
+		"--context",
+		"remote",
+		"--provider",
+		"incus",
+		"--workspace-provider",
+		"writer-host",
+		"--check-provider",
+		"test-host",
+	}
+	out, err := runGoalCmd(t, args...)
+	require.NoError(t, err)
+	require.Equal(t, goal.OutcomeDelivered, out.Outcome)
+	require.Equal(t, "test-host", out.CheckProvider)
+	args[len(args)-1] = "other-host"
+	t.Setenv("GOAL_CHECK_PROVIDER", "other-host")
+	other, err := runGoalCmd(t, args...)
+	require.NoError(t, err)
+	require.Equal(t, "other-host", other.CheckProvider)
+	require.NotEqual(t, out.Request, other.Request)
+}
+
 func commandSource(t *testing.T) (dir, seed, origin string) {
 	t.Helper()
 	dir = t.TempDir()
