@@ -105,6 +105,37 @@ test.describe("Compare agents", () => {
     ).toBe(true)
   })
 
+  test("binds the review action to the selected candidate and blocks pairwise keeps", async () => {
+    await start(page, "Choose a candidate")
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "0 of 2 finished",
+    )
+    release()
+    const change = page.locator('section[aria-label="Change"]')
+    const selector = page.getByRole("region", { name: "Select candidate" })
+    await expect(change.locator('[data-slot="diff-view"]')).toContainText(
+      "Hello",
+    )
+    await expect(change).toContainText("Provider docker")
+    await expect(change).toContainText("Tests")
+    await selector.getByRole("button", { name: /codex/ }).click()
+    await expect(change).toContainText("What codex changed")
+    await expect(
+      selector.getByRole("button", { name: /codex/ }),
+    ).toHaveAttribute("aria-pressed", "true")
+    await change.getByRole("button", { name: "claude", exact: true }).click()
+    await expect(
+      change.getByRole("button", { name: "Keep this one" }),
+    ).toBeDisabled()
+    await expect(change).toContainText("cannot be kept")
+    await change.getByRole("button", { name: "Your code" }).click()
+    await expect(
+      change.getByRole("button", { name: "Keep this one" }),
+    ).toBeEnabled()
+    await change.getByRole("button", { name: "Keep this one" }).click()
+    await expect(page.getByRole("dialog")).toContainText("Keep codex")
+  })
+
   test("starts a comparison, shows the change and keeps one result", async () => {
     await start(page, "Say hello")
     await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
@@ -115,10 +146,7 @@ test.describe("Compare agents", () => {
       "2 of 2 ready to review",
     )
     await expect(page.locator('[data-slot="diff-view"]')).toContainText("Hello")
-    await page
-      .locator('[data-candidate="claude"]')
-      .getByRole("button", { name: "Keep this one" })
-      .click()
+    await page.getByRole("button", { name: "Keep this one" }).click()
     const dialog = page.getByRole("dialog")
     await dialog.getByRole("button", { name: "Keep", exact: true }).click()
     await expect(dialog).toBeHidden()
@@ -135,7 +163,7 @@ test.describe("Compare agents", () => {
     release()
     await expect(page.locator('[data-slot="diff-view"]')).toContainText("Hello")
     const candidate = page.locator('[data-candidate="claude"]')
-    await candidate.getByRole("button", { name: "Keep this one" }).click()
+    await page.getByRole("button", { name: "Keep this one" }).click()
     const state = mockState()
     const changed = state.comparisons["review-again"].candidates.find(
       (entry) => entry.id === "claude",
@@ -148,7 +176,7 @@ test.describe("Compare agents", () => {
       .getByRole("button", { name: "Keep", exact: true })
       .click()
     await expect(
-      candidate.getByRole("button", { name: "Keep this one" }),
+      page.getByRole("button", { name: "Keep this one" }),
     ).toBeDisabled()
     expect(
       mockState().comparisons["review-again"].candidates.find(
@@ -162,9 +190,9 @@ test.describe("Compare agents", () => {
     ).toBeEnabled()
     await candidate.getByRole("button", { name: "View change" }).click()
     await expect(
-      candidate.getByRole("button", { name: "Keep this one" }),
+      page.getByRole("button", { name: "Keep this one" }),
     ).toBeEnabled()
-    await candidate.getByRole("button", { name: "Keep this one" }).click()
+    await page.getByRole("button", { name: "Keep this one" }).click()
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Keep", exact: true })

@@ -185,7 +185,7 @@ onDestroy(() => clearInterval(timer))
         Give several coding agents the same task on copies of one repository, look at what each changed, and keep one result as a branch. Experimental.
       </p>
     </div>
-    {#if !creating}
+    {#if !creating && (loading || comparisons.length > 0 || loadError)}
       <Button onclick={() => openForm()}>
         <Plus class="size-4" aria-hidden="true" />
         New comparison
@@ -355,7 +355,7 @@ onDestroy(() => clearInterval(timer))
     <div class="flex flex-col items-center gap-3 rounded-xl border border-dashed p-10 text-center">
       <GitCompareArrows class="size-8 text-muted-foreground/60" aria-hidden="true" />
       <p class="font-medium">No comparisons yet</p>
-      <p class="max-w-md text-sm text-muted-foreground">Comparisons started here or with devsy agent compare in a terminal both show up on this page.</p>
+      <p class="max-w-md text-sm text-muted-foreground">Run the same task with several agents, review their changes, and keep one as a branch. Comparisons started in a terminal also appear here.</p>
       <Button onclick={() => openForm()}>New comparison</Button>
     </div>
   {:else}

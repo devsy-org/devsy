@@ -410,7 +410,7 @@ onDestroy(() => {
       {/if}
     </section>
 
-    <section aria-label="Candidates" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <section aria-label="Candidate details" class="order-last grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {#each comparison.candidates as candidate (candidate.id)}
         {@const shown = presentCandidate(candidate)}
         {@const files = review(candidate.id)}
@@ -497,11 +497,6 @@ onDestroy(() => {
             {/if}
             {#if candidate.branch}
               <span class="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-300"><Check class="size-4" aria-hidden="true" />Kept</span>
-            {:else if candidate.state === "changed" && !kept}
-              <Button size="sm" disabled={busy !== "" || !canKeep(candidate.id, candidate.tree ?? "")} onclick={() => keep(candidate)}>
-                {#if busy === `keep-${candidate.id}`}<Spinner />{/if}
-                Keep this one
-              </Button>
             {/if}
           </div>
         </article>
@@ -525,8 +520,23 @@ onDestroy(() => {
       <p class="text-sm text-muted-foreground">No candidate produced a change to keep.</p>
     {/if}
 
+    {#if withChanges.length}
+      <section aria-label="Select candidate" class="space-y-2">
+        <h2 class="text-sm font-semibold">Candidates</h2>
+        <div class="flex flex-wrap gap-2">
+          {#each withChanges as candidate (candidate.id)}
+            <button type="button" aria-pressed={selected === candidate.id} onclick={() => showDiff(candidate.id)} class="rounded-lg border px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring {selected === candidate.id ? 'border-primary bg-primary/10' : 'bg-card hover:bg-muted'}">
+              <span class="block font-mono font-semibold">{candidate.id}</span>
+              <span class="text-xs text-muted-foreground">{candidate.provider || comparison.options.provider || 'Provider unknown'} · Tests {candidate.tests || 'not run'}</span>
+            </button>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
     {#if selected}
-      <section aria-label="Change" class="space-y-3">
+      {@const selectedCandidate = comparison.candidates.find((candidate) => candidate.id === selected)}
+      <section aria-label="Change" class="flex flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-semibold">
             {against ? `${selected} compared with ${against}` : `What ${selected} changed`}
@@ -541,12 +551,33 @@ onDestroy(() => {
             </div>
           {/if}
         </div>
+        {#if selectedCandidate}
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
+            <p class="text-sm"><span class="font-mono font-semibold">{selectedCandidate.id}</span> · Provider {selectedCandidate.provider || comparison.options.provider || "unknown"} · <span class={testsTone(selectedCandidate.tests)}>Tests {selectedCandidate.tests || "not run"}</span></p>
+            {#if selectedCandidate.state === "changed" && !kept}
+              <Button size="sm" disabled={busy !== "" || !canKeep(selectedCandidate.id, selectedCandidate.tree ?? "")} onclick={() => keep(selectedCandidate)}>
+                {#if busy === `keep-${selectedCandidate.id}`}<Spinner />{/if}
+                Keep this one
+              </Button>
+            {/if}
+          </div>
+        {/if}
+        {#if against}<p class="text-sm text-muted-foreground">A comparison between candidates cannot be kept. Select Your code to review a candidate's saved change.</p>{/if}
         {#if !against && !diffLoading && !diffError && !canKeep(selected, comparison.candidates.find((entry) => entry.id === selected)?.tree ?? "")}
           <p class="text-sm text-muted-foreground">To keep this change, view the saved candidate again with a CLI that supports tree checks.</p>
         {/if}
+        {#if diffLoading}
+          <p class="text-sm text-muted-foreground" role="status">Loading change...</p>
+        {:else if diffError}
+          <p class="text-sm text-destructive [overflow-wrap:anywhere]" role="alert">{diffError}</p>
+        {:else if diff.trim()}
+          <DiffView {diff} />
+        {:else}
+          <p class="text-sm text-muted-foreground">These two are identical.</p>
+        {/if}
         {#if !against && canKeep(selected, comparison.candidates.find((entry) => entry.id === selected)?.tree ?? "")}
           <form aria-label="Recheck candidate" class="space-y-3 rounded-lg border p-4" onsubmit={(event) => { event.preventDefault(); runCheck() }}>
-            <h3 class="font-semibold">Recheck on a provider</h3>
+            <h3 class="font-semibold">Recheck on a provider (optional)</h3>
             <p class="text-sm text-muted-foreground">Run your test in a fresh workspace. This does not keep the change or rerun the agent.</p>
             <label class="block text-sm" for="check-provider">Provider</label>
             <select id="check-provider" class="w-full rounded-md border bg-background p-2 text-sm" value={checkProvider} onchange={(event) => { checkProvider = event.currentTarget.value; invalidateCheck() }}>
@@ -563,15 +594,6 @@ onDestroy(() => {
           </form>
         {/if}
         {#if checkError}<p role="alert" class="text-sm text-destructive">{checkError}</p>{/if}
-        {#if diffLoading}
-          <p class="text-sm text-muted-foreground" role="status">Loading change...</p>
-        {:else if diffError}
-          <p class="text-sm text-destructive [overflow-wrap:anywhere]" role="alert">{diffError}</p>
-        {:else if diff.trim()}
-          <DiffView {diff} />
-        {:else}
-          <p class="text-sm text-muted-foreground">These two are identical.</p>
-        {/if}
       </section>
     {/if}
   {/if}
