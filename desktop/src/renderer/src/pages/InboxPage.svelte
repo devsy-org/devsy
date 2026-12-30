@@ -54,13 +54,26 @@ let running = $derived(
 )
 let needle = $derived(query.trim().toLowerCase())
 let providerNames = $derived(
-  [...new Set($inboxItems.map((item) => item.workspace?.provider?.name?.trim() || item.provider).filter((name): name is string => !!name))].sort(),
+  [
+    ...new Set(
+      $inboxItems
+        .map((item) => item.workspace?.provider?.name?.trim() || item.provider)
+        .filter((name): name is string => !!name),
+    ),
+  ].sort(),
 )
-let eligible = $derived($inboxItems.filter((item) => {
-  const name = item.workspace?.provider?.name?.trim() || item.provider
-  return (provider === "all" || (provider === "unknown" ? !name : `provider:${name}` === provider)) &&
-    [item.title, item.detail, item.note].some((text) => text?.toLowerCase().includes(needle))
-}))
+let eligible = $derived(
+  $inboxItems.filter((item) => {
+    const name = item.workspace?.provider?.name?.trim() || item.provider
+    return (
+      (provider === "all" ||
+        (provider === "unknown" ? !name : `provider:${name}` === provider)) &&
+      [item.title, item.detail, item.note].some((text) =>
+        text?.toLowerCase().includes(needle),
+      )
+    )
+  }),
+)
 let groups = $derived(
   GROUPS.map((group) => ({
     ...group,
@@ -68,7 +81,9 @@ let groups = $derived(
     count: eligible.filter((item) => item.group === group.id).length,
   })),
 )
-let filtering = $derived(needle !== "" || selected !== "all" || provider !== "all")
+let filtering = $derived(
+  needle !== "" || selected !== "all" || provider !== "all",
+)
 let matches = $derived(
   new Set(
     eligible
