@@ -38,6 +38,13 @@ down when idle also waits for a working agent, for at most 12 hours.
 
 ## Check on it
 
+Run `devsy inbox` to see questions and problems first, then changes to review
+and work in progress. Limit the list to one workspace with `devsy inbox my-workspace`
+or to one group with `--group waiting`, `--group review` or `--group working`.
+An earlier question stays visible even after a newer task starts. An older edit
+doesn't: the folder may have changed since that task finished. Check any workspace
+listed under **Not checked** separately. [JSON and MCP results](../automate-and-build/use-from-other-tools#find-agent-tasks).
+
 ```sh
 devsy agent status                       # every running workspace
 devsy agent logs my-workspace --follow   # output, through lost connections

@@ -143,6 +143,19 @@ Devsy has no flags that limit a workspace's CPU, memory or network access. No ba
 
 A tool that creates workspaces from local folders should pass `--trust` only when its user has agreed. See [workspace trust](../workspaces/workspace-trust).
 
+## Find agent tasks
+
+```sh
+devsy inbox --result-format json
+devsy inbox my-workspace --group review --result-format json
+```
+
+`inbox` and the `agent_inbox` MCP tool return an object with two arrays. `items` holds the latest task per workspace if it needs attention or is running, plus earlier unanswered questions. `unreachable` lists workspace IDs that could not be checked, even when filtering by group. An empty `items` array with a nonempty `unreachable` array is a partial result. A failed lookup of a single named workspace returns an error instead.
+
+Each item includes `workspace`, `name`, `task`, `status`, `turn`, `files`, `added`, `removed` and `group`. It may also include `agent`, `question`, `questionId`, `options` or `error`. Use `waiting` for questions, failed or interrupted tasks and missing sign-ins, `review` for completed edits awaiting a decision, and `working` for running tasks. Use `agent status` for the full history. The CLI queue covers agent tasks only. Desktop also shows setup, comparison and expiry notices.
+
+Use the item's workspace and name for the next call. Reply to the specific `questionId` or fetch a fresh `agent review` before acting on edits. The queue does not authorize a Keep or Discard.
+
 ## Run an agent task
 
 With Devsy 1.35.0 or later, a tool can [leave a coding agent working in a running workspace](../coding-agents/background-agents) and come back for the result. Agent tasks are experimental. The flags and JSON fields listed in `contract.yaml` follow the same rules as the rest of this page.
@@ -150,9 +163,9 @@ With Devsy 1.35.0 or later, a tool can [leave a coding agent working in a runnin
 ```sh
 devsy --result-format json agent start <id> --name fix --agent claude --pass-env ANTHROPIC_API_KEY --task 'Fix the login redirect'
 devsy --result-format json agent status <id> fix
-devsy --result-format json agent answer <id> --name fix 'Use the second approach'
-devsy agent diff <id> fix
-devsy --result-format json agent keep <id> fix --branch agent/fix --source <local repository>
+devsy --result-format json agent answer <id> --name fix --question-id=<question-id> 'Use the second approach'
+devsy --result-format json agent review <id> fix
+devsy --result-format json agent keep <id> fix --review-id=<review-id> --branch agent/fix --source <local repository>
 ```
 
 `start`, `answer` and `keep` print one task object. `status` prints a list of them. The `status` field of a task is `running`, `waiting`, `done`, `failed`, `no_login`, `stopped` or `interrupted`. A `waiting` task has a `question` and a `questionId`, and may list `options`. Pass the ID to `agent answer --question-id` (`question_id` in MCP) to have a reply to an older question refused. If the workspace helper cannot check the ID, Devsy refuses the reply. Run `devsy workspace up <workspace>` to update the helper.

@@ -379,6 +379,7 @@ const (
 	Parallel   = "parallel"
 	KeepFailed = "keep-failed"
 	PassEnv    = "pass-env"
+	Group      = "group"
 	QuestionID = "question-id"
 	ReviewID   = "review-id"
 	WaitFor    = "wait-for"
