@@ -85,6 +85,10 @@ test.describe("Inbox filters", () => {
     await expect(items).toHaveCount(4)
 
     await page.keyboard.press("Tab")
+    await expect(
+      page.getByRole("combobox", { name: "Filter by provider" }),
+    ).toBeFocused()
+    await page.keyboard.press("Tab")
     await expect(groups.getByRole("button", { name: "All" })).toBeFocused()
     await page.keyboard.press("Tab")
     await page.keyboard.press("Tab")
@@ -108,6 +112,16 @@ test.describe("Inbox filters", () => {
       groups.getByRole("button", { name: "Ready to review 1" }),
     ).toBeVisible()
 
+    const provider = page.getByRole("combobox", { name: "Filter by provider" })
+    await provider.selectOption("provider:kubernetes")
+    await expect(items).toHaveCount(1)
+    await expect(items.getByText("The tests did not pass")).toBeVisible()
+    await provider.selectOption("all")
+    await page.setViewportSize({ width: 700, height: 800 })
+    await expect(provider).toBeVisible()
+    await expect(
+      groups.getByRole("button", { name: /^Waiting on you/ }),
+    ).toBeVisible()
     await groups.getByRole("button", { name: /^Working/ }).click()
     await expect(page.getByText("No matching items")).toBeVisible()
 

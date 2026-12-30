@@ -572,7 +572,7 @@ describe("InboxPage filters", () => {
     expect(screen.queryByRole("textbox", { name: "Answer for api" })).toBeNull()
     expect(screen.getByText("1 of 2")).toBeTruthy()
     expect(
-      screen.getByRole("button", { name: "Waiting on you 2" }),
+      screen.getByRole("button", { name: "Waiting on you 1" }),
     ).toBeTruthy()
 
     await type("")
@@ -581,6 +581,60 @@ describe("InboxPage filters", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^Working/ }))
     expect(region("Waiting on you")).toBeNull()
     expect(screen.getByText("No matching items")).toBeTruthy()
+  })
+
+  it("filters providers without assigning mixed or incomplete comparisons and keeps drafts", async () => {
+    workspaces.set([
+      { id: "api", provider: { name: "docker" } },
+      { id: "web", provider: { name: "kubernetes" } },
+      { id: "unknown" },
+    ])
+    agentTasks.set({
+      tasks: [asking, failed, task("unknown", { question: "Unknown?" })],
+    })
+    vi.mocked(compareList).mockResolvedValue([
+      {
+        name: "mixed",
+        created: "",
+        options: { task: "compare", agents: [], tries: 1, source: "/repo" },
+        candidates: [
+          { id: "a", agent: "a", try: 1, state: "changed", provider: "docker" },
+          {
+            id: "b",
+            agent: "b",
+            try: 1,
+            state: "changed",
+            provider: "kubernetes",
+          },
+        ],
+      },
+      {
+        name: "incomplete",
+        created: "",
+        options: { task: "compare", agents: [], tries: 1, source: "/repo" },
+        candidates: [
+          { id: "a", agent: "a", try: 1, state: "changed", provider: "docker" },
+          { id: "b", agent: "b", try: 1, state: "changed" },
+        ],
+      },
+    ])
+    show([{ name: "docker", state: { initialized: true } }])
+    await screen.findByText("mixed")
+    const answer = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Answer for api",
+    })
+    await fireEvent.input(answer, { target: { value: "draft" } })
+    const select = screen.getByRole("combobox", { name: "Filter by provider" })
+    await fireEvent.change(select, { target: { value: "provider:docker" } })
+    expect(screen.queryByRole("link", { name: "mixed" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "incomplete" })).toBeNull()
+    expect(screen.getByText("Tests broke").closest("li")?.hidden).toBe(true)
+    await fireEvent.change(select, { target: { value: "unknown" } })
+    expect(screen.getByText("mixed")).toBeTruthy()
+    expect(screen.getByText("incomplete")).toBeTruthy()
+    expect(screen.getByText("Unknown?")).toBeTruthy()
+    await fireEvent.change(select, { target: { value: "all" } })
+    expect(answer.value).toBe("draft")
   })
 
   it("clears an empty match and returns focus to the search", async () => {
