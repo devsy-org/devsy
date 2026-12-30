@@ -4,19 +4,13 @@ import {
   Terminal as TerminalIcon,
   Monitor,
   X,
-  SquareTerminal,
   Search,
   AArrowDown,
   AArrowUp,
 } from "@lucide/svelte"
-import {
-  terminalCreate,
-  terminalCreateSsh,
-  terminalClose,
-} from "$lib/ipc/terminal.js"
+import { terminalClose } from "$lib/ipc/terminal.js"
 import {
   terminals,
-  addTerminal,
   removeTerminal,
   renameTerminal,
   requestedTerminal,
@@ -32,21 +26,27 @@ import {
   terminalFontSize,
 } from "$lib/stores/terminal-font.js"
 import { terminalShortcutLabel } from "$lib/utils/terminal-shortcuts.js"
-import { workspaces } from "$lib/stores/workspaces.js"
-import { workspaceLabel } from "$lib/utils/workspaceLabel.js"
+import {
+  launchTerminal,
+  terminalLaunching,
+} from "$lib/stores/terminal-destinations.js"
+import type { WorkspaceDestination } from "$shared/terminal-destination.js"
 import TerminalComponent from "$lib/components/terminal/Terminal.svelte"
+import TerminalDestinations from "$lib/components/terminal/TerminalDestinations.svelte"
 import { Button } from "$lib/components/ui/button/index.js"
-import { Input } from "$lib/components/ui/input/index.js"
-import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js"
+import * as Dialog from "$lib/components/ui/dialog/index.js"
 import { Separator } from "$lib/components/ui/separator/index.js"
 import { toasts } from "$lib/stores/toasts.js"
-import { extractErrorMessage } from "$lib/utils/error.js"
-import { trackEngagement } from "$lib/analytics.js"
 import { onMount } from "svelte"
 
 let activeSessionId: string | undefined = $state()
 let renamingId: string | undefined = $state()
 let renameValue = $state("")
+let chooserOpen = $state(false)
+let launchedFromChooser = false
+const activeSession = $derived(
+  $terminals.find(({ id }) => id === activeSessionId),
+)
 
 function startRename(id: string, currentLabel: string) {
   renamingId = id
@@ -72,32 +72,13 @@ $effect(() => {
   requestedTerminal.set(undefined)
 })
 
-let runningWorkspaces = $derived(
-  $workspaces.filter((ws) => ws.status?.toLowerCase() === "running"),
-)
-
-async function createShell() {
-  try {
-    const id = await terminalCreate(80, 24)
-    const count = $terminals.filter((t) => t.type === "shell").length + 1
-    addTerminal({ id, label: `Shell ${count}`, type: "shell" })
-    trackEngagement("terminal_open", { type: "shell" })
-    activeSessionId = id
-  } catch (e) {
-    console.error("Failed to create terminal:", e)
-  }
-}
-
-async function createSsh(workspaceId: string, label: string) {
-  try {
-    const id = await terminalCreateSsh(workspaceId, 80, 24)
-    addTerminal({ id, label: `SSH: ${label}`, type: "ssh", workspaceId })
-    trackEngagement("terminal_open", { type: "ssh" })
-    activeSessionId = id
-    toasts.success(`Connected to ${label}`)
-  } catch (e) {
-    toasts.error(`Failed to connect to ${label}: ${extractErrorMessage(e)}`)
-  }
+async function openDestination(destination?: WorkspaceDestination) {
+  const previous = activeSessionId
+  const id = await launchTerminal(destination)
+  if (!id) return
+  launchedFromChooser = chooserOpen
+  chooserOpen = false
+  if (previous === activeSessionId) activeSessionId = id
 }
 
 async function closeSession(id: string) {
@@ -143,6 +124,7 @@ function handleExit(id: string, exitCode?: number) {
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
+  {#if $terminals.length > 0}
   <h1 class="sr-only">Terminals</h1>
   <!-- Tab bar -->
   <div class="flex items-center gap-1 border-b bg-muted/30 px-2">
@@ -214,38 +196,32 @@ function handleExit(id: string, exitCode?: number) {
         <Separator orientation="vertical" class="mx-1 h-5" />
       {/if}
 
-      <Button variant="ghost" size="icon-sm" onclick={createShell} title="New shell" aria-label="New shell">
-        <Plus class="h-4 w-4" />
-      </Button>
-
-      {#if runningWorkspaces.length > 0}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button variant="ghost" size="icon-sm" {...props} title="SSH into workspace" aria-label="SSH into workspace">
-                <Monitor class="h-4 w-4" />
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="w-56">
-            <DropdownMenu.Label>Running workspaces</DropdownMenu.Label>
-            <DropdownMenu.Separator />
-            {#each runningWorkspaces as ws (ws.id)}
-              <DropdownMenu.Item
-                onclick={() => createSsh(ws.id, workspaceLabel(ws))}
-              >
-                <Monitor class="mr-2 h-4 w-4" />
-                {workspaceLabel(ws)}
-              </DropdownMenu.Item>
-            {/each}
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
-      {/if}
+      <Dialog.Root bind:open={chooserOpen} onOpenChange={(open) => { if (open) launchedFromChooser = false }}>
+        <Dialog.Trigger>
+          {#snippet child({ props })}
+            <Button {...props} variant="ghost" size="icon-sm" title="New terminal" aria-label="New terminal" disabled={$terminalLaunching}>
+              <Plus class="h-4 w-4" />
+            </Button>
+          {/snippet}
+        </Dialog.Trigger>
+        <Dialog.Content class="flex max-h-[85vh] flex-col overflow-y-auto sm:max-w-md" onCloseAutoFocus={(event) => { if (launchedFromChooser) event.preventDefault() }}>
+          <Dialog.Title>New terminal</Dialog.Title>
+          <Dialog.Description>Choose where to open a terminal.</Dialog.Description>
+          <TerminalDestinations onLaunch={openDestination} />
+        </Dialog.Content>
+      </Dialog.Root>
     </div>
   </div>
 
-  <!-- Terminal content -->
-  {#if $terminals.length > 0}
+    {#if activeSession}
+      <div class="wrap-anywhere px-3 pt-2 text-xs text-muted-foreground" role="group" aria-label="Active destination">
+        {#if activeSession.type === "shell"}
+          Local shell · This computer
+        {:else}
+          Workspace: {activeSession.destination?.label ?? activeSession.workspaceId}{#if activeSession.destination}{" · "}{activeSession.destination.id} · {activeSession.destination.provider ?? "Unknown provider"} · {activeSession.destination.context}{/if}
+        {/if}
+      </div>
+    {/if}
     <div class="relative min-h-0 flex-1 m-2 rounded-lg border border-border overflow-hidden">
       {#each $terminals as session (session.id)}
         <div class="absolute inset-0" class:hidden={session.id !== activeSessionId}>
@@ -254,45 +230,13 @@ function handleExit(id: string, exitCode?: number) {
       {/each}
     </div>
   {:else}
-    <div class="flex flex-1 items-center justify-center">
-      <div class="flex flex-col items-center gap-5 text-center">
-        <div class="rounded-xl bg-muted/50 p-5">
-          <SquareTerminal class="h-10 w-10 text-muted-foreground/70" />
-        </div>
+    <div class="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+      <div class="mx-auto grid w-full max-w-lg gap-4">
         <div>
-          <p class="text-lg font-medium">No active terminals</p>
-          <p class="mt-1.5 max-w-xs text-sm text-muted-foreground">Open a local shell or SSH into a running workspace to get started</p>
+          <h1 class="text-xl font-semibold">Terminals</h1>
+          <p class="mt-1 text-sm text-muted-foreground">No active terminals. Choose where to open one.</p>
         </div>
-        <div class="flex gap-2">
-          <Button onclick={createShell}>
-            <Plus class="mr-2 h-4 w-4" />
-            New Shell
-          </Button>
-          {#if runningWorkspaces.length > 0}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
-                {#snippet child({ props })}
-                  <Button variant="outline" {...props}>
-                    <Monitor class="mr-2 h-4 w-4" />
-                    SSH into Workspace
-                  </Button>
-                {/snippet}
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content class="w-56">
-                <DropdownMenu.Label>Running workspaces</DropdownMenu.Label>
-                <DropdownMenu.Separator />
-                {#each runningWorkspaces as ws (ws.id)}
-                  <DropdownMenu.Item
-                    onclick={() => createSsh(ws.id, workspaceLabel(ws))}
-                  >
-                    <Monitor class="mr-2 h-4 w-4" />
-                    {workspaceLabel(ws)}
-                  </DropdownMenu.Item>
-                {/each}
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
-          {/if}
-        </div>
+        <TerminalDestinations onLaunch={openDestination} />
       </div>
     </div>
   {/if}

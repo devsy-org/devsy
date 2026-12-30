@@ -12,8 +12,14 @@ export async function terminalCreateSsh(
   workspaceId: string,
   cols: number,
   rows: number,
+  context?: string,
 ): Promise<string> {
-  return invoke<string>("terminal_create_ssh", { workspaceId, cols, rows })
+  return invoke<string>("terminal_create_ssh", {
+    workspaceId,
+    cols,
+    rows,
+    ...(context ? { context } : {}),
+  })
 }
 
 export async function terminalWrite(
