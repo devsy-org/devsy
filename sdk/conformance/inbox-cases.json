@@ -3,24 +3,59 @@
     "name": "inbox preserves the queue, older questions, and unreachable workspaces",
     "operation": "agentInbox",
     "input": {},
-    "replies": [{
-      "stdout": "{\"items\":[{\"group\":\"waiting\",\"workspace\":\"repo\",\"name\":\"fix\",\"status\":\"waiting\",\"task\":\"Change heading\",\"turn\":2,\"files\":0,\"added\":0,\"removed\":0,\"agent\":\"codex\",\"question\":\"Which heading?\",\"questionId\":\"q2\",\"options\":[\"Short\",\"Long\"]},{\"group\":\"review\",\"workspace\":\"repo\",\"name\":\"newer\",\"status\":\"done\",\"task\":\"Add tests\",\"turn\":1,\"files\":1,\"added\":8,\"removed\":2},{\"group\":\"working\",\"workspace\":\"other\",\"name\":\"fix\",\"status\":\"running\",\"task\":\"Check links\",\"turn\":1,\"files\":0,\"added\":0,\"removed\":0}],\"unreachable\":[\"sleeping\"]}\n"
-    }],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox"]],
+    "replies": [
+      {
+        "stdout": "{\"items\":[{\"group\":\"waiting\",\"workspace\":\"repo\",\"name\":\"fix\",\"status\":\"waiting\",\"task\":\"Change heading\",\"turn\":2,\"files\":0,\"added\":0,\"removed\":0,\"agent\":\"codex\",\"question\":\"Which heading?\",\"questionId\":\"q2\",\"options\":[\"Short\",\"Long\"]},{\"group\":\"review\",\"workspace\":\"repo\",\"name\":\"newer\",\"status\":\"done\",\"task\":\"Add tests\",\"turn\":1,\"files\":1,\"added\":8,\"removed\":2},{\"group\":\"working\",\"workspace\":\"other\",\"name\":\"fix\",\"status\":\"running\",\"task\":\"Check links\",\"turn\":1,\"files\":0,\"added\":0,\"removed\":0}],\"unreachable\":[\"sleeping\"]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox"
+      ]
+    ],
     "result": {
       "items": [
         {
-          "group": "waiting", "workspace": "repo", "name": "fix", "status": "waiting",
-          "task": "Change heading", "turn": 2, "files": 0, "added": 0, "removed": 0,
-          "agent": "codex", "question": "Which heading?", "questionId": "q2", "options": ["Short", "Long"]
+          "group": "waiting",
+          "workspace": "repo",
+          "name": "fix",
+          "status": "waiting",
+          "task": "Change heading",
+          "turn": 2,
+          "files": 0,
+          "added": 0,
+          "removed": 0,
+          "agent": "codex",
+          "question": "Which heading?",
+          "questionId": "q2",
+          "options": ["Short", "Long"]
         },
         {
-          "group": "review", "workspace": "repo", "name": "newer", "status": "done",
-          "task": "Add tests", "turn": 1, "files": 1, "added": 8, "removed": 2
+          "group": "review",
+          "workspace": "repo",
+          "name": "newer",
+          "status": "done",
+          "task": "Add tests",
+          "turn": 1,
+          "files": 1,
+          "added": 8,
+          "removed": 2
         },
         {
-          "group": "working", "workspace": "other", "name": "fix", "status": "running",
-          "task": "Check links", "turn": 1, "files": 0, "added": 0, "removed": 0
+          "group": "working",
+          "workspace": "other",
+          "name": "fix",
+          "status": "running",
+          "task": "Check links",
+          "turn": 1,
+          "files": 0,
+          "added": 0,
+          "removed": 0
         }
       ],
       "unreachable": ["sleeping"]
@@ -29,116 +64,247 @@
   {
     "name": "inbox puts a dash-leading workspace after the selector delimiter",
     "operation": "agentInbox",
-    "input": {"workspace": "--group=review", "group": "waiting"},
-    "replies": [{
-      "stdout": "{\"items\":[{\"group\":\"waiting\",\"workspace\":\"--group=review\",\"name\":\"fix\",\"status\":\"failed\",\"task\":\"Change heading\",\"turn\":1,\"files\":0,\"added\":0,\"removed\":0,\"error\":\"agent failed\",\"options\":[]}],\"unreachable\":[]}\n"
-    }],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox", "--group=waiting", "--", "--group=review"]],
+    "input": { "workspace": "--group=review", "group": "waiting" },
+    "replies": [
+      {
+        "stdout": "{\"items\":[{\"group\":\"waiting\",\"workspace\":\"--group=review\",\"name\":\"fix\",\"status\":\"failed\",\"task\":\"Change heading\",\"turn\":1,\"files\":0,\"added\":0,\"removed\":0,\"error\":\"agent failed\",\"options\":[]}],\"unreachable\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox",
+        "--group=waiting",
+        "--",
+        "--group=review"
+      ]
+    ],
     "result": {
-      "items": [{
-        "group": "waiting", "workspace": "--group=review", "name": "fix", "status": "failed",
-        "task": "Change heading", "turn": 1, "files": 0, "added": 0, "removed": 0,
-        "error": "agent failed", "options": []
-      }],
+      "items": [
+        {
+          "group": "waiting",
+          "workspace": "--group=review",
+          "name": "fix",
+          "status": "failed",
+          "task": "Change heading",
+          "turn": 1,
+          "files": 0,
+          "added": 0,
+          "removed": 0,
+          "error": "agent failed",
+          "options": []
+        }
+      ],
       "unreachable": []
     }
   },
   {
     "name": "inbox preserves unreachable workspaces when the selected group has no items",
     "operation": "agentInbox",
-    "input": {"group": "review"},
-    "replies": [{"stdout": "{\"items\":[],\"unreachable\":[\"sleeping\"]}\n"}],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox", "--group=review"]],
-    "result": {"items": [], "unreachable": ["sleeping"]}
+    "input": { "group": "review" },
+    "replies": [
+      { "stdout": "{\"items\":[],\"unreachable\":[\"sleeping\"]}\n" }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox",
+        "--group=review"
+      ]
+    ],
+    "result": { "items": [], "unreachable": ["sleeping"] }
   },
   {
     "name": "inbox accepts an empty queue",
     "operation": "agentInbox",
     "input": {},
-    "replies": [{"stdout": "{\"items\":[],\"unreachable\":[]}\n"}],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox"]],
-    "result": {"items": [], "unreachable": []}
+    "replies": [{ "stdout": "{\"items\":[],\"unreachable\":[]}\n" }],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox"
+      ]
+    ],
+    "result": { "items": [], "unreachable": [] }
   },
   {
     "name": "inbox rejects malformed JSON",
     "operation": "agentInbox",
     "input": {},
-    "replies": [{"stdout": "{\"items\":"}],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox"]],
-    "error": {"invalid": true},
+    "replies": [{ "stdout": "{\"items\":" }],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox"
+      ]
+    ],
+    "error": { "invalid": true },
     "result": null
   },
   {
     "name": "inbox rejects null items",
     "operation": "agentInbox",
     "input": {},
-    "replies": [{"stdout": "{\"items\":null,\"unreachable\":[]}\n"}],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox"]],
-    "error": {"invalid": true},
+    "replies": [{ "stdout": "{\"items\":null,\"unreachable\":[]}\n" }],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox"
+      ]
+    ],
+    "error": { "invalid": true },
     "result": null
   },
   {
     "name": "inbox rejects a missing unreachable array",
     "operation": "agentInbox",
     "input": {},
-    "replies": [{"stdout": "{\"items\":[]}\n"}],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox"]],
-    "error": {"invalid": true},
+    "replies": [{ "stdout": "{\"items\":[]}\n" }],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox"
+      ]
+    ],
+    "error": { "invalid": true },
     "result": null
   },
   {
     "name": "inbox rejects null entries in unreachable",
     "operation": "agentInbox",
     "input": {},
-    "replies": [{"stdout": "{\"items\":[],\"unreachable\":[null]}\n"}],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox"]],
-    "error": {"invalid": true},
+    "replies": [{ "stdout": "{\"items\":[],\"unreachable\":[null]}\n" }],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox"
+      ]
+    ],
+    "error": { "invalid": true },
     "result": null
   },
   {
     "name": "inbox rejects an item missing its turn",
     "operation": "agentInbox",
     "input": {},
-    "replies": [{
-      "stdout": "{\"items\":[{\"group\":\"waiting\",\"workspace\":\"repo\",\"name\":\"fix\",\"status\":\"waiting\",\"task\":\"Change heading\",\"files\":0,\"added\":0,\"removed\":0}],\"unreachable\":[]}\n"
-    }],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox"]],
-    "error": {"invalid": true},
+    "replies": [
+      {
+        "stdout": "{\"items\":[{\"group\":\"waiting\",\"workspace\":\"repo\",\"name\":\"fix\",\"status\":\"waiting\",\"task\":\"Change heading\",\"files\":0,\"added\":0,\"removed\":0}],\"unreachable\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox"
+      ]
+    ],
+    "error": { "invalid": true },
     "result": null
   },
   {
     "name": "inbox rejects a boolean count",
     "operation": "agentInbox",
     "input": {},
-    "replies": [{
-      "stdout": "{\"items\":[{\"group\":\"working\",\"workspace\":\"repo\",\"name\":\"fix\",\"status\":\"running\",\"task\":\"Change heading\",\"turn\":1,\"files\":false,\"added\":0,\"removed\":0}],\"unreachable\":[]}\n"
-    }],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox"]],
-    "error": {"invalid": true},
+    "replies": [
+      {
+        "stdout": "{\"items\":[{\"group\":\"working\",\"workspace\":\"repo\",\"name\":\"fix\",\"status\":\"running\",\"task\":\"Change heading\",\"turn\":1,\"files\":false,\"added\":0,\"removed\":0}],\"unreachable\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox"
+      ]
+    ],
+    "error": { "invalid": true },
     "result": null
   },
   {
     "name": "inbox rejects a question option that is not a string",
     "operation": "agentInbox",
     "input": {},
-    "replies": [{
-      "stdout": "{\"items\":[{\"group\":\"waiting\",\"workspace\":\"repo\",\"name\":\"fix\",\"status\":\"waiting\",\"task\":\"Change heading\",\"turn\":2,\"files\":0,\"added\":0,\"removed\":0,\"options\":[\"Short\",null]}],\"unreachable\":[]}\n"
-    }],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox"]],
-    "error": {"invalid": true},
+    "replies": [
+      {
+        "stdout": "{\"items\":[{\"group\":\"waiting\",\"workspace\":\"repo\",\"name\":\"fix\",\"status\":\"waiting\",\"task\":\"Change heading\",\"turn\":2,\"files\":0,\"added\":0,\"removed\":0,\"options\":[\"Short\",null]}],\"unreachable\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox"
+      ]
+    ],
+    "error": { "invalid": true },
     "result": null
   },
   {
     "name": "inbox reports a named workspace CLI error even with queue output",
     "operation": "agentInbox",
-    "input": {"workspace": "missing"},
-    "replies": [{
-      "stdout": "{\"items\":[],\"unreachable\":[]}\n",
-      "stderr": "{\"kind\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace missing was not found\"}\n",
-      "exit": 1
-    }],
-    "calls": [["--result-format=json", "--no-status", "--log-format=json", "--log-level=error", "--no-host-credentials=true", "inbox", "--", "missing"]],
-    "error": {"code": "workspace_not_found", "message": "workspace missing was not found", "exitCode": 1},
+    "input": { "workspace": "missing" },
+    "replies": [
+      {
+        "stdout": "{\"items\":[],\"unreachable\":[]}\n",
+        "stderr": "{\"kind\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace missing was not found\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "inbox",
+        "--",
+        "missing"
+      ]
+    ],
+    "error": {
+      "code": "workspace_not_found",
+      "message": "workspace missing was not found",
+      "exitCode": 1
+    },
     "result": null
   }
 ]

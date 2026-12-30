@@ -53,7 +53,9 @@ function isInboxResult(value: unknown): value is AgentInboxResult {
   if (typeof value !== "object" || value === null) return false
   const { items, unreachable } = value as Partial<AgentInboxResult>
   return (
-    Array.isArray(items) && items.every(isInboxItem) && isStringList(unreachable)
+    Array.isArray(items) &&
+    items.every(isInboxItem) &&
+    isStringList(unreachable)
   )
 }
 
