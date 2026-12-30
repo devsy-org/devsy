@@ -74,6 +74,7 @@ func TestServer_ListsAllTools(t *testing.T) {
 		"agent_answer",
 		"agent_review",
 		"agent_keep",
+		"goal_verify",
 	}
 	have := map[string]bool{}
 	for _, tool := range tools.Tools {
