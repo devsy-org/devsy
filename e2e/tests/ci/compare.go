@@ -30,6 +30,7 @@ type comparedCandidate struct {
 	ID            string `json:"id"`
 	Workspace     string `json:"workspace"`
 	Provider      string `json:"provider"`
+	Tree          string `json:"tree"`
 	State         string `json:"state"`
 	Tests         string `json:"tests"`
 	Files         int    `json:"files"`
@@ -189,19 +190,28 @@ var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordere
 			framework.ExpectNoError(err)
 			gomega.Expect(compared(ctx, f)["asks"].State).To(gomega.Equal("changed"))
 
+			const treeFlag = "--require-tree="
+			guard := treeFlag + candidates[goodCandidate].Tree
+			for _, rejected := range []string{treeFlag, treeFlag + gitIn(ctx, source, "rev-parse", "HEAD^{tree}")} {
+				_, _, err = f.ExecCommandCapture(ctx, []string{
+					agentCommand, compareCommand, "keep", compareName, goodCandidate, rejected,
+				})
+				gomega.Expect(err).To(gomega.HaveOccurred())
+			}
 			diff, _, err := f.ExecCommandCapture(ctx, []string{
 				agentCommand,
 				compareCommand,
 				"diff",
 				compareName,
 				goodCandidate,
+				guard,
 				resultFormatPlainFlag,
 			})
 			framework.ExpectNoError(err)
 			gomega.Expect(diff).To(gomega.ContainSubstring("+add notes"))
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				agentCommand, compareCommand, "keep", compareName, goodCandidate,
+				agentCommand, compareCommand, "keep", compareName, goodCandidate, guard,
 			})
 			framework.ExpectNoError(err)
 			branch := "compare/" + compareName + "-good"

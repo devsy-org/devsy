@@ -156,6 +156,17 @@ On a workspace made from a local folder, open **Activity** and select **Give sev
 
 The desktop app does not yet offer `--trust-repository`, `--pass-env`, secrets, or a time limit. Use the command line for those.
 
+## Keep the same files you reviewed
+
+Read `candidates[].tree` from `devsy agent compare status fix-login --result-format json`. Pass that full Git tree ID to both commands. Use the same value even if the comparison has since resumed.
+
+```sh
+devsy agent compare diff fix-login claude-2 --require-tree="$tree"
+devsy agent compare keep fix-login claude-2 --require-tree="$tree"
+```
+
+Devsy refuses an empty ID, an unsaved candidate or a different tree. Get a new status and review again instead of dropping the flag. With two candidates, `diff` checks the first one only. The ID identifies file contents and modes, not the base commit, task or test outcome. Without this flag the commands use the latest saved result.
+
 ## Projects that pin a port or a name
 
 A project with a fixed host port, container name, or Compose project name cannot
