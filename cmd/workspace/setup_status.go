@@ -99,17 +99,17 @@ func (t setupTarget) verdict(
 
 func (t setupTarget) inspectRun(runID string) string {
 	args := []string{
-		"devsy",
+		config.BinaryName,
 		cmdWorkspace,
-		"logs",
+		cmdLogs,
 		t.workspaceID,
-		"--source",
+		names.Flag(names.Source),
 		sourceSetup,
 		setupRunFlag,
 		runID,
 	}
 	if t.context != "" {
-		args = append(args, "--context", t.context)
+		args = append(args, names.Flag(names.Context), t.context)
 	}
 	return shellescape.QuoteCommand(args)
 }
