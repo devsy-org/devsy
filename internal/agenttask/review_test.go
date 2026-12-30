@@ -114,6 +114,41 @@ func TestReviewedDiscardRefusesLaterEditsAndSavesTheNewReview(t *testing.T) {
 	require.Equal(t, "new contents", git(t, store.Dir, "show", ref+":update.txt"))
 }
 
+func TestDiscardPreservesChangesAfterSnapshotValidation(t *testing.T) {
+	store := newRepo(t)
+	review := reviewTask(t, store)
+	snapshot, err := store.snapshotForKeep(t.Context(), reviewName)
+	require.NoError(t, err)
+	require.NoError(t, snapshot.checkReview(review.ID))
+	path := filepath.Join(store.Dir, "update.txt")
+	require.NoError(t, os.WriteFile(path, []byte("editor save\n"), 0o600))
+	_, err = store.finishDiscard(t.Context(), snapshot)
+	require.ErrorIs(t, err, errStaleReview)
+	data, err := os.ReadFile(filepath.Join(store.Dir, "update.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "editor save\n", string(data))
+	state, err := store.Observe(reviewName)
+	require.NoError(t, err)
+	require.False(t, state.Discarded)
+	require.Equal(t, "reviewed", git(t, store.Dir, "show", DiscardedRef(reviewName)+":update.txt"))
+}
+
+func TestDiscardDoesNotOverwriteAFileRecreatedAfterReview(t *testing.T) {
+	store := newRepo(t)
+	_, err := store.Start(t.Context(), Request{Name: reviewName, Command: "rm kept.txt"})
+	require.NoError(t, err)
+	require.Equal(t, StatusDone, finished(t, store, reviewName).Status)
+	snapshot, err := store.snapshotForKeep(t.Context(), reviewName)
+	require.NoError(t, err)
+	path := filepath.Join(store.Dir, "kept.txt")
+	require.NoError(t, os.WriteFile(path, []byte("new draft\n"), 0o600))
+	_, err = store.finishDiscard(t.Context(), snapshot)
+	require.ErrorIs(t, err, errStaleReview)
+	data, err := os.ReadFile(filepath.Join(store.Dir, "kept.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "new draft\n", string(data))
+}
+
 func TestReviewedDiscardRefusesANewTurnWithTheSameFiles(t *testing.T) {
 	store := newRepo(t)
 	first := reviewTask(t, store)

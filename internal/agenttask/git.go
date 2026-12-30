@@ -186,7 +186,7 @@ func (s Store) finishDiscard(ctx context.Context, result taskSnapshot) (*State, 
 	if err := r.keepRef(ctx, state, result.tree); err != nil {
 		return nil, err
 	}
-	if err := r.restore(ctx, state); err != nil {
+	if err := r.restore(ctx, result, s.taskDir(state.Name)); err != nil {
 		return nil, fmt.Errorf("return the folder to its starting point: %w", err)
 	}
 	state.Discarded = true
@@ -225,23 +225,38 @@ func discardable(state *State) error {
 	return nil
 }
 
-func (r repo) restore(ctx context.Context, state *State) error {
-	steps := [][]string{
-		{"add", "-A", "."},
-		{"read-tree", "-u", "--reset", state.BaseTree},
+func (r repo) restore(ctx context.Context, result taskSnapshot, scratch string) error {
+	index := filepath.Join(scratch, "restore-index")
+	defer func() { _ = os.Remove(index) }()
+	env := []string{"GIT_INDEX_FILE=" + index}
+	state := result.state
+	if err := r.run(ctx, env, io.Discard, "read-tree", result.tree); err != nil {
+		return err
 	}
-	if state.BaseHead != "" {
-		if r.head(ctx) != state.BaseHead {
-			steps = append(steps, []string{"reset", "-q", "--soft", state.BaseHead})
-		}
-		steps = append(steps, []string{"reset", "-q"})
+	if err := r.run(ctx, env, io.Discard, "update-index", "--refresh"); err != nil {
+		return errors.Join(errStaleReview, err)
 	}
-	for _, step := range steps {
-		if err := r.run(ctx, nil, io.Discard, step...); err != nil {
+	if err := r.run(
+		ctx,
+		env,
+		io.Discard,
+		"read-tree",
+		"-m",
+		"-u",
+		result.tree,
+		state.BaseTree,
+	); err != nil {
+		return errors.Join(errStaleReview, err)
+	}
+	if state.BaseHead == "" {
+		return r.run(ctx, nil, io.Discard, "read-tree", state.BaseTree)
+	}
+	if r.head(ctx) != state.BaseHead {
+		if err := r.run(ctx, nil, io.Discard, "reset", "-q", "--soft", state.BaseHead); err != nil {
 			return err
 		}
 	}
-	return nil
+	return r.run(ctx, nil, io.Discard, "reset", "-q")
 }
 
 func (s Store) Keep(ctx context.Context, name string, opts KeepOptions) (*State, error) {
