@@ -184,12 +184,12 @@ workspaces or look up secrets.
 
 ## In the desktop app
 
-In Devsy 1.36.0 and later, select **Search** or press `Cmd/Ctrl + K` and choose **Compare agents**. This lists comparisons in the current context, including ones started with `devsy agent compare` in a terminal. You need a provider because each candidate runs in its own workspace.
+Open **Compare** in the sidebar or press `Cmd/Ctrl + K` and search for **Compare**. This lists comparisons in the current context, including ones started with `devsy agent compare` in a terminal. You need a provider because each candidate runs in its own workspace.
 
 1. Select **New comparison**, choose the repository, describe the task, and pick the agents. **Own command** adds an agent as a name and a shell command.
 2. Under **Candidate providers**, leave a candidate on the comparison provider or choose another installed, initialized provider. For multiple tries, choose a provider for each try separately.
 3. Select **Start comparison**. The comparison keeps running if you close the app, and is there when you open it again. Each result shows its recorded provider; unfinished candidates keep their placement when resumed.
-4. Each candidate shows what it changed, its test result, and what to look at. **View change** shows its change, or the difference from another candidate.
+4. Select a candidate to see its provider, test result and diff. To compare two changes, choose another candidate under **Compare with**. The optional recheck form follows the diff.
 5. Review the candidate against **Your code**, then select **Keep this one** to add that saved change as a branch. Nothing is checked out or merged. Comparing two candidates does not approve either one for keeping.
 
 The app checks the saved Git tree when it loads the change and again when you keep it. If the result changes, view it again before keeping it. An older CLI that cannot check the tree can still show changes, but cannot keep them from the app; update the CLI to use Keep.

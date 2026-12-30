@@ -6,6 +6,7 @@ import {
   MessageCircleQuestion,
   TriangleAlert,
 } from "@lucide/svelte"
+import { tick } from "svelte"
 import { get } from "svelte/store"
 import DiffView from "$lib/components/compare/DiffView.svelte"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
@@ -33,7 +34,15 @@ import {
   type AgentTask,
 } from "$shared/agent-tasks.js"
 
-let { item, hidden = false }: { item: InboxItem; hidden?: boolean } = $props()
+interface Props {
+  item: InboxItem
+  hidden?: boolean
+  reviewing?: boolean
+  onReview?: (open: boolean) => void
+}
+
+let { item, hidden = false, reviewing = false, onReview }: Props = $props()
+const reviewPanelId = $props.id()
 
 const ICONS: Record<InboxKind, typeof Clock> = {
   question: MessageCircleQuestion,
@@ -47,6 +56,10 @@ let answer = $state("")
 let busy = $state("")
 let diff = $state<string>()
 let reviewId = $state("")
+let reviewError = $state("")
+let reviewTrigger = $state<HTMLElement | null>(null)
+let reviewPanel = $state<HTMLElement>()
+let reviewHeading = $state<HTMLHeadingElement>()
 let reviewGeneration = 0
 let discardOpen = $state(false)
 let discardKey = ""
@@ -82,6 +95,8 @@ function isCurrent(current: AgentTask): boolean {
     latest.started === current.started &&
     latest.turn === current.turn &&
     latest.status === current.status &&
+    latest.kept === current.kept &&
+    latest.discarded === current.discarded &&
     latest.questionId === current.questionId &&
     latest.question === current.question
   )
@@ -116,11 +131,9 @@ function discard() {
   const current = task
   if (
     !current ||
-    blocked ||
-    !isCurrent(current) ||
+    !decisionReady ||
     discardKey !== reviewKey ||
-    !reviewId ||
-    diff === undefined
+    !isCurrent(current)
   )
     return
   const id = reviewId
@@ -214,40 +227,66 @@ let reviewKey = $derived(
       ]),
 )
 
-$effect(() => {
-  reviewKey
-  reviewGeneration++
-  diff = undefined
-  reviewId = ""
-  discardOpen = false
-})
+let reviewOpen = $derived(reviewing && !hidden && !!reviewKey)
+let decisionReady = $derived(
+  reviewOpen && !blocked && !!reviewId && diff !== undefined,
+)
 
-function review() {
-  const current = task
-  if (diff !== undefined) {
+$effect(() => {
+  if (!reviewKey || !reviewOpen) return
+  return () => {
     reviewGeneration++
     diff = undefined
     reviewId = ""
+    reviewError = ""
     discardOpen = false
-    return
   }
-  if (!current || blocked || !isCurrent(current)) return
+})
+
+function revealReview() {
+  reviewPanel?.scrollIntoView?.({ block: "nearest" })
+}
+
+async function showReview() {
+  onReview?.(true)
+  await tick()
+  revealReview()
+  void review()
+}
+
+function closeReview() {
+  onReview?.(false)
+  reviewTrigger?.focus()
+}
+
+function review() {
+  const current = task
+  if (!current || !reviewOpen || blocked || !isCurrent(current)) return
   const generation = reviewGeneration
+  reviewHeading?.focus({ preventScroll: true })
+  reviewError = ""
   act("diff", async () => {
-    const result = await agentTaskReview(current.workspace, current.name)
-    if (generation !== reviewGeneration || !isCurrent(current) || stopped)
-      return
-    if (!completeAgentReview(result, current))
-      throw new Error(
-        "A complete review is unavailable. Update Devsy or review the changes outside Desktop.",
-      )
-    diff = result.diff
-    reviewId = result.id ?? ""
+    try {
+      const result = await agentTaskReview(current.workspace, current.name)
+      if (generation !== reviewGeneration || !isCurrent(current) || stopped)
+        return
+      if (!completeAgentReview(result, current))
+        throw new Error(
+          "A complete review is unavailable. Update Devsy or review the changes outside Desktop.",
+        )
+      diff = result.diff
+      reviewId = result.id ?? ""
+      await tick()
+      if (reviewPanel?.contains(document.activeElement)) revealReview()
+    } catch (error) {
+      if (generation === reviewGeneration)
+        reviewError = extractErrorMessage(error)
+    }
   })
 }
 
 function keep(current: AgentTask) {
-  if (blocked || !reviewId || !isCurrent(current)) return
+  if (!decisionReady || !isCurrent(current)) return
   const id = reviewId
   reviewId = ""
   diff = undefined
@@ -258,22 +297,24 @@ function keep(current: AgentTask) {
 }
 </script>
 
-<li data-slot="inbox-item" class="space-y-3 py-3" {hidden}>
-  <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+<li data-slot="inbox-item" class="space-y-2 py-2.5" {hidden}>
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
     <Icon class="size-4 shrink-0 {tone}" aria-hidden="true" />
-    <a href="#{item.href}" class="w-36 shrink-0 truncate text-sm font-medium underline-offset-4 hover:underline">{item.title}</a>
-    <div class="min-w-48 flex-1 text-sm [overflow-wrap:anywhere]">
-      <p>{item.detail}</p>
-      {#if item.note}<p class="text-muted-foreground">{item.note}</p>{/if}
-      {#if task?.stale}<p class="text-warning">Last known state</p>{/if}
+    <div class="grid min-w-0 flex-[1_1_18rem] gap-x-3 gap-y-0.5 text-sm [overflow-wrap:anywhere] sm:grid-cols-[8rem_minmax(0,1fr)]">
+      <a href="#{item.href}" class="w-fit font-medium underline-offset-4 hover:underline">{item.title}</a>
+      <div>
+        <p>{item.detail}</p>
+        {#if item.note}<p class="text-xs text-muted-foreground">{item.note}</p>{/if}
+        {#if task?.stale}<p class="text-warning">Last known state</p>{/if}
+      </div>
     </div>
-    <div class="ml-auto flex items-center gap-2">
+    <div class="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
       {#if task?.stale}
         <Button variant="outline" size="sm" disabled={busy !== ""} onclick={() => act("refresh", agentTaskRefresh)}>Refresh</Button>
       {/if}
       {#if task && item.kind === "question"}
-        <form class="flex items-center gap-2" onsubmit={send}>
-          <Input aria-label="Answer for {item.title}" disabled={task.stale} bind:value={answer} placeholder="Your answer" class="h-8 w-56 text-sm" />
+        <form class="flex min-w-0 max-w-full items-center gap-1.5" onsubmit={send}>
+          <Input aria-label="Answer for {item.title}" disabled={task.stale} bind:value={answer} placeholder="Your answer" class="h-7 w-40 min-w-0 text-sm" />
           <Button type="submit" size="sm" disabled={answerBlocked}>
             {#if busy === "answer"}<Spinner />{/if}
             Send
@@ -281,12 +322,9 @@ function keep(current: AgentTask) {
         </form>
         <Button variant="ghost" size="sm" aria-label="Dismiss the question from {item.title}" disabled={blocked} onclick={() => mutate("stop", task, () => agentTaskStop(task.workspace, task.name))}>Dismiss</Button>
       {:else if task && item.kind === "changes"}
-        <Button variant="outline" size="sm" aria-expanded={diff !== undefined} disabled={blocked} onclick={review}>
-          {#if busy === "diff"}<Spinner />{/if}
-          {diff === undefined ? "Review changes" : "Hide changes"}
+        <Button bind:ref={reviewTrigger} variant="outline" size="sm" aria-expanded={reviewOpen} aria-controls={reviewOpen ? reviewPanelId : undefined} disabled={blocked && !reviewOpen} onclick={reviewOpen ? closeReview : showReview}>
+          {reviewOpen ? "Hide changes" : "Review changes"}
         </Button>
-        <Button size="sm" disabled={blocked || !reviewId || diff === undefined} onclick={() => keep(task)}>Keep</Button>
-        <Button variant="ghost" size="sm" disabled={blocked || !reviewId || diff === undefined} onclick={() => { discardKey = reviewKey; discardOpen = true }}>Discard</Button>
       {:else}
         {#if item.kind === "expiry"}
           <Button size="sm" disabled={busy !== ""} onclick={keepLonger}>
@@ -305,7 +343,7 @@ function keep(current: AgentTask) {
     </div>
   </div>
   {#if task && item.kind === "question" && task.options?.length}
-    <div class="flex flex-wrap gap-2 pl-8" role="group" aria-label="Choices for {item.title}">
+    <div class="flex flex-wrap gap-1.5 pl-7" role="group" aria-label="Choices for {item.title}">
       {#each task.options as option, index (index)}
         <Button variant="outline" size="sm" class="h-auto min-h-8 whitespace-normal break-all text-left" disabled={answerBlocked} onclick={() => reply(option)}>{agentOptionLabel(option)}</Button>
       {/each}
@@ -317,13 +355,31 @@ function keep(current: AgentTask) {
   {#if watching}
     <pre bind:this={outputElement} onscroll={trackFollowing} aria-label="Output of {item.title}" class="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">{output === undefined ? "Loading output..." : output || "No output yet."}</pre>
   {/if}
-  {#if diff !== undefined}
-    <section aria-label="Reviewed changes" class="space-y-3 rounded-lg border bg-muted/20 p-3">
-      <div>
-        <h3 class="text-sm font-semibold">Review changes</h3>
-        <p class="text-xs text-muted-foreground">This complete snapshot is the version Keep or Discard will use. If it changes, review it again.</p>
+  {#if reviewOpen && task}
+    <section bind:this={reviewPanel} id={reviewPanelId} aria-labelledby="{reviewPanelId}-heading" class="scroll-my-2 space-y-3 rounded-lg border border-l-2 border-l-violet-500 bg-card p-3 [&_[data-slot=diff-view]]:max-h-[min(32rem,45vh)]">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="min-w-0 [overflow-wrap:anywhere]">
+          <h3 bind:this={reviewHeading} id="{reviewPanelId}-heading" tabindex="-1" class="w-fit rounded-sm text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Review {task.name}</h3>
+          <p class="mt-0.5 text-xs text-muted-foreground">{item.title} · Turn {task.turn}</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <Button variant="ghost" size="sm" onclick={closeReview}>Back to queue</Button>
+          {#if diff !== undefined}
+            <Button variant="destructive" size="sm" disabled={!decisionReady} onclick={() => { discardKey = reviewKey; discardOpen = true }}>Discard</Button>
+            <Button size="sm" disabled={!decisionReady} onclick={() => keep(task)}>Keep</Button>
+          {:else if !busy}
+            <Button variant="outline" size="sm" onclick={review}>Review again</Button>
+          {/if}
+        </div>
       </div>
-      {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
+      {#if diff !== undefined}
+        <p class="text-xs text-muted-foreground">Keep or Discard applies to this snapshot. If it changes, review it again.</p>
+        {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
+      {:else if reviewError}
+        <p role="alert" class="text-sm text-warning">{reviewError}</p>
+      {:else if busy}
+        <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{busy === "diff" ? "Loading changes…" : "Applying decision…"}</p>
+      {/if}
     </section>
   {/if}
 </li>

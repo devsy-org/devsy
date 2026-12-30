@@ -58,7 +58,8 @@ for (const surface of ["Inbox", "Activity"] as const) {
         name: "Discard",
         exact: true,
       })
-      await expect(discard).toBeDisabled()
+      if (surface === "Inbox") await expect(discard).toHaveCount(0)
+      else await expect(discard).toBeDisabled()
       await section.getByRole("button", { name: "Review changes" }).click()
       await expect(section.getByText("+Hello")).toBeVisible()
       await expect(discard).toBeEnabled()
