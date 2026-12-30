@@ -412,7 +412,17 @@ func LoadPlatformInstanceConfig(context, platformInstanceHost string) (*Platform
 }
 
 func LoadWorkspaceConfig(context, workspaceID string) (*Workspace, error) {
-	workspaceDir, err := GetWorkspaceDir(context, workspaceID)
+	return LoadWorkspaceConfigWithPathManager(config.DefaultPathManager(), context, workspaceID)
+}
+
+func LoadWorkspaceConfigWithPathManager(
+	pm config.PathManager,
+	context, workspaceID string,
+) (*Workspace, error) {
+	if err := requireID("workspace id", workspaceID); err != nil {
+		return nil, err
+	}
+	workspaceDir, err := pm.WorkspaceDir(context, workspaceID)
 	if err != nil {
 		return nil, err
 	}

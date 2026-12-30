@@ -101,7 +101,7 @@ func OpenDefault() (*Store, error) {
 }
 
 func OpenDefaultForRead() (*Store, error) {
-	root, err := config.DefaultPathManager().WorkspaceLogsDir()
+	root, err := config.NewReadOnlyPathManager().WorkspaceLogsDir()
 	if err != nil {
 		return nil, err
 	}

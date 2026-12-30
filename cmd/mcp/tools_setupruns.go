@@ -82,11 +82,8 @@ func setupRunSelection(
 	g *flags.GlobalFlags,
 	in setupRunsInput,
 ) (workspacelogs.IndexRequest, error) {
-	cfg, err := config.LoadConfigWithPathManager(
-		config.NewReadOnlyPathManager(),
-		g.Context,
-		g.Provider,
-	)
+	pm := config.NewReadOnlyPathManager()
+	cfg, err := config.LoadConfigWithPathManager(pm, g.Context, g.Provider)
 	if err != nil {
 		return workspacelogs.IndexRequest{}, err
 	}
@@ -101,13 +98,17 @@ func setupRunSelection(
 		}
 		return request, nil
 	}
-	request.WorkspaceUID, err = savedSetupUID(cfg.DefaultContext, in.Name, g.Owner)
+	request.WorkspaceUID, err = savedSetupUID(pm, cfg.DefaultContext, in.Name, g.Owner)
 	return request, err
 }
 
-func savedSetupUID(contextName, name string, owner platform.OwnerFilter) (string, error) {
+func savedSetupUID(
+	pm config.PathManager,
+	contextName, name string,
+	owner platform.OwnerFilter,
+) (string, error) {
 	id := workspace.ResolveID(name)
-	ws, err := provider.LoadWorkspaceConfig(contextName, id)
+	ws, err := provider.LoadWorkspaceConfigWithPathManager(pm, contextName, id)
 	if err != nil {
 		return "", err
 	}

@@ -34,6 +34,22 @@ func setupHistoryHome(t *testing.T) *workspacelogs.Store {
 	return store
 }
 
+func TestSetupRunsLeavesMissingHomeAbsent(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "not-created")
+	t.Setenv(config.EnvHome, home)
+	t.Setenv(config.EnvConfig, "")
+	config.ResetPathManager()
+	t.Cleanup(config.ResetPathManager)
+	g := &flags.GlobalFlags{Context: config.DefaultContext}
+	out, err := handleSetupRuns(t.Context(), g, setupRunsInput{})
+	require.NoError(t, err)
+	require.Empty(t, out.Runs)
+	require.NoDirExists(t, home)
+	_, err = handleSetupRuns(t.Context(), g, setupRunsInput{Name: historyWorkspace})
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NoDirExists(t, home)
+}
+
 func TestSetupRunsReadsOnlyTheCurrentLocalIdentity(t *testing.T) {
 	store := setupHistoryHome(t)
 	ws := &provider.Workspace{
