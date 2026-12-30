@@ -79,6 +79,10 @@ func (o *InjectOptions) ApplyDefaults() {
 	o.applyPathDefaults()
 	o.applyURLDefaults()
 	o.applyPreferDownloadDefaults()
+	if o.WorkspaceAgent && workspaceBinarySet() {
+		o.PreferDownloadFromRemoteUrl = new(false)
+		o.SkipVersionCheck = true
+	}
 }
 
 func (o *InjectOptions) Validate() error {

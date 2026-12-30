@@ -213,7 +213,7 @@ func (r *runner) deliverPostStart(ctx context.Context, strategy delivery.AgentDe
 		opts.BinarySource = mgr.AcquireBinary
 		opts.Arch = arch
 		opts.PreferInContainerDownload = !mgr.HasLocalOverride(arch)
-		opts.SkipVersionCheck = strings.TrimSpace(os.Getenv(pkgconfig.EnvAgentBinary)) != "" ||
+		opts.SkipVersionCheck = mgr.HasPathOverride() ||
 			os.Getenv(pkgconfig.EnvAgentURL) != "" ||
 			opts.DownloadURL != pkgconfig.DefaultAgentDownloadURL() ||
 			version.GetVersion() == version.DevVersion
