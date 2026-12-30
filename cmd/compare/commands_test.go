@@ -145,12 +145,13 @@ func TestReviewHintRequiresSavedChangedTree(t *testing.T) {
 		{"missing", compare.Candidate{ID: "a", State: compare.StateChanged}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := hint(compare.Store{}, c, &tc.candidate)
+			s := session{context: "team"}
+			got := s.hint(c, &tc.candidate)
 			if tc.want {
 				assert.Contains(
 					t,
 					got,
-					`devsy agent compare diff 'demo name' 'a'"'"'b' --require-tree `+tree,
+					`devsy agent compare diff 'demo name' 'a'"'"'b' --require-tree `+tree+" --context team",
 				)
 			} else {
 				assert.NotContains(t, got, "--require-tree")

@@ -18,6 +18,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const setupRunFlag = "--" + flagRun
+
 func newSetupStatusCmd(global *flags.GlobalFlags) *cobra.Command {
 	logs := &LogsCmd{GlobalFlags: global}
 	var timeout time.Duration
@@ -56,7 +58,7 @@ func (cmd *LogsCmd) showSetupStatus(c *cobra.Command, args []string, timeout tim
 	if err != nil {
 		return err
 	}
-	return printSetupVerdict(c, mode, args[0], v)
+	return printSetupVerdict(c, mode, setupTarget{workspaceID: args[0], context: cmd.Context}, v)
 }
 
 func SetupStatus(
@@ -95,9 +97,27 @@ func (t setupTarget) verdict(
 	return r.setupStatus(ctx, t, timeout)
 }
 
+func (t setupTarget) inspectRun(runID string) string {
+	args := []string{
+		"devsy",
+		cmdWorkspace,
+		"logs",
+		t.workspaceID,
+		"--source",
+		sourceSetup,
+		setupRunFlag,
+		runID,
+	}
+	if t.context != "" {
+		args = append(args, "--context", t.context)
+	}
+	return shellescape.QuoteCommand(args)
+}
+
 func printSetupVerdict(
 	c *cobra.Command,
-	mode, workspace string,
+	mode string,
+	target setupTarget,
 	v *workspacelogs.SetupVerdict,
 ) error {
 	var err error
@@ -111,9 +131,7 @@ func printSetupVerdict(
 			v.CommandState == workspacelogs.CommandCanceled {
 			verdict = "Failed"
 		}
-		logs := shellescape.QuoteCommand([]string{
-			"devsy", cmdWorkspace, "logs", workspace, "--source", "setup", "--run", v.RunID,
-		})
+		logs := target.inspectRun(v.RunID)
 		_, err = fmt.Fprintf(
 			c.OutOrStdout(),
 			"%s: run %s; command=%s capture=%s complete=%t failed=%d unresolved=%d\nInspect setup output: %s\n",

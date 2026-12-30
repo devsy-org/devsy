@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 )
@@ -31,10 +32,11 @@ func (cmd *ExecCmd) checkSetup(
 		return fmt.Errorf("check required setup: %w", err)
 	}
 	if !verdict.Passed {
-		return fmt.Errorf(
-			"setup run %s has not passed; inspect workspace setup-status",
-			verdict.RunID,
-		)
+		inspect := shellescape.QuoteCommand([]string{
+			"devsy", cmdWorkspace, "setup-status", cmd.WorkspaceName, setupRunFlag, verdict.RunID,
+			"--context", cfg.DefaultContext,
+		})
+		return fmt.Errorf("setup run %s has not passed; inspect with: %s", verdict.RunID, inspect)
 	}
 	return nil
 }

@@ -28,7 +28,8 @@ func TestSetupVerdictGuidance(t *testing.T) {
 			var buf bytes.Buffer
 			cmd := &cobra.Command{}
 			cmd.SetOut(&buf)
-			err := printSetupVerdict(cmd, output.ModeText, "work space", &tc.verdict)
+			target := setupTarget{workspaceID: "work space", context: "team"}
+			err := printSetupVerdict(cmd, output.ModeText, target, &tc.verdict)
 			if tc.passed {
 				require.NoError(t, err)
 			} else {
@@ -38,7 +39,7 @@ func TestSetupVerdictGuidance(t *testing.T) {
 			assert.Contains(
 				t,
 				buf.String(),
-				`devsy workspace logs 'work space' --source setup --run 'run'"'"' 1'`,
+				`devsy workspace logs 'work space' --source setup --run 'run'"'"' 1' --context team`,
 			)
 			assert.Contains(t, buf.String(), "failed=")
 			assert.Contains(t, buf.String(), "unresolved=")
