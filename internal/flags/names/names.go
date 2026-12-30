@@ -201,6 +201,8 @@ const (
 const (
 	DaemonInterval  = "daemon-interval"
 	ForceDockerless = "force-dockerless"
+	RequireSetup    = "require-setup"
+	SetupTimeout    = "setup-timeout"
 )
 
 // Secret / env values.
@@ -219,8 +221,6 @@ const (
 	User                 = "user"
 	RequireExisting      = "require-existing"
 	RequireRunning       = "require-running"
-	RequireSetup         = "require-setup"
-	SetupTimeout         = "setup-timeout"
 	WorkspaceExec        = "workspace-exec"
 	NoStart              = "no-start"
 	Workdir              = "workdir"
