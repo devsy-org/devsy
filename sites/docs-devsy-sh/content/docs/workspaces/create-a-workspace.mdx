@@ -42,9 +42,9 @@ In Devsy 1.36.0 and later, select **New Workspace** in **Inbox** or **Create Wor
 2. If you have more than one initialized provider, choose one under **Runs on**. You cannot change it after creation. If Devsy finds that the image has no build for your architecture, select the **Run under emulation** checkbox that names the available platform.
 3. Open **Editor and agents** to choose an **IDE (optional)** or install [coding agents](#coding-agents). The IDE defaults to **None**.
 4. Open **Name and resources** if you want to set the **Workspace ID** or **Expires after**. **Machine size** appears if the provider has [machine profiles](../where-workspaces-run/manage-providers.mdx#machine-profiles). See [Expire a workspace](./stop-and-delete-a-workspace.mdx#expire-a-workspace).
-5. Select **Create**. Devsy shows setup progress and opens the editor if you chose one. Select **Open Workspace** when setup finishes to see the workspace page.
+5. Check the summary beside **Create** for the actual workspace ID, provider, editor and agents. It updates as you change the form. Select **Create**. Devsy shows setup progress and opens the editor if you chose one. Select **Open Workspace** when setup finishes to see the workspace page.
 
-For a local folder, select **Preview startup** to review the declared host initialization, access, resource requirements and lifecycle timing before creation. The preview reads the selected local configuration without running its commands. It does not include behavior added by features or image metadata. Auto-detection and explicit configuration paths are supported; if your CLI cannot provide a preview, you can still create the workspace.
+For a local folder, optionally select **Preview startup** to review the declared host initialization, access, resource requirements and lifecycle steps before and after connection. The preview reads the selected local configuration without running its commands. It does not include behavior added by features or image metadata. Auto-detection and explicit configuration paths are supported; if your CLI cannot provide a preview, you can still create the workspace.
 
 The desktop app runs `devsy workspace up` for you. Desktop launches run without a terminal, so if a `postStartCommand` needs input, create or start the workspace in an attached CLI terminal and open it from Desktop afterward.
 
