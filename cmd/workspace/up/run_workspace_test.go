@@ -125,6 +125,31 @@ func newRunWorkspaceCmd(t *testing.T) (*UpCmd, *task.Store) {
 	return cmd, store
 }
 
+func TestNoEditorDoesNotReportALaunch(t *testing.T) {
+	for _, tc := range []struct {
+		ide  string
+		mode opener.IDELaunchMode
+	}{
+		{string(config.IDENone), opener.LaunchAuto},
+		{string(config.IDEVSCode), opener.LaunchSkip},
+	} {
+		t.Run(tc.ide, func(t *testing.T) {
+			reporter := status.NewMemoryReporter()
+			cmd := &UpCmd{IDELaunch: tc.mode, statusReporter: reporter}
+			client := &fakeRunClient{workspace: &provider.Workspace{}}
+			client.workspace.IDE.Name = tc.ide
+			url, err := cmd.launchIDEPhase(t.Context(), &finalizeUpArgs{client: client})
+			require.NoError(t, err)
+			require.Empty(t, url)
+			require.NoError(t, cmd.reportReady(t.Context()))
+			events := reporter.Events()
+			require.Len(t, events, 2)
+			require.Equal(t, status.PhaseReady, events[0].Phase)
+			require.Equal(t, status.StateSucceeded, events[1].State)
+		})
+	}
+}
+
 func TestPlatformUpDoesNotRequireLocalTrust(t *testing.T) {
 	isolateDevsyHome(t)
 	client := newRunClient(t)

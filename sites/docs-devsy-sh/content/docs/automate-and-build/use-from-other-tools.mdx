@@ -32,6 +32,8 @@ If a job needs its own workspace, use `devsy workspace up <source> --id <unused-
 
 Without `--no-status`, `up`, `stop` and `delete` also print one JSON object per line with `"kind":"status"`. Read these as progress only. The names of phases and steps can change.
 
+When present, `operationId` pairs the start and end of a step, and `parentOperationId` links it to its parent. Treat these IDs as opaque strings. They can come from both the local CLI and the workspace machine. Do not parse a numeric suffix or use the ID to sort events. A workspace started with no editor or `--ide-launch skip` has no editor launch step.
+
 `workspace status` returns `state` as `Running`, `Stopped`, `Busy` or `NotFound`.
 
 ## Fork a running workspace

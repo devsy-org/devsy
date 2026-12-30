@@ -4,11 +4,48 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestMergedStatusStreamsKeepProcessIdentities(t *testing.T) {
+	const child = "DEVSY_TEST_STATUS_CHILD"
+	if os.Getenv(child) == "1" {
+		r := NewMemoryReporter()
+		err := Run(
+			t.Context(),
+			r,
+			Operation{Phase: PhaseReady},
+			func(context.Context) error { return nil },
+		)
+		require.NoError(t, err)
+		_, err = fmt.Fprintln(os.Stdout, r.Events()[0].OperationID)
+		require.NoError(t, err)
+		return
+	}
+	binary, err := os.Executable()
+	require.NoError(t, err)
+	firstID := func() string {
+		cmd := exec.CommandContext(
+			t.Context(),
+			binary,
+			"-test.run=^TestMergedStatusStreamsKeepProcessIdentities$",
+		)
+		cmd.Env = append(os.Environ(), child+"=1")
+		out, err := cmd.Output()
+		require.NoError(t, err)
+		id, _, _ := bytes.Cut(out, []byte("\n"))
+		require.NotEmpty(t, id)
+		return string(id)
+	}
+	guest, host := firstID(), firstID()
+	require.NotEqual(t, guest, host)
+}
 
 func TestNewReporter_SelectsPlainAndEnvelope(t *testing.T) {
 	var plain bytes.Buffer

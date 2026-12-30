@@ -554,6 +554,10 @@ func (cmd *UpCmd) reconfigureSSHPhase(ctx context.Context, args *finalizeUpArgs)
 }
 
 func (cmd *UpCmd) launchIDEPhase(ctx context.Context, args *finalizeUpArgs) (string, error) {
+	if cmd.IDELaunch == opener.LaunchSkip ||
+		args.client.WorkspaceConfig().IDE.Name == string(config.IDENone) {
+		return "", nil
+	}
 	var ideURL string
 	err := status.Run(
 		ctx,
