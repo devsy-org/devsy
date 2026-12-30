@@ -17,14 +17,24 @@ import {
   defaultWorkspaceView,
   workspaceView,
 } from "$lib/stores/workspace-view.js"
-import { workspaces, workspacesLoading } from "$lib/stores/workspaces.js"
+import {
+  workspaces,
+  workspacesLoadError,
+  workspacesLoading,
+} from "$lib/stores/workspaces.js"
 import type { LogIndexResponse } from "$shared/workspace-logs.js"
 import WorkspacesPage from "./WorkspacesPage.svelte"
 
 function show() {
   workspaces.set([
-    { id: "api", status: "Running" },
-    { id: "web", status: "Stopped", source: { gitBranch: "feature/login" } },
+    { id: "api", status: "Running", provider: { name: "docker" } },
+    {
+      id: "web",
+      status: "Stopped",
+      provider: { name: "kubernetes" },
+      statusError: "Unavailable",
+      source: { gitBranch: "feature/login" },
+    },
   ])
   workspacesLoading.set(false)
   comparisonsReady.set(true)
@@ -36,16 +46,61 @@ const search = () => screen.getByPlaceholderText(/^Search by name/)
 afterEach(() => {
   cleanup()
   workspaces.set([])
+  workspacesLoadError.set("")
   workspaceView.set(defaultWorkspaceView)
 })
 
 describe("WorkspacesPage filters", () => {
   it("shows only running workspaces on request", async () => {
     show()
-    await fireEvent.click(screen.getByRole("button", { name: "Running (1)" }))
+    await fireEvent.click(screen.getByRole("button", { name: "1 Running" }))
 
     expect(screen.getByText("api")).toBeTruthy()
     expect(screen.queryByText("web")).toBeNull()
+  })
+
+  it("combines provider, status and search filters and resets on context change", async () => {
+    activeContext.set("local")
+    show()
+    await fireEvent.change(screen.getByLabelText("Filter by provider"), {
+      target: { value: "kubernetes" },
+    })
+    expect(screen.getByRole("button", { name: "1 Stopped" })).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "1 Needs attention" }),
+    ).toBeTruthy()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "1 Needs attention" }),
+    )
+    await fireEvent.input(search(), { target: { value: "login" } })
+    expect(screen.getByText("web")).toBeTruthy()
+    expect(screen.queryByText("api")).toBeNull()
+    activeContext.set("staging")
+    await vi.waitFor(() =>
+      expect((search() as HTMLInputElement).value).toBe(""),
+    )
+    expect(
+      (screen.getByLabelText("Filter by provider") as HTMLSelectElement).value,
+    ).toBe("")
+    expect(screen.getByText("api")).toBeTruthy()
+    expect(screen.getByText("web")).toBeTruthy()
+  })
+
+  it("does not show healthy counts when the list fails to load", () => {
+    workspaces.set([])
+    workspacesLoading.set(false)
+    comparisonsReady.set(true)
+    workspacesLoadError.set("Connection failed")
+    render(WorkspacesPage)
+    expect(screen.getByText("Could not load workspaces")).toBeTruthy()
+    expect(screen.queryByLabelText("Workspace overview")).toBeNull()
+  })
+
+  it("marks cached counts as stale after a refresh error", () => {
+    workspacesLoadError.set("Connection failed")
+    show()
+    expect(screen.getByText(/Data may be out of date/)).toBeTruthy()
+    expect(screen.getByText(/Could not refresh workspaces/)).toBeTruthy()
   })
 
   it("finds a workspace by branch and keeps the search when reopened", async () => {

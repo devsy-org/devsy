@@ -59,6 +59,7 @@ import {
 import type { Workspace } from "$lib/types/index.js"
 import { timeAgo } from "$lib/utils/time.js"
 import { workspaceView } from "$lib/stores/workspace-view.js"
+import { setupFailures } from "$lib/stores/workspace-health.js"
 import {
   workspaceLabel,
   workspaceMatchesQuery,
@@ -77,11 +78,26 @@ $effect(() => {
   void replace(`/workspaces${query}`)
 })
 let sortBy = $state($workspaceView.sortBy)
-let runningOnly = $state($workspaceView.runningOnly)
+let stateFilter = $state<"all" | "running" | "stopped" | "attention">(
+  $workspaceView.runningOnly ? "running" : "all",
+)
+let providerFilter = $state("")
+let lastContext = $activeContext
 $effect(() => {
-  workspaceView.set({ search, sortBy, runningOnly })
+  if ($activeContext !== lastContext) {
+    lastContext = $activeContext
+    search = ""
+    sortBy = "recent"
+    stateFilter = "all"
+    providerFilter = ""
+  }
 })
-let runningCount = $derived($workspaces.filter(isActive).length)
+$effect(() => {
+  workspaceView.set({ search, sortBy, runningOnly: stateFilter === "running" })
+})
+let providers = $derived(
+  [...new Set($workspaces.map((ws) => ws.provider?.name || "Unknown"))].sort(),
+)
 
 function isActive(ws: Workspace): boolean {
   const job = $workspaceJobs[ws.id]
@@ -100,10 +116,15 @@ let confirmDeleteLabel = $derived.by(() => {
 let confirmDeleteOpen = $state(false)
 let deleting = $state(false)
 
-let filtered = $derived.by(() => {
+function needsAttention(ws: Workspace): boolean {
+  return !!(ws.statusError || ws.setupFailure || $setupFailures[ws.id])
+}
+
+let matching = $derived.by(() => {
   const q = search.toLowerCase()
-  let list = $workspaces.filter((ws) => {
-    if (runningOnly && !isActive(ws)) return false
+  return $workspaces.filter((ws) => {
+    if (providerFilter && (ws.provider?.name || "Unknown") !== providerFilter)
+      return false
     if (!q) return true
     return (
       workspaceMatchesQuery(ws, q) ||
@@ -114,6 +135,22 @@ let filtered = $derived.by(() => {
       (ws.provider?.name ?? "").toLowerCase().includes(q) ||
       (ws.ide?.name ?? "").toLowerCase().includes(q)
     )
+  })
+})
+let runningCount = $derived(matching.filter(isActive).length)
+let stoppedCount = $derived(
+  matching.filter(
+    (ws) => ws.status?.toLowerCase() === "stopped" && !isActive(ws),
+  ).length,
+)
+let attentionCount = $derived(matching.filter(needsAttention).length)
+let filtered = $derived.by(() => {
+  let list = matching.filter((ws) => {
+    if (stateFilter === "running") return isActive(ws)
+    if (stateFilter === "stopped")
+      return ws.status?.toLowerCase() === "stopped" && !isActive(ws)
+    if (stateFilter === "attention") return needsAttention(ws)
+    return true
   })
 
   if (sortBy === "name") {
@@ -135,7 +172,7 @@ let shownCount = $state(PAGE_SIZE)
 let shown = $derived(filtered.slice(0, shownCount))
 let hiddenCount = $derived(filtered.length - shown.length)
 $effect(() => {
-  void [search, sortBy, runningOnly]
+  void [search, sortBy, stateFilter, providerFilter]
   shownCount = PAGE_SIZE
 })
 
@@ -190,6 +227,34 @@ async function handleDelete() {
     </div>
   </div>
 
+  {#if !$workspacesLoading && $comparisonsReady && (!$workspacesLoadError || $workspaces.length > 0)}
+    <section aria-label="Workspace overview" class="space-y-3 rounded-lg border bg-muted/20 p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-semibold">Workspace inventory</h2>
+          <p class="text-sm text-muted-foreground">{matching.length} matching · {providers.length} providers{#if $workspacesLoadError} · Data may be out of date{/if}</p>
+        </div>
+        <label class="flex items-center gap-2 text-sm">
+          Provider
+          <select aria-label="Filter by provider" bind:value={providerFilter} class="rounded-md border bg-background px-3 py-2">
+            <option value="">All providers</option>
+            {#each providers as provider}
+              <option value={provider}>{provider}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+      <div class="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Workspace status filters">
+        {#each [{ value: "all", label: "All", count: matching.length }, { value: "running", label: "Running", count: runningCount }, { value: "stopped", label: "Stopped", count: stoppedCount }, { value: "attention", label: "Needs attention", count: attentionCount }] as filter}
+          <button type="button" aria-pressed={stateFilter === filter.value} onclick={() => (stateFilter = filter.value as typeof stateFilter)} class="rounded-md border bg-background p-3 text-left transition-colors hover:bg-accent aria-pressed:border-primary aria-pressed:bg-accent">
+            <span class="block text-xl font-semibold">{filter.count}</span>
+            <span class="text-sm text-muted-foreground">{filter.label}</span>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
   <div class="flex gap-2">
     <Input
       placeholder="Search by name, source, branch, provider, IDE"
@@ -197,13 +262,6 @@ async function handleDelete() {
       oninput={(e) => (search = e.currentTarget.value)}
       class="flex-1"
     />
-    <Button
-      variant={runningOnly ? "secondary" : "outline"}
-      aria-pressed={runningOnly}
-      onclick={() => (runningOnly = !runningOnly)}
-    >
-      Running ({runningCount})
-    </Button>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
@@ -243,10 +301,10 @@ async function handleDelete() {
       {#if search}
         <SearchX class="h-10 w-10 text-muted-foreground" />
         <p class="text-muted-foreground">No workspaces match your search.</p>
-      {:else if runningOnly && $workspaces.length > 0}
+      {:else if (stateFilter !== "all" || providerFilter) && $workspaces.length > 0}
         <Box class="h-10 w-10 text-muted-foreground" />
-        <p class="text-muted-foreground">No workspaces are running.</p>
-        <Button variant="outline" onclick={() => (runningOnly = false)}>Show all workspaces</Button>
+        <p class="text-muted-foreground">No workspaces match these filters.</p>
+        <Button variant="outline" onclick={() => { stateFilter = "all"; providerFilter = "" }}>Show all workspaces</Button>
       {:else}
         <Box class="h-10 w-10 text-muted-foreground" />
         <p class="text-muted-foreground">No workspaces yet.</p>
