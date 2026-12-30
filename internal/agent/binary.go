@@ -24,7 +24,8 @@ type BinarySource interface {
 }
 
 type BinaryManager struct {
-	sources []BinarySource
+	sources   []BinarySource
+	workspace bool
 }
 
 func NewBinaryManager(downloadURL string) (*BinaryManager, error) {
@@ -53,7 +54,9 @@ func NewWorkspaceAgentBinaryManager(downloadURL string) (*BinaryManager, error) 
 		return nil, err
 	}
 
-	sources := []BinarySource{&EnvPathSource{EnvVar: config.EnvAgentBinary}, &SiblingSource{}}
+	sources := []BinarySource{
+		&EnvPathSource{EnvVar: config.EnvWorkspaceAgentBinary}, full.sources[0], &SiblingSource{},
+	}
 	if hasWorkspaceAgentDownload(downloadURL) {
 		downloads, err := workspaceAgentDownloadSources(downloadURL)
 		if err != nil {
@@ -61,7 +64,7 @@ func NewWorkspaceAgentBinaryManager(downloadURL string) (*BinaryManager, error) 
 		}
 		sources = append(sources, downloads...)
 	}
-	return &BinaryManager{sources: append(sources, full.sources[1:]...)}, nil
+	return &BinaryManager{workspace: true, sources: append(sources, full.sources[1:]...)}, nil
 }
 
 func workspaceAgentDownloadSources(downloadURL string) ([]BinarySource, error) {
@@ -170,10 +173,16 @@ func (m *BinaryManager) AcquireBinary(ctx context.Context, arch string) (io.Read
 // HasLocalOverride returns true when the host can supply a local Linux binary
 // for the given arch.
 func (m *BinaryManager) HasLocalOverride(arch string) bool {
-	if strings.TrimSpace(os.Getenv(config.EnvAgentBinary)) != "" {
-		return true
-	}
-	return runtime.GOOS == osLinux && runtime.GOARCH == arch
+	return m.HasPathOverride() || runtime.GOOS == osLinux && runtime.GOARCH == arch
+}
+
+func (m *BinaryManager) HasPathOverride() bool {
+	return strings.TrimSpace(os.Getenv(config.EnvAgentBinary)) != "" ||
+		m.workspace && workspaceBinarySet()
+}
+
+func workspaceBinarySet() bool {
+	return strings.TrimSpace(os.Getenv(config.EnvWorkspaceAgentBinary)) != ""
 }
 
 type BinaryCache struct {
