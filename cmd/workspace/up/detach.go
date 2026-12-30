@@ -92,6 +92,9 @@ func (cmd *UpCmd) checkDetachedPresentationContext(
 		existed = found
 	}
 
+	if cmd.createOnly && existed {
+		return fmt.Errorf("workspace %q already exists; choose an unused ID", workspaceID)
+	}
 	return cmd.checkPresentation(cfg, workspaceID, existed)
 }
 

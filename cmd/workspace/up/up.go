@@ -59,6 +59,7 @@ type UpCmd struct {
 	Trust        bool
 	RequireTrust bool
 
+	createOnly       bool
 	createdWorkspace bool
 	trustRefused     bool
 
@@ -659,6 +660,9 @@ func (cmd *UpCmd) execute(cobraCmd *cobra.Command, args []string) (retErr error)
 }
 
 func (cmd *UpCmd) executeUp(cobraCmd *cobra.Command, args []string) error {
+	if cmd.createOnly && (cmd.ID == "" || cmd.UID != "") {
+		return fmt.Errorf("--create-only requires --id and cannot be combined with --uid")
+	}
 	if err := cmd.validate(); err != nil {
 		return err
 	}

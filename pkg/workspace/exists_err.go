@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/devsy-org/devsy/pkg/config"
 )
@@ -23,4 +24,15 @@ func CheckExists(
 	}
 
 	return false, ctx.Err()
+}
+
+func requireUnusedID(ctx context.Context, cfg *config.Config, opts LookupOptions) error {
+	found, err := CheckExists(ctx, cfg, opts)
+	if err != nil {
+		return fmt.Errorf("check workspace %q before creating it: %w", opts.ID, err)
+	}
+	if found {
+		return fmt.Errorf("workspace %q already exists; choose an unused ID", opts.ID)
+	}
+	return nil
 }
