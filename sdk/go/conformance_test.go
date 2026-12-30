@@ -89,6 +89,10 @@ func TestConformance(t *testing.T) {
 	runConformance(t, "cases.json")
 }
 
+func TestDiscardConformance(t *testing.T) {
+	runConformance(t, "discard-cases.json")
+}
+
 func TestInboxConformance(t *testing.T) {
 	runConformance(t, "inbox-cases.json")
 }
@@ -333,6 +337,11 @@ var operations = map[string]operation{
 	},
 	"agentKeep":         agentKeepOperation,
 	"agentKeepReviewed": agentKeepReviewedOperation,
+	"agentDiscardReviewed": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		receipt, err := c.AgentDiscardReviewed(ctx, in.Name, in.TaskName, in.ReviewID)
+		o.result = receipt
+		return err
+	},
 	"verifyGoal": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		verdict, err := c.VerifyGoal(ctx, in.Directory)
 		o.result = verdict

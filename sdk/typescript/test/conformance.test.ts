@@ -196,6 +196,8 @@ const operations = {
         source,
       }),
     ),
+  agentDiscardReviewed: (client, { name, taskName = "", reviewId = "" }) =>
+    client.agentDiscardReviewed(name, { name: taskName, reviewId }),
   agentWait: async (client, { name, taskName = "" }) => {
     const task = await client.agentWait(name, taskName)
     return {
@@ -247,6 +249,7 @@ const cases = [
   ...(await readCases("cases.json")),
   ...(await readCases("setup-status.json")),
   ...(await readCases("inbox-cases.json")),
+  ...(await readCases("discard-cases.json")),
   ...(await readCases("matrix.json")),
   ...(await readCases("fork-cases.json")),
 ]

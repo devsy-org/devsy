@@ -101,6 +101,16 @@ With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](../co
 
 With Devsy 1.35.0 or later, all three SDKs can start an [agent that keeps working in a workspace](../coding-agents/background-agents.mdx). You can check its progress, answer its question, review its changes and keep them. In Go these are `AgentStart`, `AgentStatus`, `AgentAnswer`, `AgentDiff` and `AgentKeep`.
 
+### Discard a reviewed change
+
+Show the review and obtain explicit approval before discarding. With a CLI and
+workspace helper that support guarded discard, pass the same workspace, task and
+nonblank review ID to `AgentDiscardReviewed` in Go, `agentDiscardReviewed` in
+TypeScript or `agent_discard_reviewed` in Python. The receipt confirms that the
+named task in that workspace was discarded. A stale review, old helper or
+mismatched receipt returns an error, with no unguarded retry. If the task or its
+files changed, review again and obtain new approval.
+
 ### Read the agent inbox
 
 With a CLI that supports `devsy inbox` with JSON output, you can read the

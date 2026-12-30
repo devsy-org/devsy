@@ -1,0 +1,450 @@
+[
+  {
+    "name": "discard confirms the reviewed task",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\":\"repo\",\"name\":\"fix\",\"discarded\":true,\"status\":\"done\"}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "repo",
+      "name": "fix",
+      "discarded": true
+    }
+  },
+  {
+    "name": "discard rejects empty array",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "[]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects multiple entries",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\":\"repo\",\"name\":\"fix\",\"discarded\":true},{\"workspace\":\"repo\",\"name\":\"fix\",\"discarded\":true}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects object instead of array",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"repo\",\"name\":\"fix\",\"discarded\":true}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects null entry",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "[null]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects wrong workspace",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\":\"other\",\"name\":\"fix\",\"discarded\":true}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects wrong task",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\":\"repo\",\"name\":\"other\",\"discarded\":true}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects false discarded",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\":\"repo\",\"name\":\"fix\",\"discarded\":false}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects missing discarded",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\":\"repo\",\"name\":\"fix\"}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects nonboolean discarded",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\":\"repo\",\"name\":\"fix\",\"discarded\":1}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects blank workspace",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": " ",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects blank task",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": " ",
+      "reviewId": "rev-1"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects empty review ID",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": ""
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard rejects blank review ID",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": " \t "
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "discard propagates stale review",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "exit": 1,
+        "stderr": "{\"kind\":\"error\",\"code\":\"internal\",\"message\":\"review changed\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "code": "internal",
+      "message": "review changed",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "discard propagates old helper",
+    "operation": "agentDiscardReviewed",
+    "input": {
+      "name": "repo",
+      "taskName": "fix",
+      "reviewId": "rev-1"
+    },
+    "replies": [
+      {
+        "exit": 1,
+        "stderr": "{\"kind\":\"error\",\"code\":\"internal\",\"message\":\"workspace helper is too old\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "discard",
+        "--review-id=rev-1",
+        "--",
+        "repo",
+        "fix"
+      ]
+    ],
+    "error": {
+      "code": "internal",
+      "message": "workspace helper is too old",
+      "exitCode": 1
+    }
+  }
+]

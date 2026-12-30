@@ -42,6 +42,7 @@ CASES = [
     *json.loads((CONFORMANCE / "cases.json").read_text()),
     *json.loads((CONFORMANCE / "setup-status.json").read_text()),
     *json.loads((CONFORMANCE / "inbox-cases.json").read_text()),
+    *json.loads((CONFORMANCE / "discard-cases.json").read_text()),
     *json.loads((CONFORMANCE / "matrix.json").read_text()),
     *fork_cases(),
 ]
@@ -246,6 +247,11 @@ OPERATIONS: dict[str, Operation] = {
             review_id=i.get("reviewId", ""),
             branch=i.get("branch"),
             source=i.get("source"),
+        )
+    ),
+    "agentDiscardReviewed": lambda c, i, _: asdict(
+        c.agent_discard_reviewed(
+            i["name"], i.get("taskName", ""), review_id=i.get("reviewId", "")
         )
     ),
     "agentWait": agent_wait,

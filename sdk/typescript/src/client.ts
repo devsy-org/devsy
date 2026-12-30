@@ -174,6 +174,17 @@ export interface AgentTask {
   exitCode?: number
 }
 
+export interface AgentDiscardReceipt {
+  workspace: string
+  name: string
+  discarded: boolean
+}
+
+export interface AgentDiscardReviewedOptions extends CallOptions {
+  name: string
+  reviewId: string
+}
+
 export interface AgentReviewState {
   name: string
   status: string
@@ -780,6 +791,44 @@ export class Client {
       "keep",
       `--review-id=${reviewId}`,
     ])
+  }
+
+  async agentDiscardReviewed(
+    workspace: string,
+    options: AgentDiscardReviewedOptions,
+  ): Promise<AgentDiscardReceipt> {
+    checkNamedTask(workspace, options.name)
+    if (typeof options.reviewId !== "string" || !options.reviewId.trim()) {
+      throw new Error("a review ID is required")
+    }
+    const out = await this.invoke({
+      args: [
+        "agent",
+        "discard",
+        `--review-id=${options.reviewId}`,
+        "--",
+        workspace,
+        options.name,
+      ],
+      signal: options.signal,
+    })
+    const reply: unknown = JSON.parse(out)
+    if (!Array.isArray(reply) || reply.length !== 1) {
+      throw new Error(
+        "devsy: invalid discard receipt for the requested agent task",
+      )
+    }
+    const receipt = reply[0] as AgentDiscardReceipt | null
+    if (
+      receipt?.workspace !== workspace ||
+      receipt.name !== options.name ||
+      receipt.discarded !== true
+    ) {
+      throw new Error(
+        "devsy: invalid discard receipt for the requested agent task",
+      )
+    }
+    return { workspace, name: options.name, discarded: true }
   }
 
   private keepAgent(
