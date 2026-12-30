@@ -264,7 +264,8 @@ func (s *session) handshakeAndBridge(
 	signal := strings.TrimSpace(line)
 	if isBinaryRequest(signal) {
 		log.Debug("inject binary")
-		if err := s.sendBinary(handshakeCtx, signal); err != nil {
+		cancel()
+		if err := s.sendBinary(ctx, signal); err != nil {
 			return false, err
 		}
 	} else if signal == statusCurrent {
@@ -319,22 +320,21 @@ func (s *session) sendBinary(ctx context.Context, signal string) error {
 	}
 	defer func() { _ = r.Close() }()
 
+	var payload io.Reader = r
 	size, ok := binarySize(r)
 	if !ok {
 		buf, err := io.ReadAll(r)
 		if err != nil {
 			return fmt.Errorf("read binary: %w", err)
 		}
-		if err := writeFramed(s.stdin.w, int64(len(buf)), bytes.NewReader(buf)); err != nil {
-			return err
-		}
-		return awaitDone(ctx, s.stdout.r)
+		size, payload = int64(len(buf)), bytes.NewReader(buf)
 	}
-
-	if err := writeFramed(s.stdin.w, size, r); err != nil {
+	if err := s.transfer(ctx, size, payload); err != nil {
 		return err
 	}
-	return awaitDone(ctx, s.stdout.r)
+	ack, cancel := context.WithTimeout(ctx, s.opts.Timeout)
+	defer cancel()
+	return awaitDone(ack, s.stdout.r)
 }
 
 // binarySize returns the size of the binary if r is a *os.File, otherwise false.
@@ -348,17 +348,6 @@ func binarySize(r io.Reader) (int64, bool) {
 		return 0, false
 	}
 	return info.Size(), true
-}
-
-// writeFramed writes a length-prefixed payload to stdin.
-func writeFramed(stdin io.Writer, size int64, payload io.Reader) error {
-	if _, err := fmt.Fprintf(stdin, "%d\n", size); err != nil {
-		return fmt.Errorf("write binary size: %w", err)
-	}
-	if _, err := io.Copy(stdin, payload); err != nil {
-		return fmt.Errorf("write binary payload: %w", err)
-	}
-	return nil
 }
 
 func awaitDone(ctx context.Context, stdout io.ReadCloser) error {

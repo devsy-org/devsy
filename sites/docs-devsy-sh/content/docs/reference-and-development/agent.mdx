@@ -28,6 +28,10 @@ The `agent` section can use option values.
 - **exec.shutdown**: the command that stops the machine once it is idle. Option values are available in it.
 - **binaries**: helper binaries for `exec.shutdown`. Declare them under `agent.binaries`, using the format in [Provider binaries](./binaries.mdx).
 
+## Slow machine connections
+
+When Devsy streams a binary to a remote machine, `AGENT_INJECT_TIMEOUT` limits how long the transfer may go without progress. The initial handshake and the final installation acknowledgement each have their own timeout. A large transfer can take longer than the default 20 seconds as long as data keeps moving. A caller's overall deadline still applies.
+
 ## The agent inside the workspace
 
 In Devsy 1.32.0 or later, the workspace container gets a smaller Linux program, `devsy-agent`, instead of the whole CLI. It exists for `amd64` and `arm64`. It is installed at the same path, `/usr/local/bin/devsy` by default, and contains only the commands that run inside a workspace. Other commands fail there with `is not available inside a workspace; run it on the machine where Devsy is installed`.
