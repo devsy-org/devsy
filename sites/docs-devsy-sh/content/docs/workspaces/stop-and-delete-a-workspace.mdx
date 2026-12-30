@@ -3,6 +3,10 @@ title: "Stop, restart, and delete a workspace"
 sidebar_label: "Stop, restart, and delete a workspace"
 ---
 
+## List workspaces
+
+Run `devsy workspace list` (or `devsy workspace ls`) to see workspace names and IDs, sources, providers and last use. Expiry appears when set. If a retained setup run has a known failure, the list shows the failed hook and a command to read that run's output. A missing failure does not mean setup passed. The human-readable table no longer shows Machine, IDE, Age or Platform. Use `--result-format json` for scripts or `devsy workspace describe <id>` for details.
+
 ## Stop a workspace
 
 Stopping pauses a workspace so it stops using CPU and memory. Depending on the provider, Devsy stops the container or shuts down the VM it runs on. Workspace data is kept unless the provider discards disk state on shutdown, as microsandbox does with `ephemeral` enabled.
