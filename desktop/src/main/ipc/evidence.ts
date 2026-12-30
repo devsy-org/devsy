@@ -1,13 +1,15 @@
 import { execFile } from "node:child_process"
 import { devNull } from "node:os"
-import { dirname, isAbsolute } from "node:path"
+import { dirname, isAbsolute, normalize } from "node:path"
 import { promisify } from "node:util"
-import { ipcMain } from "electron"
+import { dialog, ipcMain, type WebFrameMain } from "electron"
 import {
+  type EvidenceBundleResult,
   type EvidenceDiscovery,
   type EvidenceRequest,
   type EvidenceResult,
   evidenceResult,
+  isFullEvidenceCommit,
 } from "../../shared/evidence.js"
 import type { IpcDependencies } from "./dependencies.js"
 
@@ -72,52 +74,186 @@ async function discoverEvidence(
   return { goalIds: goalIds(stdout) }
 }
 
-export function registerEvidenceIpc({ cli }: IpcDependencies): void {
+interface Verification {
+  request: EvidenceRequest
+  exportable: boolean
+  saving: boolean
+}
+
+function runEvidenceCommand<T>(
+  cli: IpcDependencies["cli"],
+  args: string[],
+  parse: (stdout: string, code: number) => T,
+): Promise<T> {
+  const { promise, resolve, reject } = Promise.withResolvers<T>()
+  const lines: string[] = []
+  void cli
+    .runStreaming(
+      args,
+      (line, stream) => {
+        if (stream === "stdout") lines.push(line)
+      },
+      (code) => {
+        try {
+          resolve(parse(lines.join("\n"), code))
+        } catch (error) {
+          reject(error)
+        }
+      },
+    )
+    .catch(reject)
+  return promise
+}
+
+function verifyEvidence(
+  cli: IpcDependencies["cli"],
+  request: EvidenceRequest,
+): Promise<EvidenceResult> {
+  const args = [
+    "agent",
+    "verify",
+    `--from-git=${request.goalId}`,
+    "--require-delivered",
+    "--result-format=json",
+  ]
+  if (request.commit) args.push(`--require-commit=${request.commit}`)
+  args.push("--", request.repository)
+  return runEvidenceCommand(cli, args, (stdout, code) =>
+    evidenceResult(stdout, code, request),
+  ).catch(() => {
+    throw new Error("Verification could not be completed")
+  })
+}
+
+function bundleEvidence(
+  cli: IpcDependencies["cli"],
+  request: EvidenceRequest,
+  path: string,
+): Promise<EvidenceBundleResult> {
+  return runEvidenceCommand(
+    cli,
+    [
+      "agent",
+      "bundle",
+      `--require-commit=${request.commit}`,
+      `--output=${path}`,
+      "--result-format=json",
+      "--",
+      request.repository,
+      request.goalId,
+    ],
+    (stdout, code) => {
+      if (code !== 0) throw new Error("Bundle command failed")
+      const reply = JSON.parse(stdout) as Record<string, unknown> | null
+      if (
+        reply?.id !== request.goalId ||
+        reply.commit !== request.commit ||
+        reply.path !== path
+      )
+        throw new Error("Unexpected bundle result")
+      return { status: "saved", path }
+    },
+  )
+}
+
+function validRequest(request: EvidenceRequest): boolean {
+  return Boolean(
+    request &&
+      typeof request.repository === "string" &&
+      request.repository &&
+      typeof request.goalId === "string" &&
+      request.goalId &&
+      typeof request.commit === "string" &&
+      (request.commit === "" || isFullEvidenceCommit(request.commit)),
+  )
+}
+
+function chooseBundlePath(getMainWindow: IpcDependencies["getMainWindow"]) {
+  const options = {
+    title: "Save private bundle",
+    defaultPath: "delivery.bundle",
+    filters: [{ name: "Git bundle", extensions: ["bundle"] }],
+  }
+  const window = getMainWindow()
+  return window
+    ? dialog.showSaveDialog(window, options)
+    : dialog.showSaveDialog(options)
+}
+
+async function saveBundle(
+  deps: IpcDependencies,
+  current: () => Verification | undefined,
+  request: EvidenceRequest,
+): Promise<EvidenceBundleResult> {
+  const checked = current()
+  if (
+    !checked?.exportable ||
+    checked.saving ||
+    checked.request.repository !== request?.repository ||
+    checked.request.goalId !== request.goalId ||
+    checked.request.commit !== request.commit
+  )
+    throw new Error(
+      "Verify delivery with the required full commit before saving",
+    )
+
+  checked.saving = true
+  try {
+    const picked = await chooseBundlePath(deps.getMainWindow)
+    if (current() !== checked || picked.canceled || !picked.filePath)
+      return { status: "canceled" }
+    if (!isAbsolute(picked.filePath))
+      throw new Error("Invalid bundle destination")
+    return await bundleEvidence(
+      deps.cli,
+      checked.request,
+      normalize(picked.filePath),
+    )
+  } catch {
+    throw new Error("Could not save the private bundle")
+  } finally {
+    checked.saving = false
+  }
+}
+
+export function registerEvidenceIpc(deps: IpcDependencies): void {
+  const verifications = new WeakMap<WebFrameMain, Verification>()
   ipcMain.handle("evidence_discover", async (_event, request) =>
     discoverEvidence(request?.repository),
   )
+  ipcMain.handle("evidence_clear", ({ senderFrame }) => {
+    if (senderFrame) verifications.delete(senderFrame)
+  })
   ipcMain.handle(
     "evidence_verify",
-    async (_event, request: EvidenceRequest): Promise<EvidenceResult> => {
-      if (
-        !request ||
-        typeof request.repository !== "string" ||
-        !request.repository ||
-        typeof request.goalId !== "string" ||
-        !request.goalId ||
-        typeof request.commit !== "string" ||
-        (request.commit !== "" &&
-          !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(request.commit))
-      )
+    async ({ senderFrame }, request: EvidenceRequest) => {
+      if (!senderFrame) throw new Error("Invalid verification request")
+      if (!validRequest(request)) {
+        verifications.delete(senderFrame)
         throw new Error("Invalid verification request")
-      const args = [
-        "agent",
-        "verify",
-        `--from-git=${request.goalId}`,
-        "--require-delivered",
-        "--result-format=json",
-      ]
-      if (request.commit) args.push(`--require-commit=${request.commit}`)
-      args.push("--", request.repository)
-      const { promise, resolve, reject } =
-        Promise.withResolvers<EvidenceResult>()
-      const lines: string[] = []
-      void cli
-        .runStreaming(
-          args,
-          (line, stream) => {
-            if (stream === "stdout") lines.push(line)
-          },
-          (code) => {
-            try {
-              resolve(evidenceResult(lines.join("\n"), code, request))
-            } catch {
-              reject(new Error("Verification could not be completed"))
-            }
-          },
-        )
-        .catch(reject)
-      return promise
+      }
+      const checked: Verification = {
+        request,
+        exportable: false,
+        saving: false,
+      }
+      verifications.set(senderFrame, checked)
+      const result = await verifyEvidence(deps.cli, request)
+      checked.exportable =
+        result.status === "delivered" &&
+        isFullEvidenceCommit(request.commit) &&
+        isAbsolute(request.repository)
+      return result
     },
+  )
+  ipcMain.handle("evidence_bundle", (event, request: EvidenceRequest) =>
+    saveBundle(
+      deps,
+      () => {
+        const frame = event.senderFrame
+        return frame ? verifications.get(frame) : undefined
+      },
+      request,
+    ),
   )
 }

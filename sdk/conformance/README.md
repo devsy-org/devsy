@@ -1,6 +1,6 @@
 # SDK conformance cases
 
-`cases.json`, `setup-status.json`, `inbox-cases.json`, `discard-cases.json`,
+`cases.json`, `setup-status.json`, `agent-setup.json`, `inbox-cases.json`, `discard-cases.json`,
 `matrix.json` and `fork-cases.json` describe how the SDKs drive the `devsy` CLI.
 The Go, TypeScript and Python test suites run every case against a fake CLI, so a change
 to one SDK's behavior fails until the case and the other SDKs match it.

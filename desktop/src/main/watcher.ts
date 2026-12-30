@@ -3,6 +3,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { watch } from "chokidar"
 import type { BrowserWindow } from "electron"
+import type { WorkspaceJob } from "../shared/workspace-operation.js"
 import type { CliRunner } from "./cli.js"
 import type { DaemonClient } from "./daemon-client.js"
 import { mainLog } from "./logging.js"
@@ -46,6 +47,13 @@ export interface AgentTaskSink {
   forget: (context: string, workspace: string) => void
   retain: (context: string, workspaces: string[]) => void
   follow: (streaming: boolean) => void
+}
+
+export interface WorkspaceSnapshot {
+  revision: number
+  workspaces: Workspace[]
+  jobs: Record<string, WorkspaceJob>
+  loadError?: string
 }
 
 interface StreamStatus {
@@ -206,6 +214,8 @@ export class Watcher {
         break
       case "workspaceRemoved":
         this.streamed.delete(workspaceKey(event))
+        if (this.deps.state.updateWorkspaceStatus(event, "NotFound"))
+          this.broadcastWorkspaces()
         this.deps.agentTasks?.forget(event.context, event.id)
         this.schedulePoll(false)
         break
@@ -256,7 +266,17 @@ export class Watcher {
 
   private onStreamDown(): void {
     this.streamLive = false
+    let changed = false
+    for (const { workspace } of this.streamed.values()) {
+      changed =
+        this.deps.state.updateWorkspaceStatus(
+          workspace,
+          undefined,
+          "Workspace status stream disconnected",
+        ) || changed
+    }
     this.streamed.clear()
+    if (changed) this.broadcastWorkspaces()
     this.deps.agentTasks?.follow(false)
   }
 
@@ -476,9 +496,13 @@ export class Watcher {
       if (strict) throw error
       if (streamed !== this.streamed.get(key)) return false
       this.recordStatusFailure(key)
-      if (!streamed?.fallback || !streamed.workspace.statusError) return false
-      streamed.fallback.statusError = loadErrorMessage(error)
-      return this.applyStreamedStatus(streamed)
+      const message = loadErrorMessage(error)
+      if (streamed?.fallback) streamed.fallback.statusError = message
+      return this.deps.state.updateWorkspaceStatus(
+        workspace,
+        undefined,
+        message,
+      )
     }
   }
 
@@ -570,7 +594,7 @@ export class Watcher {
     this.send("workspaces-changed", this.workspaceSnapshot())
   }
 
-  workspaceSnapshot() {
+  workspaceSnapshot(): WorkspaceSnapshot {
     return {
       revision: ++this.workspaceRevision,
       workspaces: this.deps.state.workspaceList(),

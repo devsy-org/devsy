@@ -1,0 +1,254 @@
+[
+  {
+    "name": "guarded agent starts after setup",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "runId": "run-one", "timeoutMs": 1500 }
+    },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"running\",\"turn\":1}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "start",
+        "--task=Fix it",
+        "--agent=claude",
+        "--require-setup=run-one",
+        "--setup-timeout=1500ms",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "running",
+      "branch": "",
+      "deliveredTo": "",
+      "turn": 1
+    }
+  },
+  {
+    "name": "guarded agent checks once without a timeout",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "runId": "run-one" }
+    },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"running\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "start",
+        "--task=Fix it",
+        "--agent=claude",
+        "--require-setup=run-one",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "running",
+      "branch": "",
+      "deliveredTo": ""
+    }
+  },
+  {
+    "name": "setup refusal is not retried",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "runId": "run-one", "timeoutMs": 1500 }
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"setup_failed\",\"message\":\"setup refused\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "start",
+        "--task=Fix it",
+        "--agent=claude",
+        "--require-setup=run-one",
+        "--setup-timeout=1500ms",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": { "code": "setup_failed", "exitCode": 1 }
+  },
+  {
+    "name": "setup wait timeout is not retried",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "runId": "run-one", "timeoutMs": 1500 }
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"timeout\",\"message\":\"setup wait expired\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "start",
+        "--task=Fix it",
+        "--agent=claude",
+        "--require-setup=run-one",
+        "--setup-timeout=1500ms",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": { "code": "timeout", "exitCode": 1 }
+  },
+  {
+    "name": "old helper error is not retried",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "runId": "run-one" }
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"cli_too_old\",\"message\":\"old helper\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "start",
+        "--task=Fix it",
+        "--agent=claude",
+        "--require-setup=run-one",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": { "code": "cli_too_old", "exitCode": 1 }
+  },
+  {
+    "name": "empty setup rejected",
+    "operation": "agentStart",
+    "input": { "name": "ws", "task": "Fix it", "agent": "claude", "setup": {} },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "blank setup rejected",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "runId": "  " }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "latest setup rejected",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "runId": "latest" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "timeout requires run ID",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "timeoutMs": 1500 }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "negative setup timeout rejected",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "runId": "run-one", "timeoutMs": -1 }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "overflow setup timeout rejected",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude",
+      "setup": { "runId": "run-one", "timeoutMs": 9223372036855 }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  }
+]

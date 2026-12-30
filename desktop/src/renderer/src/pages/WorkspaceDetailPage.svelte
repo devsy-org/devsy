@@ -1120,7 +1120,17 @@ async function savePresentation() {
       <Tabs.Content value="activity" class="min-h-0 overflow-y-auto">
         {#if isRunning || ($agentTasks.context === workspace.context && $agentTasks.tasks.some((task) => task.workspace === id))}
           <div class="mt-4">
-            <BackgroundAgents workspaceId={id} context={workspace.context} running={isRunning} {agents} {linkedTask} compareSource={workspace.source?.localFolder ?? ""} />
+            <BackgroundAgents
+              workspaceId={id}
+              workspaceUid={workspace.uid}
+              context={workspace.context}
+              running={isRunning && !workspace.statusError}
+              operationPending={operationRunning}
+              operationKey={$workspaceJobs[id]?.commandId}
+              {agents}
+              {linkedTask}
+              compareSource={workspace.source?.localFolder ?? ""}
+            />
           </div>
         {/if}
         {#if isRunning && agents.length > 0}

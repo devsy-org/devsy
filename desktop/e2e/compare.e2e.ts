@@ -1,4 +1,4 @@
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ElectronApplication, Page } from "@playwright/test"
@@ -288,7 +288,7 @@ test.describe("Compare agents", () => {
     )
   })
 
-  test("places individual tries and retains placement after resume", async () => {
+  test("previews individual tries and retains placement after start and resume", async () => {
     writeFileSync(
       PROVIDERS_STATE,
       JSON.stringify({
@@ -320,6 +320,24 @@ test.describe("Compare agents", () => {
       page.getByLabel("Provider for codex-2").locator("option[value=remote]"),
     ).toHaveCount(1)
     await page.getByLabel("Provider for codex-2").selectOption("remote")
+    await page.getByLabel("Test command (optional)").fill("npm test")
+    const summary = page.getByRole("region", { name: "Launch summary" })
+    await expect(summary).toContainText("Workspaces: 2")
+    await expect(summary).toContainText("docker (1 reassigned)")
+    const preview = page.getByRole("button", { name: "Preview workspaces" })
+    await preview.focus()
+    await page.keyboard.press("Enter")
+    const targets = page.getByRole("list", { name: "Planned workspaces" })
+    await expect(targets.getByRole("listitem")).toHaveText([
+      "codex-1 on docker cmp-placement-codex-1",
+      "codex-2 on remote cmp-placement-codex-2",
+    ])
+    await expect(summary.getByRole("status")).toContainText(
+      "Up to 3 at once. Tests requested.",
+    )
+    await expect(preview).toBeFocused()
+    await expect(targets.getByRole("listitem").first()).toBeInViewport()
+    expect(existsSync(STATE)).toBe(false)
     await page.getByRole("button", { name: "Start comparison" }).click()
     await expect(page.locator('[data-candidate="codex-1"]')).toContainText(
       "Provider docker",
@@ -343,6 +361,57 @@ test.describe("Compare agents", () => {
     await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
       "2 of 2 ready to review",
     )
+  })
+
+  test("retries a failed preview and clears resolved workspaces after an edit in a narrow light window", async () => {
+    const previousTheme = await page.evaluate(() => {
+      const current = localStorage.getItem("devsy-theme")
+      localStorage.setItem("devsy-theme", "light")
+      return current
+    })
+    await open(page, "/compare")
+    await page.reload()
+    await page.setViewportSize({ width: 680, height: 600 })
+    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/)
+    await page.getByRole("button", { name: "New comparison" }).click()
+    const form = page.getByRole("form", { name: "New comparison" })
+    const source = form.getByLabel("Repository")
+    await source.fill("/not-a-repository")
+    await form.getByLabel("Task").fill("Fix the greeting")
+    await form.getByRole("button", { name: "Codex" }).click()
+    const preview = form.getByRole("button", { name: "Preview workspaces" })
+    await preview.click()
+    await expect(form.getByRole("alert")).toContainText("Not a git repository")
+    await expect(
+      form.getByRole("button", { name: "Start comparison" }),
+    ).toBeEnabled()
+    await source.fill("/repo")
+    await expect(form.getByRole("alert")).toHaveCount(0)
+    await form.getByLabel("Tries per agent").fill("8")
+    await preview.click()
+    const targets = form.getByRole("list", { name: "Planned workspaces" })
+    await expect(targets.getByRole("listitem")).toHaveCount(8)
+    await expect(targets).toContainText("cmp-fix-the-greeting-codex-8")
+    await expect(form.getByRole("status")).toContainText("No tests requested.")
+    await expect
+      .poll(() => form.evaluate((node) => node.scrollWidth - node.clientWidth))
+      .toBeLessThanOrEqual(1)
+    await preview.focus()
+    await page.keyboard.press("Tab")
+    await expect(form.getByRole("button", { name: "Cancel" })).toBeFocused()
+    await page.keyboard.press("Tab")
+    await expect(targets).toBeFocused()
+    await page.keyboard.press("End")
+    await expect
+      .poll(() => targets.evaluate((node) => node.scrollTop))
+      .toBeGreaterThan(0)
+    await form.getByLabel("Test command (optional)").fill("npm test")
+    await expect(targets).toHaveCount(0)
+    expect(existsSync(STATE)).toBe(false)
+    await page.evaluate((theme) => {
+      if (theme === null) localStorage.removeItem("devsy-theme")
+      else localStorage.setItem("devsy-theme", theme)
+    }, previousTheme)
   })
 
   test("stops a running comparison", async () => {

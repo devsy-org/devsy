@@ -64,11 +64,18 @@ export interface AgentTaskList {
   refreshFailed?: boolean
 }
 
+export interface AgentTaskSetupGuard {
+  context: string
+  workspaceUid: string
+  runId: string
+}
+
 export interface AgentTaskStartRequest {
   workspace: string
   task: string
   agent: string
   name: string
+  setup?: AgentTaskSetupGuard
 }
 
 const STATES: Record<AgentTaskStatus, { label: string; tone: CompareTone }> = {

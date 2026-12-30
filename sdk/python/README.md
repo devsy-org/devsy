@@ -66,6 +66,13 @@ answers its question, `agent_diff` shows what it changed and `agent_keep` keeps 
 result, with `branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
+To require a particular setup run, pass `setup=AgentSetupOptions(run_id=run_id,
+timeout_ms=30000)` to `agent_start` (import `AgentSetupOptions` from `devsy_sdk`).
+Omit `setup` for the previous unguarded behavior. The optional nonnegative timeout
+is in milliseconds; zero checks once. Use an exact run ID, not `latest`, and a
+CLI and workspace helper that support the setup gate. Failures, including an old
+helper or refused setup, are raised without retrying.
+
 `AgentTask.turn` is the observed turn number and `AgentTask.exit_code` is the
 agent process exit code. Both are `None` when the CLI does not report them.
 Check `status` before acting. A task can still need an answer when its

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from devsy_sdk import (
+    AgentSetupOptions,
     Client,
     Comparison,
     DevsyError,
@@ -41,6 +42,7 @@ def fork_cases() -> list[dict[str, Any]]:
 CASES = [
     *json.loads((CONFORMANCE / "cases.json").read_text()),
     *json.loads((CONFORMANCE / "setup-status.json").read_text()),
+    *json.loads((CONFORMANCE / "agent-setup.json").read_text()),
     *json.loads((CONFORMANCE / "inbox-cases.json").read_text()),
     *json.loads((CONFORMANCE / "startup-plan-cases.json").read_text()),
     *json.loads((CONFORMANCE / "discard-cases.json").read_text()),
@@ -260,7 +262,17 @@ OPERATIONS: dict[str, Operation] = {
         )
     ),
     "agentStart": lambda c, i, _: fields(
-        c.agent_start(i["name"], i.get("task", ""), i.get("agent", ""))
+        c.agent_start(
+            i["name"],
+            i.get("task", ""),
+            i.get("agent", ""),
+            setup=AgentSetupOptions(
+                run_id=i["setup"].get("runId", ""),
+                timeout_ms=i["setup"].get("timeoutMs", 0),
+            )
+            if "setup" in i
+            else None,
+        )
     ),
     "agentStatus": lambda c, i, _: [fields(each) for each in c.agent_status(i["name"])],
     "agentAnswer": lambda c, i, _: fields(

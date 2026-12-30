@@ -40,8 +40,13 @@ func (w transferWriter) send(size int64, payload io.Reader) error {
 	if _, err := fmt.Fprintf(w, "%d\n", size); err != nil {
 		return fmt.Errorf("write binary size: %w", err)
 	}
-	if _, err := io.CopyN(w, payload, size); err != nil {
+	var chunk [4096]byte
+	written, err := io.CopyBuffer(w, io.LimitReader(payload, size), chunk[:])
+	if err != nil {
 		return fmt.Errorf("write binary payload: %w", err)
+	}
+	if written != size {
+		return fmt.Errorf("write binary payload: %w", io.ErrUnexpectedEOF)
 	}
 	return nil
 }

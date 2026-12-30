@@ -50,17 +50,24 @@ func setupStatusArgs(name, runID string, timeout time.Duration) ([]string, error
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(runID) == "" || runID == "latest" {
-		return nil, errors.New("an exact run ID is required")
-	}
-	if timeout < 0 || timeout%time.Millisecond != 0 {
-		return nil, errors.New("wait timeout must be a nonnegative number of milliseconds")
+	if err := validateSetupRun(runID, timeout); err != nil {
+		return nil, err
 	}
 	args := []string{cmdWorkspace, "setup-status", "--run=" + runID}
 	if timeout > 0 {
 		args = append(args, "--timeout="+strconv.FormatInt(timeout.Milliseconds(), 10)+"ms")
 	}
 	return append(args, "--", name), nil
+}
+
+func validateSetupRun(runID string, timeout time.Duration) error {
+	if id := strings.TrimSpace(runID); id == "" || id == "latest" {
+		return errors.New("an exact run ID is required")
+	}
+	if timeout < 0 || timeout%time.Millisecond != 0 {
+		return errors.New("wait timeout must be a nonnegative number of milliseconds")
+	}
+	return nil
 }
 
 func readSetupVerdict(out []byte, runID string) *SetupVerdict {

@@ -13,6 +13,9 @@ import {
 const STATE = join(tmpdir(), "devsy-mock-agent.json")
 const UNREACHABLE = join(tmpdir(), "devsy-mock-agent-unreachable.json")
 const FAILED = join(tmpdir(), "devsy-mock-agent-failed")
+const SETUP_STARTS = join(tmpdir(), "devsy-mock-setup-starts.jsonl")
+const SETUP_PASSED = "66666666-6666-4666-8666-666666666666"
+const SETUP_DEFERRED_FAILURE = "77777777-7777-4777-8777-777777777777"
 
 function reset(): void {
   try {
@@ -23,6 +26,9 @@ function reset(): void {
   } catch {}
   try {
     unlinkSync(FAILED)
+  } catch {}
+  try {
+    unlinkSync(SETUP_STARTS)
   } catch {}
 }
 
@@ -174,6 +180,86 @@ test.describe("Background agents", () => {
     await page.screenshot({
       path: test.info().outputPath("inbox-refresh-recovered.png"),
     })
+  })
+
+  test("checks the exact retained setup run and keeps a refused draft", async () => {
+    writeFileSync(SETUP_STARTS, "")
+    await start()
+    await app?.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].setContentSize(800, 720),
+    )
+    await page.getByRole("link", { name: "Workspaces", exact: true }).click()
+    await page
+      .getByRole("button", { name: "test-workspace", exact: true })
+      .click()
+    await page.getByRole("tab", { name: "Activity" }).click()
+    await page.getByRole("button", { name: "New task" }).press("Enter")
+    const form = page.getByRole("form", { name: "New background task" })
+    const task = form.getByLabel("Task", { exact: true })
+    const command = form.getByLabel("Agent command")
+    const requireSetup = form.getByRole("checkbox", {
+      name: "Require a successful setup run",
+    })
+    const submit = form.getByRole("button", { name: "Start task" })
+    await expect(requireSetup).not.toBeChecked()
+    await task.fill("Check the greeting")
+    await form.getByRole("button", { name: "Own command" }).press("Enter")
+    await command.fill("my-agent")
+    await requireSetup.press("Space")
+    await expect(submit).toBeDisabled()
+
+    const picker = form.getByRole("combobox", { name: "Retained setup run" })
+    await expect(picker.locator("option")).toHaveCount(4)
+    await expect(picker).toHaveValue("")
+    await page.keyboard.press("Tab")
+    await expect(picker).toBeFocused()
+    await picker.selectOption(SETUP_DEFERRED_FAILURE)
+    const record = form.locator("dl")
+    await expect(record).toContainText(SETUP_DEFERRED_FAILURE)
+    await expect(form.getByText("succeeded", { exact: true })).toBeVisible()
+    await expect(form.getByText("partial", { exact: true })).toBeVisible()
+    await submit.press("Enter")
+    await expect(form.getByRole("alert")).toContainText(
+      "Required setup run did not pass: a setup hook failed",
+    )
+    await expect(task).toHaveValue("Check the greeting")
+    await expect(command).toHaveValue("my-agent")
+    await expect(requireSetup).toBeChecked()
+    await expect(picker).toHaveValue(SETUP_DEFERRED_FAILURE)
+    await expect(page.getByText("Which greeting should it use?")).toHaveCount(0)
+    await expect(form).toBeVisible()
+    expect(await page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(
+      810,
+    )
+    await submit.scrollIntoViewIfNeeded()
+    await page.screenshot({
+      path: test.info().outputPath("setup-guard-refused-narrow.png"),
+      animations: "disabled",
+    })
+
+    await picker.selectOption(SETUP_PASSED)
+    await expect(record).toContainText(SETUP_PASSED)
+    await requireSetup.scrollIntoViewIfNeeded()
+    await page.screenshot({
+      path: test.info().outputPath("setup-guard-selection-narrow.png"),
+      animations: "disabled",
+    })
+    await submit.press("Enter")
+    await expect(form).toHaveCount(0)
+    await expect(page.getByText("Which greeting should it use?")).toBeVisible()
+    expect(
+      readFileSync(SETUP_STARTS, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([
+      {
+        workspace: "test-workspace",
+        context: "default",
+        runId: SETUP_DEFERRED_FAILURE,
+      },
+      { workspace: "test-workspace", context: "default", runId: SETUP_PASSED },
+    ])
   })
 
   test("starts a task, answers it, reviews and keeps the change", async () => {

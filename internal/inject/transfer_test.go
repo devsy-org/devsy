@@ -6,6 +6,7 @@ import (
 	"io"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -58,6 +59,41 @@ func TestSlowTransferCanOutlastHandshake(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, executed)
 	require.Equal(t, "started\n", out.String())
+}
+
+func TestTransferProgressDuringSlowReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		payload := bytes.Repeat([]byte{42}, 128<<10)
+		in, out := io.Pipe()
+		defer func() { _ = in.Close() }()
+		const timeout = 500 * time.Millisecond
+		idle := time.AfterFunc(timeout, func() { _ = out.CloseWithError(context.DeadlineExceeded) })
+		defer idle.Stop()
+		writer := transferWriter{pipe: out, idle: idle, timeout: timeout}
+		result := make(chan error, 1)
+		go func() {
+			result <- writer.send(int64(len(payload)), bytes.NewReader(payload))
+			_ = out.Close()
+		}()
+		line, err := readDelimitedLine(in)
+		require.NoError(t, err)
+		require.Equal(t, strconv.Itoa(len(payload)), line)
+		var received bytes.Buffer
+		for received.Len() < len(payload) {
+			time.Sleep(50 * time.Millisecond)
+			_, err := io.CopyN(&received, in, 1024)
+			require.NoError(t, err)
+		}
+		require.NoError(t, <-result)
+		require.Equal(t, payload, received.Bytes())
+	})
+}
+
+func TestTransferRejectsShortPayload(t *testing.T) {
+	idle := time.NewTimer(time.Second)
+	defer idle.Stop()
+	writer := transferWriter{pipe: io.Discard, idle: idle, timeout: time.Second}
+	require.ErrorIs(t, writer.send(4, bytes.NewReader([]byte("abc"))), io.ErrUnexpectedEOF)
 }
 
 const canceledPhase = "canceled"

@@ -12,11 +12,15 @@ const mocks = vi.hoisted(() => ({
   pick: vi.fn(),
   discover: vi.fn(),
   verify: vi.fn(),
+  bundle: vi.fn(),
 }))
 vi.mock("$lib/ipc/commands.js", () => ({ openDirectoryDialog: mocks.pick }))
 vi.mock("$lib/ipc/bridge.js", () => ({
-  invoke: (channel: string, args: unknown) =>
-    channel === "evidence_discover" ? mocks.discover(args) : mocks.verify(args),
+  invoke: async (channel: string, args: unknown) => {
+    if (channel === "evidence_discover") return mocks.discover(args)
+    if (channel === "evidence_verify") return mocks.verify(args)
+    if (channel === "evidence_bundle") return mocks.bundle(args)
+  },
 }))
 
 import EvidencePage from "./EvidencePage.svelte"
@@ -99,5 +103,38 @@ describe("evidence page", () => {
     )
     await screen.findByText("/other")
     expect(screen.queryByText("Evidence matches · Delivered")).toBeNull()
+  })
+
+  it("does not show a late save result after editing and re-verifying", async () => {
+    mocks.pick.mockResolvedValue("/repo")
+    mocks.discover.mockResolvedValue({ goalIds: [] })
+    mocks.verify.mockResolvedValue({
+      status: "delivered",
+      outcome: "delivered",
+      problems: [],
+    })
+    const pending = Promise.withResolvers<unknown>()
+    mocks.bundle.mockReturnValue(pending.promise)
+    render(EvidencePage)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Choose repository" }),
+    )
+    await screen.findByText("/repo")
+    await fireEvent.input(screen.getByLabelText("Goal ID"), {
+      target: { value: "goal" },
+    })
+    const commit = screen.getByLabelText("Required full commit (optional)")
+    await fireEvent.input(commit, { target: { value: "a".repeat(40) } })
+    const verify = screen.getByRole("button", { name: "Verify evidence" })
+    await fireEvent.click(verify)
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Save private bundle" }),
+    )
+    await fireEvent.input(commit, { target: { value: "b".repeat(40) } })
+    await fireEvent.click(verify)
+    await screen.findByRole("button", { name: "Saving…" })
+    pending.resolve({ status: "saved", path: "/old.bundle" })
+    await screen.findByRole("button", { name: "Save private bundle" })
+    expect(screen.queryByText(/Saved private bundle to/)).toBeNull()
   })
 })

@@ -58,8 +58,7 @@ for (const surface of ["Inbox", "Activity"] as const) {
         name: "Discard",
         exact: true,
       })
-      if (surface === "Inbox") await expect(discard).toHaveCount(0)
-      else await expect(discard).toBeDisabled()
+      await expect(discard).toHaveCount(0)
       await section.getByRole("button", { name: "Review changes" }).click()
       await expect(section.getByText("+Hello")).toBeVisible()
       await expect(discard).toBeEnabled()
@@ -81,7 +80,7 @@ for (const surface of ["Inbox", "Activity"] as const) {
 }
 
 for (const failure of ["oldHelper", "large"] as const) {
-  test(`discard stays disabled when review is ${failure}`, async () => {
+  test(`discard stays hidden when review is ${failure}`, async () => {
     task({ [failure]: true })
     const { app, page } = await launchApp()
     try {
@@ -99,7 +98,7 @@ for (const failure of ["oldHelper", "large"] as const) {
       ).toBeVisible()
       await expect(
         section.getByRole("button", { name: "Discard" }),
-      ).toBeDisabled()
+      ).toHaveCount(0)
       expect(
         JSON.parse(readFileSync(file, "utf8"))[0].discarded,
       ).toBeUndefined()

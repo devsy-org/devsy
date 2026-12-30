@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -57,6 +58,12 @@ type AgentStartOptions struct {
 	WaitingExit int
 	LoginExit   int
 	Log         io.Writer
+	Setup       *AgentSetupOptions
+}
+
+type AgentSetupOptions struct {
+	RunID   string
+	Timeout time.Duration
 }
 
 type AgentAnswerOptions struct {
@@ -78,11 +85,31 @@ func (c *Client) AgentStart(ctx context.Context, opts AgentStartOptions) (*Agent
 	if opts.Task == "" || opts.Agent == "" {
 		return nil, errors.New("a task and an agent are required")
 	}
+	setup, err := agentSetupFlags(opts.Setup)
+	if err != nil {
+		return nil, err
+	}
 	args := append([]string{cmdAgent, "start"}, opts.flags()...)
+	args = append(args, setup...)
 	return c.agentTask(ctx, invocation{
 		args:   append(args, "--", opts.Workspace),
 		stderr: opts.Log,
 	})
+}
+
+func agentSetupFlags(setup *AgentSetupOptions) ([]string, error) {
+	if setup == nil {
+		return nil, nil
+	}
+	if err := validateSetupRun(setup.RunID, setup.Timeout); err != nil {
+		return nil, err
+	}
+	args := []string{"--require-setup=" + setup.RunID}
+	if setup.Timeout > 0 {
+		wait := strconv.FormatInt(setup.Timeout.Milliseconds(), 10) + "ms"
+		args = append(args, "--setup-timeout="+wait)
+	}
+	return args, nil
 }
 
 func (opts AgentStartOptions) flags() []string {

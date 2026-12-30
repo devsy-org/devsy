@@ -41,6 +41,8 @@ down when idle also waits for a working agent, for at most 12 hours.
 Run `devsy inbox` to see questions and problems first, then changes to review
 and work in progress. Limit the list to one workspace with `devsy inbox my-workspace`
 or to one group with `--group waiting`, `--group review` or `--group working`.
+For a question, replace `"..."` in the suggested answer command with your reply.
+Keep the question ID and context so the command cannot answer a different question.
 An earlier question stays visible even after a newer task starts. An older edit
 doesn't: the folder may have changed since that task finished. Check any workspace
 listed under **Not checked** separately. [JSON and MCP results](../automate-and-build/use-from-other-tools#find-agent-tasks).
@@ -113,7 +115,9 @@ devsy agent diff my-workspace fix --stat
 devsy agent review my-workspace fix --result-format text
 ```
 
-Read the diff, then set `review_id` to the printed Review ID. If someone edits the files or the task runs again, review it again. Diffs over 200 KiB have no review ID. Plain `keep` without the flag still takes the current files.
+Read the diff. For a completed change, text output checks whether this is still the newest task before offering commands to keep or discard it. Choose at most one. Discard undoes your edits since the task started, too. If the files or task change, review again. Diffs over 200 KiB have no review ID. Plain `keep` without the flag still takes the current files.
+
+To keep the result on a new branch, set `review_id` to the printed Review ID:
 
 ```sh
 devsy agent keep my-workspace fix --review-id="$review_id" --branch agent/login-fix
@@ -159,6 +163,8 @@ without the flag still discards the current changes.
 
 In Devsy 1.36.0 and later, open a running workspace and select **Activity**. Under **Background agents**, select **New task**, choose an agent that is already signed in inside the workspace, enter the task and select **Start task**.
 
+To check setup before starting, turn on **Require a successful setup run** and choose a retained run for this workspace. The picker shows the run ID, when it started, the start command result and whether its output was captured. Devsy checks the exact run, including deferred hooks. A running workspace or a successful start command alone does not mean setup passed. If Devsy refuses the start, your draft and selection stay in the form. You can choose a different run or turn off the requirement yourself. Devsy never switches runs or tries again without the requirement.
+
 **Inbox** lists active tasks under **Working**, all outstanding questions under **Waiting on you**, and changes you can review under **Ready to review**. You can use **Watch output** for a running task. To reply to a question, select one of its choices, or enter your answer and select **Send**. If another task is running in the workspace, wait for it to finish or stop it before replying.
 
 If a workspace cannot be reached, **Inbox** keeps its cached tasks visible as **Last known state**. Select **Refresh** to try again. Answers and task decisions stay unavailable until the task is current again. Review its latest question or changes before acting.
@@ -167,7 +173,11 @@ If the app cannot refresh the task list, **Inbox** shows a warning instead of tr
 
 To narrow **Inbox**, type part of a workspace name, question, error or task in the search box, or select one group: **Waiting on you**, **Ready to review**, **Working** or **Coming up**. The numbers on the group buttons and in the sidebar still count everything, and a filtered group shows how many of its items match. Select **All** to see every group again, or **Clear filters** when nothing matches. Filters reset when you switch context or leave **Inbox**.
 
-Select **Review changes** in **Inbox**. Focus moves to the task, workspace and turn you are reviewing. Read the diff before choosing **Keep** or **Discard**. **Back to queue** returns to the row without acting. Filtering the row out closes its review. On **Activity**, use **Keep changes** or **Discard** after reviewing.
+Select **Review changes** in **Inbox**. Focus moves to the task, workspace and turn you are reviewing. Read the diff before choosing **Keep** or **Discard**. **Back to queue** returns to the row without acting. Filtering the row out closes its review.
+
+On **Activity**, the newest task shows its status, turn and file changes above **Task history**. You can still answer older questions there. Named task links focus the matching task, even if it would normally be hidden. Select **Ask for changes** to continue a finished task.
+
+Only the newest task can be reviewed in **Activity**. **Review changes** moves focus to the task and turn above the diff. **Keep changes** and **Discard** appear only when a complete review is open and that action is available. **Back to task** closes the review without acting and returns focus to **Review changes**.
 
 If the changes have moved on or the action fails, review them again. Desktop cannot keep or discard a change if the review is incomplete, too large, or the workspace helper does not support reviewed decisions. Update Devsy or review the full change outside Desktop. Discarding also undoes edits you made in the workspace folder after the task started.
 

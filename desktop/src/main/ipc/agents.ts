@@ -3,9 +3,13 @@ import {
   type AgentTaskStartRequest,
   OWN_WAITING_EXIT,
 } from "../../shared/agent-tasks.js"
+import { validateRunExportRequest } from "../../shared/workspace-logs.js"
+import { workspaceJobBusy } from "../../shared/workspace-operation.js"
 import type { AgentTaskMonitor } from "../agent-tasks.js"
 import { trackEvent } from "../analytics.js"
 import type { CliRunner } from "../cli.js"
+import type { DaemonState } from "../state.js"
+import type { WorkspaceJobs } from "../workspace-jobs.js"
 
 const WORKSPACE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
 const TASK = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -27,6 +31,8 @@ const OUTPUT_LINES = 200
 export function registerAgentTaskIpc(
   cli: CliRunner,
   monitor: AgentTaskMonitor,
+  state: DaemonState,
+  jobs: WorkspaceJobs,
 ): void {
   const target = (args: Target): [string, string] => [
     checked(args.workspace, WORKSPACE),
@@ -48,19 +54,47 @@ export function registerAgentTaskIpc(
     "agent_task_start",
     async (_event, request: AgentTaskStartRequest) => {
       const [workspace, name] = target(request)
+      const setup =
+        request.setup === undefined
+          ? undefined
+          : validateRunExportRequest(request.setup)
+      if (setup) {
+        const current = state
+          .workspaceList()
+          .find((entry) => entry.id === workspace)
+        if (
+          !setup.workspaceUid ||
+          !current ||
+          current.uid !== setup.workspaceUid ||
+          current.statusError ||
+          (current.context ?? "default") !== setup.context ||
+          state.currentContext() !== setup.context ||
+          current.status?.toLowerCase() !== "running" ||
+          workspaceJobBusy(jobs.get(workspace))
+        )
+          throw new Error(
+            "The workspace or context changed. Check the workspace and select a setup run again.",
+          )
+      }
       trackEvent("agent_task_start", {})
       await after(
-        cli.runRaw([
-          "agent",
-          "start",
-          workspace,
-          `--name=${name}`,
-          `--task=${request.task}`,
-          `--agent=${request.agent}`,
-          ...(request.agent.includes("=")
-            ? [`--waiting-exit=${OWN_WAITING_EXIT}`]
-            : []),
-        ]),
+        cli.runRaw(
+          [
+            "agent",
+            "start",
+            workspace,
+            `--name=${name}`,
+            `--task=${request.task}`,
+            `--agent=${request.agent}`,
+            ...(setup
+              ? ["--context", setup.context, `--require-setup=${setup.runId}`]
+              : []),
+            ...(request.agent.includes("=")
+              ? [`--waiting-exit=${OWN_WAITING_EXIT}`]
+              : []),
+          ],
+          setup ? { allowUnlockPrompt: false } : undefined,
+        ),
       )
     },
   )

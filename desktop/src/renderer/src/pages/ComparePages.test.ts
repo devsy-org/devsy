@@ -12,6 +12,7 @@ import {
   compareKeep,
   compareList,
   compareMatrix,
+  comparePlan,
   compareStart,
   compareStatus,
 } from "$lib/ipc/commands.js"
@@ -21,6 +22,7 @@ import { providers, providersLoading } from "$lib/stores/providers.js"
 import type {
   CompareCheckResult,
   CompareMatrixResult,
+  ComparePlan,
   Comparison,
 } from "$shared/compare.js"
 import CompareDetailPage from "./CompareDetailPage.svelte"
@@ -31,6 +33,7 @@ vi.mock("$lib/ipc/commands.js", () => ({
   compareStatus: vi.fn(),
   compareCheck: vi.fn(),
   compareMatrix: vi.fn(),
+  comparePlan: vi.fn(),
   compareDiff: vi.fn(),
   compareStart: vi.fn(),
   compareKeep: vi.fn(),
@@ -146,6 +149,53 @@ describe("compare screens", () => {
     await waitFor(() =>
       expect(goto).toHaveBeenCalledWith("/compare/add-sales-tax"),
     )
+  })
+
+  it("ignores an older preview even when the form returns to the same inputs", async () => {
+    const stale = Promise.withResolvers<ComparePlan>()
+    const plan: ComparePlan = {
+      name: "fix-test",
+      source: "/repo",
+      tries: 1,
+      hasTests: false,
+      parallel: 3,
+      candidates: [
+        {
+          id: "codex",
+          agent: "codex",
+          try: 1,
+          workspace: "cmp-current",
+          provider: "docker",
+        },
+      ],
+    }
+    vi.mocked(comparePlan)
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce(plan)
+    render(ComparePage)
+    const task = await screen.findByLabelText("Task")
+    await fireEvent.input(task, { target: { value: "Fix test" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    const preview = screen.getByRole("button", { name: "Preview workspaces" })
+    await fireEvent.click(preview)
+    await screen.findByText("Checking workspace placement…")
+    await fireEvent.input(task, { target: { value: "Another task" } })
+    await fireEvent.input(task, { target: { value: "Fix test" } })
+    await fireEvent.click(preview)
+    await screen.findByText("cmp-current")
+    stale.resolve({
+      ...plan,
+      candidates: [{ ...plan.candidates[0], workspace: "cmp-stale" }],
+    })
+    await stale.promise
+    expect(screen.queryByText("cmp-stale")).toBeNull()
+    expect(screen.getByText("cmp-current")).toBeTruthy()
+    providers.set([])
+    await waitFor(() => expect(screen.queryByText("cmp-current")).toBeNull())
+    expect((screen.getByLabelText("Task") as HTMLTextAreaElement).value).toBe(
+      "Fix test",
+    )
+    expect(compareStart).not.toHaveBeenCalled()
   })
 
   it("shows each candidate, its warnings and its change", async () => {

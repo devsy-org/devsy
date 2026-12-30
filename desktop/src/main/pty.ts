@@ -30,6 +30,11 @@ interface PtyDeps {
   spawnPty?: typeof import("node-pty").spawn
 }
 
+interface SshSessionOptions {
+  diagnosticLogPath?: string
+  context?: string
+}
+
 export function sshTerminalArgs(workspaceId: string): string[] {
   return ["--log-level=error", "workspace", "ssh", workspaceId]
 }
@@ -85,11 +90,13 @@ export class PtyManager {
     workspaceId: string,
     cols: number,
     rows: number,
-    diagnosticLogPath?: string,
+    { diagnosticLogPath, context }: SshSessionOptions = {},
   ): string {
     const spawn = this.deps.spawnPty ?? requirePty().spawn
     const sessionId = crypto.randomUUID()
-    const proc = spawn(this.deps.binaryPath, sshTerminalArgs(workspaceId), {
+    const args = sshTerminalArgs(workspaceId)
+    if (context) args.push("--context", context)
+    const proc = spawn(this.deps.binaryPath, args, {
       name: "xterm-256color",
       cols,
       rows,

@@ -47,6 +47,7 @@ interface Input {
   directory?: string
   requestId?: string
   runId?: string
+  setup?: { runId: string; timeoutMs?: number }
   timeoutMs?: number
   requireTree?: string
   providers?: string[]
@@ -175,8 +176,8 @@ const operations = {
     poolFields(await client.poolWait(name, session, { timeoutMs })),
   poolWaitByRequest: async (client, { name, requestId = "", timeoutMs }) =>
     poolFields(await client.poolWaitByRequest(name, requestId, { timeoutMs })),
-  agentStart: async (client, { name, task = "", agent = "" }) =>
-    fields(await client.agentStart({ workspace: name, task, agent })),
+  agentStart: async (client, { name, task = "", agent = "", setup }) =>
+    fields(await client.agentStart({ workspace: name, task, agent, setup })),
   agentStatus: async (client, { name }) =>
     (await client.agentStatus(name)).map(fields),
   agentAnswer: async (client, { name, answer = "" }) =>
@@ -251,6 +252,7 @@ async function readCases(name: string): Promise<Case[]> {
 const cases = [
   ...(await readCases("cases.json")),
   ...(await readCases("setup-status.json")),
+  ...(await readCases("agent-setup.json")),
   ...(await readCases("inbox-cases.json")),
   ...(await readCases("startup-plan-cases.json")),
   ...(await readCases("discard-cases.json")),

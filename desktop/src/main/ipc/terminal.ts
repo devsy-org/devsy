@@ -5,6 +5,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { ipcMain } from "electron"
+import { canOpenTerminal } from "../../shared/terminal-destination.js"
 import type { IpcDependencies } from "./dependencies.js"
 
 interface SshKeyInfo {
@@ -34,18 +35,40 @@ export function registerTerminalIpc(deps: IpcDependencies) {
     "terminal_create_ssh",
     async (
       _event,
-      args: { workspaceId: string; cols: number; rows: number },
+      args: {
+        workspaceId: string
+        cols: number
+        rows: number
+        context?: string
+      },
     ) => {
+      if (args.context) {
+        const snapshot = deps.workspaceSnapshot?.()
+        const workspace = snapshot?.workspaces.find(
+          ({ id }) => id === args.workspaceId,
+        )
+        if (
+          snapshot?.loadError ||
+          state.currentContext() !== args.context ||
+          !canOpenTerminal(
+            workspace,
+            args.context,
+            snapshot?.jobs[args.workspaceId],
+          )
+        ) {
+          throw new Error(
+            "This workspace is no longer available in the active context.",
+          )
+        }
+      }
       const diagnosticLogPath = logStore.createDiagnosticLogPath(
-        state.workspaceContext(args.workspaceId),
+        args.context ?? state.workspaceContext(args.workspaceId),
         args.workspaceId,
       )
-      return deps.pty.createSshSession(
-        args.workspaceId,
-        args.cols,
-        args.rows,
+      return deps.pty.createSshSession(args.workspaceId, args.cols, args.rows, {
         diagnosticLogPath,
-      )
+        context: args.context,
+      })
     },
   )
 

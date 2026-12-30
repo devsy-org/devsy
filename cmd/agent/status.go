@@ -33,21 +33,22 @@ func describe(state *agenttask.State) string {
 	return batch.Printable(text)
 }
 
-func hint(ws string, state *agenttask.State) string {
+func (c *client) hint(ws string, state *agenttask.State) string {
 	switch state.Status {
 	case agenttask.StatusWaiting:
-		target := namedTaskFlags(ws, state)
-		if state.QuestionID != "" {
-			target += " " + shellescape.Quote(names.FlagValue(names.QuestionID, state.QuestionID))
-		}
-		return "answer with: devsy agent answer " + target + ` "..."`
+		return c.answerHint(ws, state.Name, state.QuestionID)
 	case agenttask.StatusInterrupted, agenttask.StatusStopped, agenttask.StatusFailed:
-		return "run it again with: devsy agent resume " + namedTaskFlags(ws, state)
+		return "run it again with: devsy agent resume " + namedTaskFlags(
+			ws,
+			state,
+		) + c.contextFlag()
 	case agenttask.StatusNoLogin:
 		return "sign in and run again: devsy agent resume " + namedTaskFlags(ws, state) +
-			" " + names.Flag(names.PassEnv) + " NAME"
+			" " + names.Flag(names.PassEnv) + " NAME" + c.contextFlag()
 	case agenttask.StatusDone:
-		return review(ws, state)
+		if taskGroup(state) == inboxReview {
+			return "review with: " + c.reviewCommand(ws, state.Name)
+		}
 	case agenttask.StatusRunning:
 	}
 	return ""
@@ -57,13 +58,26 @@ func namedTaskFlags(ws string, state *agenttask.State) string {
 	return shellescape.Quote(ws) + " " + shellescape.Quote(names.FlagValue(names.Name, state.Name))
 }
 
-func review(ws string, state *agenttask.State) string {
-	if state.Files == 0 || state.Discarded || state.Kept {
+func (c *client) contextFlag() string {
+	if c.context == "" {
 		return ""
 	}
-	return "review with: devsy agent review " + shellescape.Quote(ws) + " " +
-		shellescape.Quote(state.Name) +
-		"\n  Use the review ID with --review-id to keep or discard that task."
+	return " " + shellescape.Quote(names.FlagValue(names.Context, c.context))
+}
+
+func (c *client) answerHint(ws, task, question string) string {
+	if question == "" {
+		return "No question ID. Refresh the task before answering."
+	}
+	command := shellescape.QuoteCommand([]string{
+		ws, names.FlagValue(names.Name, task),
+		names.FlagValue(names.QuestionID, question),
+	})
+	return "answer with: devsy agent answer " + command + c.contextFlag() + ` "..."`
+}
+
+func (c *client) reviewCommand(ws, task string) string {
+	return "devsy agent review " + shellescape.QuoteCommand([]string{ws, task}) + c.contextFlag()
 }
 
 type View struct {
@@ -149,7 +163,7 @@ func (c *client) print(w io.Writer, views []View) error {
 	if isJSON {
 		return printJSON(w, views)
 	}
-	rows, notes := summarise(views)
+	rows, notes := c.summarise(views)
 	text := "No agent tasks."
 	if len(rows) > 0 {
 		text = strings.TrimRight(table.Render(
@@ -160,7 +174,7 @@ func (c *client) print(w io.Writer, views []View) error {
 	return err
 }
 
-func summarise(views []View) (rows [][]string, notes []string) {
+func (c *client) summarise(views []View) (rows [][]string, notes []string) {
 	var skipped []string
 	latest := map[string]bool{}
 	for _, view := range views {
@@ -173,8 +187,10 @@ func summarise(views []View) (rows [][]string, notes []string) {
 			batch.Printable(string(view.Status)), changes(view.State),
 			age(view.State), batch.Printable(note(view.State)),
 		})
-		if next := hint(view.Workspace, view.State); next != "" && !latest[view.Workspace] {
-			notes = append(notes, batch.Printable(view.Name)+": "+next)
+		if !latest[view.Workspace] || view.Status == agenttask.StatusWaiting {
+			if next := c.hint(view.Workspace, view.State); next != "" {
+				notes = append(notes, batch.Printable(view.Name+": "+next))
+			}
 		}
 		latest[view.Workspace] = true
 	}
@@ -194,7 +210,11 @@ func changes(state *agenttask.State) string {
 	case state.Files == 0:
 		return "none"
 	}
-	text := fmt.Sprintf("%d files +%d -%d", state.Files, state.Added, state.Removed)
+	unit := "files"
+	if state.Files == 1 {
+		unit = "file"
+	}
+	text := fmt.Sprintf("%d %s +%d -%d", state.Files, unit, state.Added, state.Removed)
 	if state.Kept {
 		text += ", kept"
 	}

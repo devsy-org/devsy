@@ -68,6 +68,24 @@ function finish(name, state) {
   save(current)
 }
 
+function plan(args, name, out) {
+  if (!args.includes("--result-format=json")) fail("Expected a JSON plan request")
+  if (load().comparisons[name]) fail("Choose a new comparison name")
+  const source = values(args, "--source")[0]
+  if (source === "/not-a-repository") fail("Not a git repository")
+  const tries = Number(values(args, "--tries")[0])
+  const provider = values(args, "--provider")[0]
+  const overrides = Object.fromEntries(values(args, "--candidate-provider").map((entry) => entry.split("=")))
+  const candidates = values(args, "--agent").flatMap((entry) => {
+    const agent = entry.split("=")[0]
+    return Array.from({ length: tries }, (_, index) => {
+      const id = tries === 1 ? agent : `${agent}-${index + 1}`
+      return { id, agent, try: index + 1, workspace: `cmp-${name}-${id}`, provider: overrides[id] ?? provider }
+    })
+  })
+  return out(JSON.stringify({ name, source: path.resolve(source), tries, hasTests: values(args, "--test-cmd").length > 0, parallel: 3, candidates }))
+}
+
 function run(args, name) {
   const state = load()
   if (state.comparisons[name]) {
@@ -120,7 +138,8 @@ function waitForFinish(name) {
 }
 
 module.exports = function compare(args, out) {
-  const [verb, name, candidate] = positionals(args)
+  const [verb, name, candidate] = positionals(args.filter((arg) => arg !== "--dry-run"))
+  if (verb === "run" && args.includes("--dry-run")) return plan(args, name, out)
   const state = load()
   if (verb === "run") return run(args, name)
   if (verb === "status") {

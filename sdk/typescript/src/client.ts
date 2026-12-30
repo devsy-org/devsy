@@ -204,6 +204,11 @@ export interface AgentReview {
   diff: string
 }
 
+export interface AgentSetupOptions {
+  runId: string
+  timeoutMs?: number
+}
+
 export interface AgentStartOptions extends CallOptions {
   workspace: string
   task: string
@@ -215,6 +220,7 @@ export interface AgentStartOptions extends CallOptions {
   waitingExit?: number
   loginExit?: number
   log?: Sink
+  setup?: AgentSetupOptions
 }
 
 export interface AgentAnswerOptions extends CallOptions {
@@ -1335,6 +1341,28 @@ function agentStartFlags(options: AgentStartOptions): string[] {
     ...(options.passEnv ?? []).map((value) => `--pass-env=${value}`),
     ...optional,
     ...(options.replace ? ["--replace"] : []),
+    ...agentSetupFlags(options.setup),
+  ]
+}
+
+function agentSetupFlags(setup: AgentSetupOptions | undefined): string[] {
+  if (setup === undefined) return []
+  const { runId, timeoutMs = 0 } = setup
+  if (
+    typeof runId !== "string" ||
+    !runId.trim() ||
+    runId.trim() === "latest" ||
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 0 ||
+    timeoutMs > 9223372036854
+  ) {
+    throw new Error(
+      "an exact setup run ID and nonnegative bounded timeout are required",
+    )
+  }
+  return [
+    `--require-setup=${runId}`,
+    ...(timeoutMs ? [`--setup-timeout=${timeoutMs}ms`] : []),
   ]
 }
 
