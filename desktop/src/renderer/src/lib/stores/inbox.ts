@@ -39,12 +39,21 @@ export interface InboxItem {
   action: string
   task?: AgentTask
   workspace?: Workspace
+  provider?: string
 }
 
 const UPCOMING_MS = 7 * 24 * 60 * 60 * 1000
 
 function comparisonItems(comparison: Comparison): InboxItem[] {
+  const names = comparison.candidates.map((candidate) =>
+    candidate.provider?.trim(),
+  )
+  const provider =
+    names.length > 0 && names.every((name) => name && name === names[0])
+      ? names[0]
+      : undefined
   const base = {
+    provider,
     key: `compare-${comparison.name}`,
     title: comparison.name,
     note: "Comparing agents",
