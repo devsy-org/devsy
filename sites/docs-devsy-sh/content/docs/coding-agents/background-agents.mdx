@@ -135,6 +135,17 @@ devsy branch merge agent/login-fix --into team/release
 your own uncommitted work from that moment. The discarded result stays
 recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`.
 
+To discard only the change you reviewed, use the ID from `agent review`:
+
+```sh
+devsy agent discard my-workspace fix --review-id=<review-id>
+```
+
+If the task runs again or the files change, review the change again. If the
+workspace helper is too old to check the ID, run `devsy workspace up my-workspace`
+to update it. Do not drop the flag to get past either error. Plain `discard`
+without the flag still discards the current changes.
+
 ## In the desktop app
 
 In Devsy 1.36.0 and later, open a running workspace and select **Activity**. Under **Background agents**, select **New task**, choose an agent that is already signed in inside the workspace, enter the task and select **Start task**.

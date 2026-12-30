@@ -25,6 +25,7 @@ func NewAgentTaskCmd() *cobra.Command {
 		agentTaskPollCmd(),
 		agentTaskNamedCmd("stop", agenttask.Store.Stop),
 		agentTaskNamedCmd("discard", agenttask.Store.Discard),
+		agentTaskDiscardReviewedCmd(),
 		agentTaskReviewCmd(),
 		agentTaskKeepCmd(),
 		agentTaskBundleCmd(),
@@ -155,6 +156,24 @@ func agentTaskPollCmd() *cobra.Command {
 	}
 	cmd.Flags().Int64Var(&offset, "offset", 0, "Output already read, in bytes")
 	cmd.Flags().DurationVar(&wait, "wait", 0, "How long to wait for new output")
+	return cmd
+}
+
+func agentTaskDiscardReviewedCmd() *cobra.Command {
+	var reviewID string
+	cmd := &cobra.Command{
+		Use:  agenttask.GuardedDiscard + " <name>",
+		Args: cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			state, err := store.DiscardReviewed(c.Context(), args[0], reviewID)
+			return agentTaskReply(agenttask.Reply{State: state}, err)
+		},
+	}
+	cmd.Flags().StringVar(&reviewID, "review-id", "", "Discard only the reviewed task and tree")
 	return cmd
 }
 

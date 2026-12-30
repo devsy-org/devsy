@@ -140,6 +140,20 @@ func (s Store) DiffStat(ctx context.Context, name string, out io.Writer) error {
 }
 
 func (s Store) Discard(ctx context.Context, name string) (*State, error) {
+	return s.discard(ctx, name, "")
+}
+
+func (s Store) DiscardReviewed(ctx context.Context, name, reviewID string) (*State, error) {
+	if strings.TrimSpace(reviewID) == "" {
+		return nil, errors.New("a review ID is required for guarded discard")
+	}
+	if err := ValidName(name); err != nil {
+		return nil, err
+	}
+	return s.discard(ctx, name, reviewID)
+}
+
+func (s Store) discard(ctx context.Context, name, reviewID string) (*State, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return nil, err
@@ -149,15 +163,27 @@ func (s Store) Discard(ctx context.Context, name string) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := discardable(state); err != nil || state.Discarded {
+	if err := discardable(state); err != nil {
 		return state, err
 	}
-	r := repo{dir: state.Dir}
-	after, err := r.snapshot(ctx, s.taskDir(state.Name))
+	result := taskSnapshot{state: state}
+	if state.Discarded {
+		return state, result.checkReview(reviewID)
+	}
+	result.tree, err = (repo{dir: state.Dir}).snapshot(ctx, s.taskDir(state.Name))
 	if err != nil {
 		return nil, err
 	}
-	if err := r.keepRef(ctx, state, after); err != nil {
+	if err := result.checkReview(reviewID); err != nil {
+		return nil, err
+	}
+	return s.finishDiscard(ctx, result)
+}
+
+func (s Store) finishDiscard(ctx context.Context, result taskSnapshot) (*State, error) {
+	state := result.state
+	r := repo{dir: state.Dir}
+	if err := r.keepRef(ctx, state, result.tree); err != nil {
 		return nil, err
 	}
 	if err := r.restore(ctx, state); err != nil {
@@ -228,17 +254,15 @@ func (s Store) Keep(ctx context.Context, name string, opts KeepOptions) (*State,
 	if err != nil {
 		return nil, err
 	}
-	if opts.ReviewID != "" && opts.ReviewID != result.id() {
-		return nil, errors.New(
-			"the task or its files changed after review; review the change again",
-		)
+	if err := result.checkReview(opts.ReviewID); err != nil {
+		return nil, err
 	}
 	return s.recordResult(ctx, result, opts.Branch)
 }
 
 func (s Store) recordResult(
 	ctx context.Context,
-	result keepSnapshot,
+	result taskSnapshot,
 	branch string,
 ) (*State, error) {
 	state, after := result.state, result.tree
