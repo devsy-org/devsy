@@ -304,16 +304,16 @@ func watchFollower(ctx context.Context, f *follower, result io.Writer) error {
 			return nil
 		}
 	}
-	return outcome(f.workspace, state)
+	return f.client.outcome(f.workspace, state)
 }
 
-func outcome(ws string, state *agenttask.State) error {
+func (c *client) outcome(ws string, state *agenttask.State) error {
 	line := fmt.Sprintf("Task %s: %s", state.Name, describe(state))
 	if state.Status == agenttask.StatusDone {
 		_, _ = fmt.Fprintln(os.Stderr, line)
 		return nil
 	}
-	if hint := hint(ws, state); hint != "" {
+	if hint := c.hint(ws, state); hint != "" {
 		line += "\n  " + hint
 	}
 	return &exitError{code: exitNotDone, text: line}

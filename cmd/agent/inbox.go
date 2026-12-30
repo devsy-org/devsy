@@ -97,7 +97,7 @@ func runInbox(cmd *cobra.Command, global *flags.GlobalFlags, workspace, group st
 	if asJSON {
 		return printJSON(cmd.OutOrStdout(), inbox)
 	}
-	return inbox.writeText(cmd.OutOrStdout())
+	return tasks.client.writeInbox(cmd.OutOrStdout(), inbox)
 }
 
 func (t *Tasks) Inbox(ctx context.Context, workspace, group string) (Inbox, error) {
@@ -164,11 +164,11 @@ func taskGroup(state *agenttask.State) string {
 	return ""
 }
 
-func (inbox Inbox) writeText(w io.Writer) error {
+func (c *client) writeInbox(w io.Writer, inbox Inbox) error {
 	var text strings.Builder
-	inbox.writeGroup(&text, inboxWaiting, "Waiting on you")
-	inbox.writeGroup(&text, inboxReview, "Ready to review")
-	inbox.writeGroup(&text, inboxWorking, "Working")
+	c.writeGroup(&text, inbox.Items, inboxWaiting, "Waiting on you")
+	c.writeGroup(&text, inbox.Items, inboxReview, "Ready to review")
+	c.writeGroup(&text, inbox.Items, inboxWorking, "Working")
 	if len(inbox.Items) == 0 {
 		text.WriteString("No matching agent tasks in checked workspaces.\n")
 	}
@@ -179,8 +179,9 @@ func (inbox Inbox) writeText(w io.Writer) error {
 	return err
 }
 
-func (inbox Inbox) writeGroup(text *strings.Builder, group, heading string) {
-	for _, item := range inbox.Items {
+func (c *client) writeGroup(text *strings.Builder, items []InboxItem, group, heading string) {
+	for i := range items {
+		item := &items[i]
 		if item.Group != group {
 			continue
 		}
@@ -189,10 +190,16 @@ func (inbox Inbox) writeGroup(text *strings.Builder, group, heading string) {
 			heading = ""
 		}
 		fmt.Fprintf(text, "  %s / %s  %s\n", item.Workspace, item.Name, item.summary())
+		switch {
+		case item.Status == agenttask.StatusWaiting:
+			fmt.Fprintln(text, "    "+c.answerHint(item.Workspace, item.Name, item.QuestionID))
+		case item.Group == inboxReview:
+			fmt.Fprintln(text, "    "+c.reviewCommand(item.Workspace, item.Name))
+		}
 	}
 }
 
-func (item InboxItem) summary() string {
+func (item *InboxItem) summary() string {
 	detail := item.Task
 	switch {
 	case item.Status == agenttask.StatusWaiting && item.Question != "":
@@ -200,13 +207,7 @@ func (item InboxItem) summary() string {
 	case item.Error != "":
 		detail = item.Error
 	case item.Group == inboxReview:
-		return fmt.Sprintf(
-			"+%d -%d  devsy agent review %s %s",
-			item.Added,
-			item.Removed,
-			item.Workspace,
-			item.Name,
-		)
+		return fmt.Sprintf("+%d -%d", item.Added, item.Removed)
 	}
 	return string(item.Status) + ": " + strings.Join(strings.Fields(detail), " ")
 }

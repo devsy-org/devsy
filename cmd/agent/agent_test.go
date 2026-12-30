@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	fixName   = "fix"
-	otherName = "other"
+	fixName     = "fix"
+	otherName   = "other"
+	teamContext = "team"
 )
 
 type fakeWorkspaces struct {
@@ -193,7 +194,7 @@ func TestStatusTableSaysWhatToDoNext(t *testing.T) {
 		`ask: answer with: devsy agent answer ws --name=ask --question-id=ask-1 "..."`,
 	)
 	assert.Contains(t, text, "fix: review with: devsy agent review other fix\n")
-	assert.Contains(t, text, "Use the review ID with --review-id to keep or discard that task.")
+	assert.Contains(t, text, "1 file +0 -0")
 	assert.NotContains(t, text, "devsy agent keep")
 	assert.NotContains(t, text, "devsy agent discard")
 	assert.NotContains(t, text, "older: review")
@@ -222,9 +223,34 @@ func TestNamedStatusHints(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.state.Name = fixName
-			assert.Equal(t, tc.want, hint("other workspace", &tc.state))
+			c, _ := testClient()
+			assert.Equal(t, tc.want, c.hint("other workspace", &tc.state))
 		})
 	}
+}
+
+func TestStatusRetainsEarlierQuestionsWithoutSuggestingUnguardedAnswers(t *testing.T) {
+	c, _ := testClient()
+	c.context = teamContext
+	var out bytes.Buffer
+	require.NoError(t, c.print(&out, []View{
+		{Workspace: "ws", State: &agenttask.State{Name: fixName, Status: agenttask.StatusDone}},
+		{
+			Workspace: "ws",
+			State: &agenttask.State{
+				Name:       "ask",
+				Status:     agenttask.StatusWaiting,
+				QuestionID: "q2",
+			},
+		},
+		{Workspace: "ws", State: &agenttask.State{Name: "old", Status: agenttask.StatusWaiting}},
+	}))
+	assert.Contains(
+		t,
+		out.String(),
+		"devsy agent answer ws --name=ask --question-id=q2 --context=team",
+	)
+	assert.NotContains(t, out.String(), "--name=old")
 }
 
 func TestStatusJSONHasNoTextHints(t *testing.T) {

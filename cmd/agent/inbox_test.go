@@ -39,9 +39,15 @@ func TestInboxShowsOlderQuestionsButNotOlderChanges(t *testing.T) {
 	require.Len(t, queue.Items, 3)
 	require.Equal(t, []string{secondWorkspace}, queue.Unreachable)
 	var text bytes.Buffer
-	require.NoError(t, queue.writeText(&text))
+	c := client{context: teamContext}
+	require.NoError(t, c.writeInbox(&text, queue))
+	require.Contains(
+		t,
+		text.String(),
+		"devsy agent answer one --name=ask --question-id=q2 --context=team",
+	)
 	require.Contains(t, text.String(), inboxQuestion)
-	require.Contains(t, text.String(), "devsy agent review one fix")
+	require.Contains(t, text.String(), "devsy agent review one fix --context=team")
 	require.Contains(t, text.String(), "Not checked: two")
 	require.NotContains(t, text.String(), "old")
 	filtered := selectInbox(views, inboxWaiting)
