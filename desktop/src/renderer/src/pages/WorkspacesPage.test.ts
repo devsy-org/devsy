@@ -14,6 +14,10 @@ import { workspaceLogRuns } from "$lib/ipc/commands.js"
 import { comparisonsReady } from "$lib/stores/comparisons.js"
 import { activeContext, contextsLoading } from "$lib/stores/contexts.js"
 import {
+  recordHookFailure,
+  resetWorkspaceHealth,
+} from "$lib/stores/workspace-health.js"
+import {
   defaultWorkspaceView,
   workspaceView,
 } from "$lib/stores/workspace-view.js"
@@ -45,12 +49,30 @@ const search = () => screen.getByPlaceholderText(/^Search by name/)
 
 afterEach(() => {
   cleanup()
+  resetWorkspaceHealth()
   workspaces.set([])
   workspacesLoadError.set("")
   workspaceView.set(defaultWorkspaceView)
 })
 
 describe("WorkspacesPage filters", () => {
+  it("keeps normal actions available alongside failed setup output", async () => {
+    show()
+    recordHookFailure(
+      { id: "api" },
+      {
+        runId: "11111111-1111-4111-8111-111111111111",
+        invocationId: "a1111111-0000-4000-8000-000000000001",
+        hook: "postCreateCommand",
+      },
+    )
+    expect(
+      await screen.findByRole("button", { name: "View setup output for api" }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Open terminal in api" }),
+    ).toBeTruthy()
+  })
   it("shows only running workspaces on request", async () => {
     show()
     await fireEvent.click(screen.getByRole("button", { name: "1 Running" }))
