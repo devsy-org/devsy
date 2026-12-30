@@ -53,6 +53,21 @@ set, and with no input.
 | `--parallel` | Candidates that run at once, 3 by default, up to 16 |
 | `--timeout` | Time limit for each candidate, 1 hour by default |
 | `--keep-workspaces` | Keeps each workspace so you can look inside |
+| `--candidate-provider candidate=provider` | Runs one candidate on a provider in the current context. Repeat for other candidates |
+
+Candidates without a mapping use `--provider` if supplied, or the current
+context's default provider. With `--tries`, use the full candidate ID, including
+the try number. For example, if you have providers named `docker` and `remote`:
+
+```sh
+devsy agent compare run fix-login --task "Fix the login redirect" \
+  --agent claude --tries 3 --provider docker \
+  --candidate-provider claude-2=remote
+```
+
+Here `claude-2` runs on `remote`; `claude-1` and `claude-3` run on `docker`.
+Devsy rejects malformed mappings, unknown candidate or provider names, and more
+than one mapping for the same candidate before starting any workspaces.
 
 Ignored files, such as `.env` and `node_modules`, are not copied.
 
@@ -65,7 +80,7 @@ devsy agent compare diff fix-login claude-1 claude-2
 devsy agent compare keep fix-login claude-2
 ```
 
-`status` shows each candidate's state, size of change, test result, and time.
+`status` shows each candidate's provider, state, size of change, test result, and time.
 Under the table it lists the files each one changed and what deserves a closer
 look, such as deleted tests or new dependencies. Devsy does not pick a winner.
 
@@ -98,6 +113,8 @@ The command runs again in the same copy, with the answer on its input and in
 `devsy agent compare stop fix-login` stops a run from another terminal. It does not
 work on Windows. After a cancel or a crash, `devsy agent compare run fix-login` runs
 the unfinished candidates again. Add `--retry-failed` to run failed ones too.
+Devsy saves the provider for each candidate, so you don't pass the mappings
+again when you answer, resume, or delete a comparison.
 
 If Docker or the workspace stops before a change is saved, `status` shows `not
 saved` and Devsy keeps the copy. Start Docker again and run
@@ -119,7 +136,8 @@ The built-in agents don't report that they are waiting for an answer. To have yo
 
 On a workspace made from a local folder, open **Activity** and select **Give several the same task and compare** under **Coding agents**. Devsy fills in the folder for you.
 
-The desktop app does not yet offer `--trust-repository`, `--pass-env`, secrets, or a time limit. Use the command line for those.
+Use the command line to choose a provider for each candidate. The desktop app
+also does not yet offer `--trust-repository`, `--pass-env`, secrets, or a time limit.
 
 ## Projects that pin a port or a name
 

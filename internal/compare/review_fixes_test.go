@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -108,6 +109,11 @@ func TestChangeLostToAnOutageIsSavedWithoutRunningTheAgentAgain(t *testing.T) {
 	opts.TestCommand = "test -f done.txt"
 	c, err := New("outage", opts)
 	require.NoError(t, err)
+	state(t, c, writerAgent).Provider = "recovery-provider"
+	f.runner.Workspaces = func(provider string) batch.Workspaces {
+		assert.Equal(t, "recovery-provider", provider)
+		return f.workspaces
+	}
 	f.runner.Progress = func(_ Candidate, step string) {
 		if step == runningAgent {
 			f.workspaces.setDownAfterAgent()

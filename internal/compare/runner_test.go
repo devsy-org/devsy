@@ -28,7 +28,10 @@ type localWorkspaces struct {
 	dropping      bool
 }
 
-var errDown = errors.New("cannot connect to the Docker daemon")
+var (
+	errDown          = errors.New("cannot connect to the Docker daemon")
+	errTestWorkspace = errors.New("workspace never started on this provider")
+)
 
 func (w *localWorkspaces) Up(_ context.Context, request batch.UpRequest) error {
 	w.mu.Lock()
@@ -50,6 +53,9 @@ func (w *localWorkspaces) Exec(ctx context.Context, id string, streams batch.Str
 	w.mu.Unlock()
 	if down {
 		return errDown
+	}
+	if dir == "" {
+		return errTestWorkspace
 	}
 	if w.slowSnapshots > 0 && streams.Script == batch.SnapshotScript {
 		select {
@@ -133,7 +139,10 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	workspaces := &localWorkspaces{dirs: map[string]string{}}
 	return &fixture{
-		runner:     &Runner{Store: Store{Root: t.TempDir()}, Workspaces: workspaces},
+		runner: &Runner{
+			Store:      Store{Root: t.TempDir()},
+			Workspaces: func(string) batch.Workspaces { return workspaces },
+		},
 		workspaces: workspaces,
 		source:     sourceRepo(t),
 	}

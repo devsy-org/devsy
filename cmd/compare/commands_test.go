@@ -1,10 +1,16 @@
 package compare
 
 import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/compare"
+	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,12 +38,50 @@ func execute(t *testing.T, args ...string) error {
 func TestResumeRefusesFlagsThatDescribeTheTask(t *testing.T) {
 	saved(t)
 
-	err := execute(t, "run", "demo", "--task", "other", "--tries", "2", "--parallel", "1")
+	err := execute(t, "run", "demo", "--task", "other", "--tries", "2", "--parallel", "1",
+		"--candidate-provider", "a=docker")
 
 	require.ErrorContains(t, err, "already exists")
 	require.ErrorContains(t, err, "--task")
 	require.ErrorContains(t, err, "--tries")
+	require.ErrorContains(t, err, "--candidate-provider")
 	assert.NotContains(t, err.Error(), "--parallel")
+}
+
+func TestStatusShowsProviderForEachTry(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(config.EnvHome, home)
+	configFile := filepath.Join(home, "config.yaml")
+	t.Setenv(config.EnvConfig, configFile)
+	require.NoError(t, os.WriteFile(configFile, []byte(`contexts: {default: {defaultProvider: local}}`), 0o600))
+	pm := config.NewReadOnlyPathManager()
+	providerDir, err := pm.ProviderDir("default", "remote")
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(providerDir, 0o700))
+	manifest := []byte(`{"name":"remote","exec":{"command":["true"]}}`)
+	require.NoError(t, os.WriteFile(filepath.Join(providerDir, provider.ProviderConfigFile), manifest, 0o600))
+
+	s, err := newSession(&flags.GlobalFlags{ResultFormat: "json"})
+	require.NoError(t, err)
+	c, err := compare.New("placement", compare.Options{
+		Task: "task", Agents: []compare.Agent{{Name: "try", Command: "true"}},
+		Tries: 3, Parallel: 1, Timeout: compare.DefaultTimeout,
+	})
+	require.NoError(t, err)
+	cmd := runCmd{placements: []string{"try-2=remote", "try-3=remote"}}
+	require.NoError(t, cmd.applyPlacements(c))
+	require.NoError(t, s.resolvePlacements(c))
+	require.NoError(t, s.store.Save(c))
+	loaded, err := s.store.Load(c.Name)
+	require.NoError(t, err)
+	var out bytes.Buffer
+	require.NoError(t, s.print(&out, loaded))
+	var decoded compare.Comparison
+	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
+	require.Len(t, decoded.Candidates, 3)
+	assert.Equal(t, "local", decoded.Candidates[0].Provider)
+	assert.Equal(t, "remote", decoded.Candidates[1].Provider)
+	assert.Equal(t, "remote", decoded.Candidates[2].Provider)
 }
 
 func TestDeleteKeepsUnkeptChangesUnlessForced(t *testing.T) {
