@@ -84,6 +84,27 @@ test.describe("Compare agents", () => {
     app = undefined
   })
 
+  test("rechecks a reviewed candidate only when requested", async () => {
+    await start(page, "Recheck change")
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "0 of 2 finished",
+    )
+    release()
+    await expect(page.locator('[data-slot="diff-view"]')).toContainText("Hello")
+    const form = page.getByRole("form", { name: "Recheck candidate" })
+    await form.getByLabel("Provider").selectOption({ index: 1 })
+    await form.getByLabel("Test command").fill("npm test")
+    await form.getByRole("button", { name: "Run recheck" }).click()
+    await expect(form.getByRole("status")).toContainText("Passed on")
+    await form.getByLabel("Test command").fill("npm run check")
+    await expect(form.getByRole("status")).toHaveCount(0)
+    expect(
+      mockState().comparisons["recheck-change"].candidates.every(
+        (entry) => !entry.branch,
+      ),
+    ).toBe(true)
+  })
+
   test("starts a comparison, shows the change and keeps one result", async () => {
     await start(page, "Say hello")
     await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
