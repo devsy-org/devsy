@@ -146,6 +146,16 @@ request are all results. For a waiting task, read `question` and pass
 Aborting `signal` stops the wait without stopping the agent. The CLI must
 support JSON output from `devsy agent wait`.
 
+## Discard a reviewed change
+
+After showing the review and obtaining explicit approval to discard, call
+`await client.agentDiscardReviewed(workspace, { name, reviewId: review.id })`
+with a nonblank review ID. The `AgentDiscardReceipt` confirms the same workspace
+and named task were discarded. A stale review, an old helper or an invalid
+receipt throws an error; the SDK never retries without the guard. Review again and
+obtain new approval if the task or its files changed. This needs JSON
+`devsy agent discard --review-id` support.
+
 ## Keep a reviewed change
 
 `await client.agentReview(workspace, name)` returns an `AgentReview` with the

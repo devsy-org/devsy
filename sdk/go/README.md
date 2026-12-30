@@ -155,6 +155,16 @@ returns the CLI error without retrying. `AgentKeep` remains unguarded.
 This flow requires a CLI that supports JSON `devsy agent review` and
 `devsy agent keep --review-id`.
 
+## Discard a reviewed change
+
+After displaying the review and obtaining explicit approval to discard, call
+`client.AgentDiscardReviewed(ctx, workspace, name, *review.ID)`. It requires a
+nonblank review ID and returns an `AgentDiscardReceipt` only when the CLI
+confirms the same workspace and task were discarded. A stale review, an old
+helper or an invalid receipt is an error; the SDK never retries without the guard.
+Review again and obtain new approval if the task or its files changed. This needs
+JSON `devsy agent discard --review-id` support.
+
 ## Inspect a local pool
 
 `client.PoolList(ctx, "builds")` returns `Sessions` in CLI order and a `Truncated`

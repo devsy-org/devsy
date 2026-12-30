@@ -141,6 +141,16 @@ are all results. For a waiting task, read `question` and pass `question_id` to
 timeout is in seconds and stops the wait without stopping the agent. The CLI
 must support JSON output from `devsy agent wait`.
 
+## Discard a reviewed change
+
+After showing the review and obtaining explicit approval to discard, call
+`client.agent_discard_reviewed(workspace, name, review_id=review.id)` with a
+nonblank review ID. The `AgentDiscardReceipt` confirms the same workspace and
+named task were discarded. A stale review, an old helper or an invalid receipt
+raises an error; the SDK never retries without the guard. Review again and obtain
+new approval if the task or its files changed. This needs JSON
+`devsy agent discard --review-id` support.
+
 ## Keep a reviewed change
 
 `client.agent_review(workspace, name)` returns an `AgentReview` with the named

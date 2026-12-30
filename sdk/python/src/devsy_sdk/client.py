@@ -111,6 +111,13 @@ class AgentTask:
 
 
 @dataclass(frozen=True)
+class AgentDiscardReceipt:
+    workspace: str
+    name: str
+    discarded: bool
+
+
+@dataclass(frozen=True)
 class AgentReviewState:
     name: str
     status: str
@@ -611,6 +618,28 @@ class Client:
             *_keep_target(workspace, name, branch, source),
         ]
         return self._agent_task(Invocation(args, timeout))
+
+    def agent_discard_reviewed(
+        self, workspace: str, name: str, *, review_id: str, timeout: float | None = None
+    ) -> AgentDiscardReceipt:
+        _check_name(workspace)
+        _check_name(name)
+        if not isinstance(review_id, str) or not review_id.strip():
+            raise ValueError("a review ID is required")
+        args = ["agent", "discard", f"--review-id={review_id}", "--", workspace, name]
+        reply = json.loads(self._call(args, timeout))
+        if (
+            not isinstance(reply, list)
+            or len(reply) != 1
+            or not isinstance(reply[0], dict)
+            or reply[0].get("workspace") != workspace
+            or reply[0].get("name") != name
+            or reply[0].get("discarded") is not True
+        ):
+            raise ValueError(
+                "devsy: invalid discard receipt for the requested agent task"
+            )
+        return AgentDiscardReceipt(workspace=workspace, name=name, discarded=True)
 
     def _agent_task(self, invocation: Invocation) -> AgentTask:
         outcome = self._invoke(invocation)
