@@ -59,6 +59,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   registerTerminalIpc(deps)
   registerAppIpc(deps, secretSession)
   registerCompareIpc(deps)
+  registerForkIpc(deps, secretDocumentURL)
   registerEvidenceIpc(deps)
   registerPoolIpc(deps)
   registerWslIpc(deps)
