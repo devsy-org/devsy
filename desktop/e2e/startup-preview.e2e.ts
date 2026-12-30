@@ -19,6 +19,12 @@ test("previews local startup without creating a workspace and clears changed inp
     await expect(preview).toContainText("host")
     await expect(preview).toContainText("NET_ADMIN")
     await expect(preview).toContainText("8gb")
+    await expect(
+      preview.getByRole("region", { name: "Before connection" }),
+    ).toContainText("initializeCommand")
+    await expect(
+      preview.getByRole("region", { name: "After connection" }),
+    ).toContainText("postStartCommand")
     await expect(preview).toContainText("postCreateCommand")
     await expect(preview).toContainText("After connection")
     await expect(preview).toContainText("Source: image")

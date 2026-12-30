@@ -560,17 +560,14 @@ let namesInvalid = $derived(
     (resolvedIdInvalid || nameConflict || presentationInvalid),
 )
 let namesShown = $derived(namesOpen || namesInvalid)
+let agentSummary = $derived(chosenAgents.map((agent) => agent.name).join(", "))
 let editorSummary = $derived(
-  [
-    selectedIde === "none" ? "No editor" : ideLabel,
-    chosenAgents.map((agent) => agent.name).join(", "),
-  ]
+  [selectedIde === "none" ? "No editor" : ideLabel, agentSummary]
     .filter(Boolean)
     .join(", "),
 )
 let canCreate = $derived(
-  !!selectedProvider &&
-    initializedProviders.length > 0 &&
+  initializedProviders.some((provider) => provider.name === selectedProvider) &&
     primarySourceValue !== "" &&
     !sourceHasSpaces &&
     !resolvedIdInvalid &&
@@ -579,7 +576,8 @@ let canCreate = $derived(
 )
 
 $effect(() => {
-  if (!open || selectedProvider) return
+  if (!open || initializedProviders.some((p) => p.name === selectedProvider))
+    return
   if (initializedProviders.length === 1) {
     selectedProvider = initializedProviders[0].name
     return
@@ -1280,15 +1278,16 @@ function focusSource(event: Event) {
     <Dialog.Header class="border-b px-6 pt-5 pb-3 text-left">
       <Dialog.Title class="text-xl font-semibold tracking-tight">Create workspace</Dialog.Title>
       <Dialog.Description class="mt-1 text-sm text-muted-foreground">
-        Point at a repository, folder or image.
+        {#if currentStep === "form"}Choose a source and check where it will run.{:else}Follow setup for {resolvedId}.{/if}
       </Dialog.Description>
     </Dialog.Header>
 
     <!-- Step content -->
     <div class="flex-1 overflow-y-auto px-6 pb-6 {currentStep === 'launch' ? 'pt-6' : 'pt-4'}">
       {#if currentStep === "form"}
-        <div class="space-y-5">
+        <div class="space-y-4">
           <ToggleGroup.Root
+            aria-label="Workspace source"
             type="single"
             variant="outline"
             value={sourceType}
@@ -1299,11 +1298,11 @@ function focusSource(event: Event) {
               <ToggleGroup.Item
                 value={source.value}
                 aria-label={source.label}
-                class="h-auto flex-col gap-1 py-3 data-[state=on]:border-primary data-[state=on]:bg-primary/5 data-[state=on]:text-primary"
+                title={source.hint}
+                class="h-auto gap-2 px-2 py-2 data-[state=on]:border-violet-500/60 data-[state=on]:bg-violet-500/10 data-[state=on]:text-violet-800 dark:data-[state=on]:text-violet-300"
               >
-                <source.icon class="h-5 w-5" />
-                <span class="text-sm font-medium">{source.label}</span>
-                <span class="text-xs text-muted-foreground">{source.hint}</span>
+                <source.icon class="hidden size-4 shrink-0 sm:block" />
+                <span class="text-sm font-medium whitespace-normal">{source.label}</span>
               </ToggleGroup.Item>
             {/each}
           </ToggleGroup.Root>
@@ -1331,8 +1330,8 @@ function focusSource(event: Event) {
               {@render recentSection("Recent repositories", repoUrl)}
 
               <div class="space-y-2" data-testid="quick-start">
-                <h3 class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Quick Start Templates</h3>
-                <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <h3 class="text-xs font-medium text-muted-foreground">Quick Start Templates</h3>
+                <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {#each TEMPLATES as template (template.name)}
                     <button
                       type="button"
@@ -1451,7 +1450,7 @@ function focusSource(event: Event) {
 
           {#if initializedProviders.length !== 1}
             <section aria-labelledby="workspace-provider-title" class="space-y-2">
-              <h2 id="workspace-provider-title" class="font-mono text-xs uppercase tracking-wider text-muted-foreground">Runs on</h2>
+              <h2 id="workspace-provider-title" class="text-sm font-medium">Runs on</h2>
           {#if initializedProviders.length === 0}
             <Alert.Root variant="destructive">
               <AlertCircle class="h-4 w-4" />
@@ -1522,11 +1521,11 @@ function focusSource(event: Event) {
             </Alert.Root>
           {/if}
 
-          <div class="divide-y border-y">
+          <div class="divide-y rounded-lg border px-3">
             <div>
               <button type="button" class="flex w-full items-center justify-between gap-3 py-3 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-expanded={editorOpen} onclick={() => (editorOpen = !editorOpen)}>
                 <span class="font-medium">Editor and agents</span>
-                <span class="flex items-center gap-2 text-muted-foreground">{editorSummary}<ChevronDown class="size-4 {editorOpen ? 'rotate-180' : ''}" aria-hidden="true" /></span>
+                <span class="flex min-w-0 items-center gap-2 text-muted-foreground"><span class="truncate">{editorSummary}</span><ChevronDown class="size-4 shrink-0 {editorOpen ? 'rotate-180' : ''}" aria-hidden="true" /></span>
               </button>
               {#if editorOpen}
                 <div class="space-y-4 pb-4">
@@ -1753,10 +1752,20 @@ function focusSource(event: Event) {
     {#if currentStep !== "launch"}
       <footer
         aria-label="Workspace creation actions"
-        class="flex shrink-0 justify-between gap-2 border-t bg-popover px-6 py-4"
+        class="shrink-0 border-t bg-popover px-4 py-3 sm:px-6"
       >
-        <Button variant="outline" onclick={() => handleOpenChange(false)}>Cancel</Button>
-        <Button disabled={!canCreate} onclick={create}>Create</Button>
+        <dl aria-label="Launch summary" class="mb-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
+          {#each [{ label: "Workspace ID", value: resolvedId || "Choose a source" }, { label: "Provider", value: selectedProvider || "Choose a provider" }, { label: "Editor", value: selectedIde === "none" ? "None" : ideLabel }, { label: "Agents", value: agentSummary || "None" }] as field (field.label)}
+            <div class="min-w-0">
+              <dt class="text-muted-foreground">{field.label}</dt>
+              <dd class="truncate font-medium" title={field.value}>{field.value}</dd>
+            </div>
+          {/each}
+        </dl>
+        <div class="flex justify-between gap-2">
+          <Button variant="outline" onclick={() => handleOpenChange(false)}>Cancel</Button>
+          <Button disabled={!canCreate} onclick={create}>Create</Button>
+        </div>
       </footer>
     {/if}
   </Dialog.Content>

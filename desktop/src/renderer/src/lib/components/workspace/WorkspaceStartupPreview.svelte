@@ -63,14 +63,21 @@ async function preview() {
       <div>
         <h4 class="font-medium">Startup timeline</h4>
         <p class="mt-1 text-xs text-muted-foreground">Wait for: {plan.waitFor}. Command contents are not shown.</p>
-        <ol class="mt-2 divide-y rounded-lg border bg-background">
-          {#each plan.lifecycle as step (step.name)}
-            <li class="flex flex-wrap justify-between gap-x-3 px-3 py-2 text-xs">
-              <span class="font-medium">{step.name} <span class="font-normal text-muted-foreground">· {step.location}</span></span>
-              <span class="text-muted-foreground">{step.declared ? "Declared" : "Not declared"} · {step.beforeConnection ? "Before connection" : "After connection"}</span>
-            </li>
+        <div class="mt-2 grid gap-3 sm:grid-cols-2">
+          {#each [{ label: "Before connection", before: true }, { label: "After connection", before: false }] as phase (phase.label)}
+            <section class="rounded-lg border bg-background p-3" aria-label={phase.label}>
+              <h5 class="text-xs font-semibold">{phase.label}</h5>
+              <ol class="mt-2 divide-y">
+                {#each plan.lifecycle.filter((step) => step.beforeConnection === phase.before) as step (step.name)}
+                  <li class="py-2 text-xs">
+                    <span class="font-medium">{step.name}</span>
+                    <span class="block text-muted-foreground">{step.location} · {step.declared ? "Declared" : "Not declared"}</span>
+                  </li>
+                {/each}
+              </ol>
+            </section>
           {/each}
-        </ol>
+        </div>
       </div>
     </div>
   {/if}
