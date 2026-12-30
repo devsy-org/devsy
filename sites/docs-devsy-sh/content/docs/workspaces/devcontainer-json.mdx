@@ -176,6 +176,10 @@ With the SSH provider, the variable in `${localEnv:NAME}` must reach the remote 
    devsy workspace up <GITHUB-REPOSITORY-URL> --provider ssh --ide=none
    ```
 
+## Port attributes from an image
+
+For each `portsAttributes` key, the last declaration replaces the entire object. For example, setting a `label` for `8080` replaces the image's protocol for `8080` too. Include `protocol` in your entry to retain it. Other port keys stay unchanged. `otherPortsAttributes` is also replaced as one object. Workspace overlays take precedence over project and image declarations.
+
 ## Reserved labels
 
 Devsy owns the following labels in the explicit label maps it sends to drivers and external providers:
