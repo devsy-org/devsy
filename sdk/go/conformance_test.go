@@ -90,16 +90,16 @@ func TestConformance(t *testing.T) {
 	runConformance(t, "cases.json")
 }
 
-func TestStartupPlanConformance(t *testing.T) {
-	runConformance(t, "startup-plan-cases.json")
-}
-
 func TestDiscardConformance(t *testing.T) {
 	runConformance(t, "discard-cases.json")
 }
 
 func TestInboxConformance(t *testing.T) {
 	runConformance(t, "inbox-cases.json")
+}
+
+func TestStartupPlanConformance(t *testing.T) {
+	runConformance(t, "startup-plan-cases.json")
 }
 
 func TestCompareMatrixConformance(t *testing.T) {
