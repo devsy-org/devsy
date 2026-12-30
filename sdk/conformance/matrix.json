@@ -1,0 +1,1037 @@
+[
+  {
+    "name": "compare matrix passes with the requested order and bounds",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'",
+      "parallel": 2,
+      "timeoutMs": 250
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker",
+        "--parallel=2",
+        "--timeout=250ms"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "passed": true,
+      "targets": [
+        {
+          "provider": "incus",
+          "ran": true,
+          "passed": true
+        },
+        {
+          "provider": "docker",
+          "ran": true,
+          "passed": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "compare matrix accepts a full SHA-256 tree",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef123456780123456789abcdef01234567",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef123456780123456789abcdef01234567\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef123456780123456789abcdef01234567",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef123456780123456789abcdef01234567",
+      "passed": true,
+      "targets": [
+        {
+          "provider": "incus",
+          "ran": true,
+          "passed": true
+        },
+        {
+          "provider": "docker",
+          "ran": true,
+          "passed": true
+        }
+      ]
+    }
+  },
+  {
+    "name": "compare matrix rejects provider order mismatch",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"docker\",\"ran\":true,\"passed\":true},{\"provider\":\"incus\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects missing provider results",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects extra provider results",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true},{\"provider\":\"other\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects another comparison",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"other\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects another candidate",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"b\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects a different tree",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"ffffffffffffffffffffffffffffffffffffffff\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects malformed JSON",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"passed\":true"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects a nonboolean aggregate",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":\"true\",\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects a missing target boolean",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects a null target boolean",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":null,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects a pass for a target that did not run",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":false,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects an aggregate pass with a failed target",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":false,\"passed\":false}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects a non-pass with exit zero",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":false,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":false,\"passed\":false}]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix preserves the ordered partial non-pass on exit 7",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":false,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":false,\"passed\":false}]}\n",
+        "exit": 7
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "passed": false,
+      "targets": [
+        {
+          "provider": "incus",
+          "ran": true,
+          "passed": true
+        },
+        {
+          "provider": "docker",
+          "ran": false,
+          "passed": false
+        }
+      ]
+    },
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 7
+    }
+  },
+  {
+    "name": "compare matrix discards a pass on exit 7",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":true,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n",
+        "exit": 7
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 7
+    }
+  },
+  {
+    "name": "compare matrix preserves exit 7 without a structured verdict",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "exit": 7
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 7
+    }
+  },
+  {
+    "name": "compare matrix discards malformed failure on exit 7",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":false,\"targets\":[{\"provider\":\"docker\",\"ran\":false,\"passed\":false},{\"provider\":\"incus\",\"ran\":true,\"passed\":true}]}\n",
+        "exit": 7
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 7
+    }
+  },
+  {
+    "name": "compare matrix preserves the partial verdict on a target timeout",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'",
+      "timeoutMs": 250
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":false,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":false,\"passed\":false}]}\n",
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"context deadline exceeded\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker",
+        "--timeout=250ms"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "passed": false,
+      "targets": [
+        {
+          "provider": "incus",
+          "ran": true,
+          "passed": true
+        },
+        {
+          "provider": "docker",
+          "ran": false,
+          "passed": false
+        }
+      ]
+    },
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1,
+      "message": "context deadline exceeded"
+    }
+  },
+  {
+    "name": "compare matrix preserves aggregate cancellation after all targets ran",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"passed\":false,\"targets\":[{\"provider\":\"incus\",\"ran\":true,\"passed\":true},{\"provider\":\"docker\",\"ran\":true,\"passed\":true}]}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "matrix",
+        "demo",
+        "a",
+        "--require-tree=1234567890abcdef1234567890abcdef12345678",
+        "--test-cmd=make test ARGS='a b'",
+        "--target-provider=incus",
+        "--target-provider=docker"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "passed": false,
+      "targets": [
+        {
+          "provider": "incus",
+          "ran": true,
+          "passed": true
+        },
+        {
+          "provider": "docker",
+          "ran": true,
+          "passed": true
+        }
+      ]
+    },
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "compare matrix requires the reviewed tree",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects an abbreviated tree",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix requires a test command",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "  "
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix requires explicit providers",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": [],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix bounds provider count",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": [
+        "provider-0",
+        "provider-1",
+        "provider-2",
+        "provider-3",
+        "provider-4",
+        "provider-5",
+        "provider-6",
+        "provider-7",
+        "provider-8",
+        "provider-9",
+        "provider-10",
+        "provider-11",
+        "provider-12",
+        "provider-13",
+        "provider-14",
+        "provider-15",
+        "provider-16"
+      ],
+      "testCommand": "make test ARGS='a b'"
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix bounds parallelism",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'",
+      "parallel": 17
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "compare matrix rejects a negative timeout",
+    "operation": "compareMatrix",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "requireTree": "1234567890abcdef1234567890abcdef12345678",
+      "providers": ["incus", "docker"],
+      "testCommand": "make test ARGS='a b'",
+      "timeoutMs": -1
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": {
+      "invalid": true
+    }
+  }
+]

@@ -43,6 +43,9 @@ interface Input {
   directory?: string
   requestId?: string
   timeoutMs?: number
+  requireTree?: string
+  providers?: string[]
+  parallel?: number
 }
 
 interface Expected {
@@ -109,6 +112,25 @@ function comparisonCandidates(comparison: Comparison) {
 }
 
 const operations = {
+  compareMatrix: (
+    client,
+    {
+      name,
+      candidate = "",
+      requireTree = "",
+      providers = [],
+      testCommand = "",
+      parallel,
+      timeoutMs,
+    },
+  ) =>
+    client.compareMatrix(name, candidate, {
+      requireTree,
+      providers,
+      testCommand,
+      parallel,
+      timeoutMs,
+    }),
   status: (client, { name }) => client.status(name),
   list: async (client) =>
     (await client.list()).map(({ name, provider }) => ({ name, provider })),
@@ -191,12 +213,13 @@ const operations = {
 } satisfies Record<string, Operation>
 
 const binary = fileURLToPath(new URL("fake-devsy.ts", import.meta.url))
-const cases: Case[] = JSON.parse(
-  await readFile(
-    new URL("../../conformance/cases.json", import.meta.url),
-    "utf8",
-  ),
-)
+const cases: Case[] = (
+  await Promise.all(
+    ["cases.json", "matrix.json"].map((file) =>
+      readFile(new URL(`../../conformance/${file}`, import.meta.url), "utf8"),
+    ),
+  )
+).flatMap((source) => JSON.parse(source))
 
 test("agent wait preserves cancellation", async () => {
   const controller = new AbortController()
@@ -205,6 +228,20 @@ test("agent wait preserves cancellation", async () => {
   const client = new Client({ binary })
   await assert.rejects(
     client.agentWait("ws", "fix", { signal: controller.signal }),
+    (error) => error === reason,
+  )
+})
+
+test("compare matrix preserves caller cancellation", async () => {
+  const reason = new Error("caller cancelled")
+  const client = new Client({ binary })
+  await assert.rejects(
+    client.compareMatrix("demo", "a", {
+      requireTree: "a".repeat(40),
+      providers: ["incus"],
+      testCommand: "make test",
+      signal: AbortSignal.abort(reason),
+    }),
     (error) => error === reason,
   )
 })
@@ -257,7 +294,7 @@ for (const item of cases) {
       if (error instanceof DevsyError && error.comparison) {
         result = comparisonCandidates(error.comparison)
       } else if (error instanceof DevsyError || error instanceof ExitError) {
-        result = error.checkResult
+        result = error.checkResult ?? error.matrixResult
       }
     }
 

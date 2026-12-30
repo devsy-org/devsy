@@ -150,6 +150,22 @@ class CompareCheckResult:
 
 
 @dataclass(frozen=True)
+class CompareMatrixTarget:
+    provider: str
+    ran: bool
+    passed: bool
+
+
+@dataclass(frozen=True)
+class CompareMatrixResult:
+    comparison: str
+    candidate: str
+    tree: str
+    passed: bool
+    targets: list[CompareMatrixTarget]
+
+
+@dataclass(frozen=True)
 class TerminalCommand:
     command: str
     args: list[str]
@@ -626,6 +642,45 @@ class Client:
             raise outcome.error
         if not result or not result.passed:
             raise RuntimeError("devsy: invalid comparison check result")
+        return result
+
+    def compare_matrix(
+        self,
+        name: str,
+        candidate: str,
+        *,
+        require_tree: str,
+        providers: Sequence[str],
+        test_command: str,
+        parallel: int = 0,
+        check_timeout_ms: int = 0,
+        timeout: float | None = None,
+    ) -> CompareMatrixResult:
+        _check_name(name)
+        _check_name(candidate)
+        if not _CHECK_TREE.fullmatch(require_tree) or not test_command.strip():
+            raise ValueError("a full reviewed tree and test command are required")
+        if isinstance(providers, str) or not 1 <= len(providers) <= 16:
+            raise ValueError("specify between 1 and 16 target providers")
+        targets = tuple(providers)
+        if type(parallel) is not int or not 0 <= parallel <= 16:
+            raise ValueError("parallelism must be between 1 and 16, or zero")
+        ms = check_timeout_ms
+        if type(ms) is not int or not 0 <= ms <= 9_223_372_036_854:
+            raise ValueError("invalid per-target timeout in milliseconds")
+        args = ["agent", "compare", "matrix", name, candidate]
+        args += [f"--require-tree={require_tree}", f"--test-cmd={test_command}"]
+        args.extend(f"--target-provider={p}" for p in targets)
+        args += _flag("--parallel", str(parallel) if parallel else None)
+        args += _flag("--timeout", f"{ms}ms" if ms else None)
+        outcome = self._invoke(Invocation(args, timeout))
+        result = _parse_matrix(outcome.stdout, (name, candidate, require_tree), targets)
+        if outcome.error:
+            if result and not result.passed:
+                outcome.error.matrix_result = result
+            raise outcome.error
+        if not result or not result.passed:
+            raise RuntimeError("devsy: invalid comparison matrix result")
         return result
 
     def compare_keep(
@@ -1138,6 +1193,33 @@ def _parse_compare_check(
     ):
         return CompareCheckResult(name, candidate, tree, provider, passed)
     return None
+
+
+def _parse_matrix(
+    out: bytes, identity: tuple[str, str, str], providers: tuple[str, ...]
+) -> CompareMatrixResult | None:
+    try:
+        reply = json.loads(out, parse_constant=_invalid_json_constant)
+        if (reply["comparison"], reply["candidate"], reply["tree"]) != identity:
+            return None
+        passed, targets = reply["passed"], reply["targets"]
+        if not isinstance(passed, bool) or not isinstance(targets, list):
+            return None
+        result = []
+        for provider, target in zip(providers, targets, strict=True):
+            ran, ok = target["ran"], target["passed"]
+            if type(ran) is not bool or type(ok) is not bool:
+                return None
+            if (
+                target["provider"] != provider
+                or (ok and not ran)
+                or (passed and not ok)
+            ):
+                return None
+            result.append(CompareMatrixTarget(provider, ran, ok))
+        return CompareMatrixResult(*identity, passed, result)
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 def _change(item: Mapping[str, Any]) -> dict[str, Any]:

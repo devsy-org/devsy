@@ -1,6 +1,6 @@
 # SDK conformance cases
 
-`cases.json` is the shared description of how the SDKs drive the `devsy` CLI.
+`cases.json` and `matrix.json` describe how the SDKs drive the `devsy` CLI.
 The Go, TypeScript and Python test suites run every case against a fake CLI, so a change
 to one SDK's behavior fails until the case and the other SDKs match it.
 
