@@ -147,6 +147,7 @@ func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 			LastUsedTimestamp: types.Now(),
 		}},
 		"agentTask":        agent.View{State: &agenttask.State{}},
+		"agentReview":      agenttask.Review{State: &agenttask.State{}},
 		"agentVerify":      goal.Verification{Problems: []string{}},
 		"watchedWorkspace": workspacewatch.Status{},
 	}

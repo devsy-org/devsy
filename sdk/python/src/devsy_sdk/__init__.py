@@ -1,4 +1,6 @@
 from .client import (
+    AgentReview,
+    AgentReviewState,
     Candidate,
     CandidateReview,
     Client,
@@ -15,6 +17,8 @@ from .client import (
 from .errors import DevsyError, ErrorCode, ExitError
 
 __all__ = [
+    "AgentReview",
+    "AgentReviewState",
     "Candidate",
     "CandidateReview",
     "Client",

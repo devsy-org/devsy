@@ -1462,10 +1462,144 @@
         "--test-cmd=make test"
       ]
     ],
-    "result": {
-      "a": "changed",
-      "b": "failed"
-    }
+    "result": [
+      { "id": "a", "state": "changed" },
+      { "id": "b", "state": "failed" }
+    ]
+  },
+  {
+    "name": "compare with per-candidate providers and a default",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["codex", "claude", "mine=./a.sh"],
+      "provider": "local",
+      "candidateProviders": { "codex": "remote", "claude": "docker" }
+    },
+    "replies": [
+      {
+        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"codex\",\"state\":\"changed\",\"provider\":\"remote\"},{\"id\":\"claude\",\"state\":\"unchanged\",\"provider\":\"docker\"},{\"id\":\"mine\",\"state\":\"changed\",\"provider\":\"local\"}]}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=local",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "run",
+        "demo",
+        "--source=/repo",
+        "--task=Fix it",
+        "--agent=codex",
+        "--agent=claude",
+        "--agent=mine=./a.sh",
+        "--candidate-provider=claude=docker",
+        "--candidate-provider=codex=remote"
+      ]
+    ],
+    "result": [
+      { "id": "codex", "state": "changed", "provider": "remote" },
+      { "id": "claude", "state": "unchanged", "provider": "docker" },
+      { "id": "mine", "state": "changed", "provider": "local" }
+    ]
+  },
+  {
+    "name": "compare rejects an empty candidate selector without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "": "docker" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare rejects an empty candidate provider without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "claude": "" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare rejects a blank candidate selector without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { " ": "docker" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare rejects a blank candidate provider without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "claude": " " }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare returns a rejected mapping without resubmitting",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "missing": "docker" }
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"--candidate-provider: no candidate \\\"missing\\\" in demo: candidates are claude\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "run",
+        "demo",
+        "--source=/repo",
+        "--task=Fix it",
+        "--agent=claude",
+        "--candidate-provider=missing=docker"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
   },
   {
     "name": "compare with an unfinished candidate",
@@ -1475,11 +1609,12 @@
       "source": "/repo",
       "task": "t",
       "agents": ["claude"],
+      "candidateProviders": {},
       "trustSource": true
     },
     "replies": [
       {
-        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\"},{\"id\":\"b\",\"state\":\"failed\"}]}",
+        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\",\"provider\":\"docker\"},{\"id\":\"b\",\"state\":\"failed\"}]}",
         "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"1 of 2 candidates did not finish\"}\n",
         "exit": 1
       }
@@ -1501,10 +1636,10 @@
         "--trust-repository"
       ]
     ],
-    "result": {
-      "a": "changed",
-      "b": "failed"
-    },
+    "result": [
+      { "id": "a", "state": "changed", "provider": "docker" },
+      { "id": "b", "state": "failed" }
+    ],
     "error": {
       "code": "UNKNOWN",
       "exitCode": 1
@@ -1518,7 +1653,7 @@
     },
     "replies": [
       {
-        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\"},{\"id\":\"b\",\"state\":\"failed\"}]}"
+        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\",\"provider\":\"docker\"},{\"id\":\"b\",\"state\":\"failed\"}]}"
       }
     ],
     "calls": [
@@ -1534,10 +1669,10 @@
         "demo"
       ]
     ],
-    "result": {
-      "a": "changed",
-      "b": "failed"
-    }
+    "result": [
+      { "id": "a", "state": "changed", "provider": "docker" },
+      { "id": "b", "state": "failed" }
+    ]
   },
   {
     "name": "compare diff of two candidates",
@@ -1983,6 +2118,218 @@
       "deliveredTo": "/repo",
       "turn": 2,
       "exitCode": 0
+    }
+  },
+  {
+    "name": "agent review returns state, diff and ID",
+    "operation": "agentReview",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [
+      {
+        "stdout": "{\"state\":{\"name\":\"fix\",\"status\":\"done\",\"turn\":2,\"exitCode\":0},\"id\":\"fix:123:2:abc\",\"diff\":\"diff text\\n\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "review",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "state": { "name": "fix", "status": "done", "turn": 2, "exitCode": 0 },
+      "id": "fix:123:2:abc",
+      "diff": "diff text\n"
+    }
+  },
+  {
+    "name": "agent review with no ID still returns the diff",
+    "operation": "agentReview",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [
+      {
+        "stdout": "{\"state\":{\"name\":\"fix\",\"status\":\"done\",\"turn\":2},\"diff\":\"partial diff\\n\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "review",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "state": { "name": "fix", "status": "done", "turn": 2 },
+      "diff": "partial diff\n"
+    }
+  },
+  {
+    "name": "agent review rejects an explicit empty ID",
+    "operation": "agentReview",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [
+      {
+        "stdout": "{\"state\":{\"name\":\"fix\",\"status\":\"done\"},\"id\":\"\",\"diff\":\"diff text\\n\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "review",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent keep reviewed passes the ID, branch and source",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix",
+      "reviewId": "fix:123:2:abc",
+      "branch": "agent/fix",
+      "source": "/repo with spaces"
+    },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\",\"kept\":true,\"keptBranch\":\"agent/fix\",\"deliveredTo\":\"/repo with spaces\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--review-id=fix:123:2:abc",
+        "--branch=agent/fix",
+        "--source=/repo with spaces",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "done",
+      "branch": "agent/fix",
+      "deliveredTo": "/repo with spaces"
+    }
+  },
+  {
+    "name": "agent keep reviewed rejects a missing ID before invoking the CLI",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent keep reviewed propagates changed review without retry",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix",
+      "reviewId": "fix:123:2:abc"
+    },
+    "replies": [
+      {
+        "stderr": "the task or its files changed after review; review the change again\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--review-id=fix:123:2:abc",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1,
+      "message": "the task or its files changed after review; review the change again"
+    }
+  },
+  {
+    "name": "agent keep reviewed does not fall back on an older CLI",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix",
+      "reviewId": "fix:123:2:abc"
+    },
+    "replies": [
+      {
+        "stderr": "unknown flag: --review-id\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--review-id=fix:123:2:abc",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1,
+      "message": "unknown flag: --review-id"
     }
   },
   {

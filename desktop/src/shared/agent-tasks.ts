@@ -12,6 +12,30 @@ export type AgentTaskStatus =
 
 export const OWN_WAITING_EXIT = 3
 
+export interface AgentTaskReview {
+  state: Pick<AgentTask, "name" | "started" | "turn" | "status">
+  id?: string
+  diff: string
+}
+
+export function completeAgentReview(
+  review: AgentTaskReview,
+  task: AgentTask,
+): boolean {
+  return (
+    !!review &&
+    typeof review.id === "string" &&
+    review.id.length > 0 &&
+    typeof review.diff === "string" &&
+    new TextEncoder().encode(review.diff).length <= 200 * 1024 &&
+    !!review.state &&
+    review.state.name === task.name &&
+    review.state.started === task.started &&
+    review.state.turn === task.turn &&
+    review.state.status === task.status
+  )
+}
+
 export interface AgentTask {
   workspace: string
   name: string

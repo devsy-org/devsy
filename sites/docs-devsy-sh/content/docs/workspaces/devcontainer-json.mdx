@@ -148,6 +148,10 @@ A command that runs after `up` returns reports its failure in the setup logs, an
 
 ## Environment variables in devcontainer.json
 
+Devsy combines `containerEnv` and `remoteEnv` one key at a time. Later image metadata entries override earlier ones. Project values override the image, and a workspace overlay takes precedence over the project. Set a `remoteEnv` value to `null` to remove an inherited setting.
+
+Use `devsy config read --container-id <id> --include-merged-configuration` to inspect the settings from all saved metadata entries. `configuration` shows the last entry. `mergedConfiguration` includes inherited settings such as environment variables, mounts and capabilities.
+
 With the SSH provider, the variable in `${localEnv:NAME}` must reach the remote machine.
 
 1. Reference the variable in `devcontainer.json`:

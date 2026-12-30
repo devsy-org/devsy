@@ -312,7 +312,9 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 		func(ctx context.Context) {
 			f := framework.NewDefaultFramework(initialDir + "/bin")
 
-			metadataLabel := `[{"remoteUser":"testuser","customizations":{"vscode":{"extensions":["ms-python.python"]}}}]`
+			metadataLabel := `[{"containerEnv":{"BASE":"yes","MODE":"base"}},` +
+				`{"remoteUser":"testuser","containerEnv":{"MODE":"project"},` +
+				`"customizations":{"vscode":{"extensions":["ms-python.python"]}}}]`
 			out, err := exec.CommandContext(ctx, "docker", "run", "-d",
 				"--label", "devcontainer.metadata="+metadataLabel,
 				"ghcr.io/devsy-org/test-images/base:ubuntu",
@@ -328,7 +330,7 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 
 			result, err := f.ExecCommandJSON(ctx, []string{
 				cmdConfig, cmdRead,
-				flagContainerID, containerID,
+				flagContainerID, containerID, includeMergedConfiguration,
 			})
 			framework.ExpectNoError(err)
 
@@ -338,6 +340,8 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 			config, ok := result["configuration"].(map[string]any)
 			gomega.Expect(ok).To(gomega.BeTrue(), "configuration should be an object")
 			gomega.Expect(config).To(gomega.HaveKeyWithValue("remoteUser", "testuser"))
+			gomega.Expect(result["mergedConfiguration"]).To(gomega.HaveKeyWithValue("containerEnv",
+				gomega.Equal(map[string]any{"BASE": "yes", "MODE": "project"})))
 
 			ws, ok := result["workspace"].(map[string]any)
 			gomega.Expect(ok).To(gomega.BeTrue(), "workspace should be an object")

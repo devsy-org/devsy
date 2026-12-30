@@ -10,6 +10,24 @@ import (
 
 const readTestMountType = "volume"
 
+func TestConfigReadMergesImageAndProjectSettings(t *testing.T) {
+	details := &devcconfig.ContainerDetails{Config: devcconfig.ContainerDetailsConfig{
+		Labels: map[string]string{metadata.ImageMetadataLabel: `[
+			{"containerEnv":{"BASE":"yes","MODE":"base"},"remoteEnv":{"LANG":"C"},"capAdd":["SYS_PTRACE"]},
+			{"containerEnv":{"MODE":"project"},"remoteEnv":{"LANG":null}}
+		]`},
+	}}
+	source, err := configFromContainerDetails(details)
+	require.NoError(t, err)
+	require.NotContains(t, source.config.ContainerEnv, "BASE")
+	merged, err := buildMergedConfig(source)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"BASE": "yes", "MODE": "project"}, merged.ContainerEnv)
+	require.Contains(t, merged.RemoteEnv, "LANG")
+	require.Nil(t, merged.RemoteEnv["LANG"])
+	require.Equal(t, []string{"SYS_PTRACE"}, merged.CapAdd)
+}
+
 func TestConfigReadContainerMountPrecedence(t *testing.T) {
 	t.Parallel()
 	details := &devcconfig.ContainerDetails{Config: devcconfig.ContainerDetailsConfig{

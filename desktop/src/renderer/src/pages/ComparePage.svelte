@@ -18,6 +18,7 @@ import { extractErrorMessage } from "$lib/utils/error.js"
 import { timeAgo } from "$lib/utils/time.js"
 import {
   type Comparison,
+  compareCandidateIds,
   comparisonNeedsReview,
   comparisonSummary,
   suggestCompareName,
@@ -45,6 +46,7 @@ let nameTouched = $state(false)
 let picked = $state<string[]>([])
 let custom = $state<{ name: string; command: string }[]>([])
 let tries = $state(1)
+let candidateProviders = $state<Record<string, string>>({})
 let testCommand = $state("")
 let includeUncommitted = $state(false)
 let starting = $state(false)
@@ -64,16 +66,17 @@ let agentEntries = $derived([
     .filter((entry) => entry.name.trim() && entry.command.trim())
     .map((entry) => `${entry.name.trim()}=${entry.command.trim()}`),
 ])
-let candidateCount = $derived(agentEntries.length * tries)
+let candidateIds = $derived(compareCandidateIds(agentEntries, tries))
+let candidateCount = $derived(candidateIds.length)
 let readyProviders = $derived(
   $providers.filter((p) => p.state?.initialized === true),
 )
 let needsProvider = $derived(!$providersLoading && readyProviders.length === 0)
 let chosenProvider = $state("")
 let provider = $derived(
-  readyProviders.find((p) => p.name === chosenProvider)?.name ??
-    readyProviders.find((p) => p.isDefault)?.name ??
-    (readyProviders.length === 1 ? readyProviders[0].name : ""),
+  chosenProvider ||
+    (readyProviders.find((p) => p.isDefault)?.name ??
+      (readyProviders.length === 1 ? readyProviders[0].name : "")),
 )
 
 async function load() {
@@ -110,7 +113,22 @@ function validateForm(): string {
   if (!source.trim()) return "Choose the repository to work on."
   if (!task.trim()) return "Describe the task."
   if (agentEntries.length === 0) return "Pick at least one agent."
-  if (!provider && readyProviders.length > 1) return "Choose a provider."
+  if (!candidateIds.length) return "Choose between 1 and 8 tries per agent."
+  if (new Set(candidateIds).size !== candidateIds.length)
+    return "Agent names must produce unique candidates."
+  if ($providersLoading || !readyProviders.length)
+    return "Add a provider first."
+  if (!provider) return "Choose a provider."
+  if (!readyProviders.some((p) => p.name === provider))
+    return "Choose an available provider."
+  if (
+    candidateIds.some(
+      (id) =>
+        candidateProviders[id] &&
+        !readyProviders.some((p) => p.name === candidateProviders[id]),
+    )
+  )
+    return "Choose an available provider for each candidate."
   return ""
 }
 
@@ -129,6 +147,11 @@ async function start() {
       agents: agentEntries,
       tries,
       provider: provider || undefined,
+      candidateProviders: Object.fromEntries(
+        candidateIds
+          .filter((id) => candidateProviders[id])
+          .map((id) => [id, candidateProviders[id]]),
+      ),
       testCommand: testCommand.trim() || undefined,
       includeUncommitted,
     })
@@ -265,7 +288,7 @@ onDestroy(() => clearInterval(timer))
         </div>
       </div>
 
-      {#if readyProviders.length > 1}
+      {#if readyProviders.length > 1 || (chosenProvider && chosenProvider !== readyProviders[0]?.name)}
         <fieldset class="space-y-2">
           <legend class="text-sm font-medium">Provider</legend>
           <div class="flex flex-wrap gap-2">
@@ -283,6 +306,29 @@ onDestroy(() => clearInterval(timer))
         </fieldset>
       {/if}
 
+      {#if candidateIds.length > 0 && (readyProviders.length > 1 || candidateIds.some((id) => candidateProviders[id]))}
+        <fieldset class="space-y-3 rounded-lg border bg-muted/20 p-4">
+          <legend class="px-1 text-sm font-medium">Candidate providers</legend>
+          <p class="text-xs leading-5 text-muted-foreground">Each candidate uses the comparison provider unless you choose another.</p>
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {#each candidateIds as candidate, index (`${candidate}-${index}`)}
+              <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+                <span class="truncate font-mono font-medium">{candidate}</span>
+                <select aria-label="Provider for {candidate}" value={candidateProviders[candidate] ?? ""} onchange={(event) => (candidateProviders[candidate] = event.currentTarget.value)} class="h-9 w-full rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                  <option value="">Comparison provider{provider ? ` (${provider})` : ""}</option>
+                  {#each readyProviders as option (option.name)}
+                    <option value={option.name}>{option.name}{option.isDefault ? " (default)" : ""}</option>
+                  {/each}
+                  {#if candidateProviders[candidate] && !readyProviders.some((p) => p.name === candidateProviders[candidate])}
+                    <option value={candidateProviders[candidate]}>{candidateProviders[candidate]} (unavailable)</option>
+                  {/if}
+                </select>
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+      {/if}
+
       {#if needsProvider}
         <p class="text-sm" data-slot="compare-needs-provider">Each candidate runs in its own workspace, so add a provider first. <a class="font-medium underline underline-offset-2" href="#/providers">Go to Providers</a></p>
       {/if}
@@ -292,7 +338,7 @@ onDestroy(() => clearInterval(timer))
       {/if}
 
       <div class="flex items-center gap-2 border-t pt-4">
-        <Button type="submit" disabled={starting || needsProvider}>
+        <Button type="submit" disabled={starting || needsProvider || $providersLoading}>
           {#if starting}<Spinner />{/if}
           Start comparison
         </Button>

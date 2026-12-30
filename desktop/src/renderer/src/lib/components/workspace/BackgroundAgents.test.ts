@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest"
 
 vi.mock("$lib/ipc/commands.js", () => ({
   agentTaskAnswer: vi.fn(async () => {}),
-  agentTaskDiff: vi.fn(),
+  agentTaskReview: vi.fn(),
   agentTaskDiscard: vi.fn(async () => {}),
   agentTaskKeep: vi.fn(async () => {}),
   agentTaskRefresh: vi.fn(async () => {}),
@@ -20,9 +20,10 @@ vi.mock("$lib/ipc/commands.js", () => ({
 
 import {
   agentTaskAnswer,
-  agentTaskDiff,
   agentTaskDiscard,
+  agentTaskKeep,
   agentTaskRefresh,
+  agentTaskReview,
 } from "$lib/ipc/commands.js"
 import { agentTasks } from "$lib/stores/agent-tasks.js"
 import type { AgentTask } from "$shared/agent-tasks.js"
@@ -116,8 +117,44 @@ it("closes old confirmations and restores controls after refresh", async () => {
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Keep changes" })
         .disabled,
-    ).toBe(false),
+    ).toBe(true),
   )
+})
+
+it("requires a complete review and consumes its id when keeping", async () => {
+  vi.mocked(agentTaskReview).mockResolvedValue({
+    state: review,
+    id: "snapshot",
+    diff: "+new",
+  })
+  agentTasks.set({ tasks: [review] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  const keep = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Keep changes",
+  })
+  expect(keep.disabled).toBe(true)
+  await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+  await vi.waitFor(() => expect(keep.disabled).toBe(false))
+  await fireEvent.click(keep)
+  expect(agentTaskKeep).toHaveBeenCalledWith("api", "review", "snapshot")
+  expect(keep.disabled).toBe(true)
+})
+
+it.each([
+  { state: review, diff: "+partial" },
+  { state: review, id: "id", diff: "x".repeat(200 * 1024 + 1) },
+  { state: { ...review, turn: 2 }, id: "id", diff: "+changed" },
+])("rejects incomplete or mismatched reviews", async (result) => {
+  vi.mocked(agentTaskReview).mockResolvedValue(result)
+  agentTasks.set({ tasks: [review] })
+  render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
+  await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+  await vi.waitFor(() => expect(agentTaskReview).toHaveBeenCalled())
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Keep changes" })
+      .disabled,
+  ).toBe(true)
+  expect(agentTaskKeep).not.toHaveBeenCalled()
 })
 
 it("closes discard when newer work takes over the folder", async () => {
@@ -189,8 +226,12 @@ it("drops drafts when question identity or freshness changes", async () => {
 })
 
 it("drops late diffs when a task is replaced", async () => {
-  const deferred = Promise.withResolvers<string>()
-  vi.mocked(agentTaskDiff).mockReturnValue(deferred.promise)
+  const deferred = Promise.withResolvers<{
+    state: AgentTask
+    id: string
+    diff: string
+  }>()
+  vi.mocked(agentTaskReview).mockReturnValue(deferred.promise)
   agentTasks.set({ tasks: [review] })
   render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
   await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
@@ -202,7 +243,7 @@ it("drops late diffs when a task is replaced", async () => {
         .disabled,
     ).toBe(false),
   )
-  deferred.resolve("+old diff")
+  deferred.resolve({ state: review, id: "snapshot", diff: "+old diff" })
   await vi.waitFor(() =>
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Review changes" })
@@ -248,8 +289,12 @@ it("clears drafts and confirmations across workspace and context switches", asyn
 })
 
 it("drops a deferred diff after stale recovery", async () => {
-  const deferred = Promise.withResolvers<string>()
-  vi.mocked(agentTaskDiff).mockReturnValue(deferred.promise)
+  const deferred = Promise.withResolvers<{
+    state: AgentTask
+    id: string
+    diff: string
+  }>()
+  vi.mocked(agentTaskReview).mockReturnValue(deferred.promise)
   agentTasks.set({ tasks: [review] })
   render(BackgroundAgents, { workspaceId: "api", running: true, agents: [] })
   await fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
@@ -261,7 +306,7 @@ it("drops a deferred diff after stale recovery", async () => {
   await vi.waitFor(() =>
     expect(screen.queryByText(/last known state/)).toBeNull(),
   )
-  deferred.resolve("+old diff")
+  deferred.resolve({ state: review, id: "snapshot", diff: "+old diff" })
   await vi.waitFor(() =>
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Review changes" })
