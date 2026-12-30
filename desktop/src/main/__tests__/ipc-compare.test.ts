@@ -3,7 +3,11 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
-import type { CompareMatrixRequest } from "../../shared/compare.js"
+import type {
+  CompareMatrixRequest,
+  ComparePlan,
+  CompareStartRequest,
+} from "../../shared/compare.js"
 
 vi.mock("electron", () => ({
   app: { getPath: () => tmpdir() },
@@ -362,6 +366,164 @@ describe("compare_matrix", () => {
       .mockReturnValueOnce(request.context)
       .mockReturnValue("other")
     await expect(invoke()).rejects.toThrow("active profile changed")
+  })
+})
+
+describe("compare_plan", () => {
+  const request: CompareStartRequest = {
+    context: "work",
+    name: "demo",
+    source: join(tmpdir(), "repo", "src"),
+    task: "update the docs",
+    agents: ["mine=run --task"],
+    tries: 2,
+    provider: "docker",
+    candidateProviders: { "mine-2": "remote" },
+    testCommand: "npm test",
+    includeUncommitted: true,
+  }
+  const plan: ComparePlan = {
+    name: "demo",
+    source: join(tmpdir(), "repo"),
+    tries: 2,
+    hasTests: true,
+    parallel: 3,
+    candidates: [
+      {
+        id: "mine-1",
+        agent: "mine",
+        try: 1,
+        workspace: "cmp-demo-mine-1",
+        provider: "docker",
+      },
+      {
+        id: "mine-2",
+        agent: "mine",
+        try: 2,
+        workspace: "cmp-demo-mine-2",
+        provider: "remote",
+      },
+    ],
+  }
+
+  function setup(output: unknown = plan) {
+    vi.mocked(ipcMain.handle).mockClear()
+    const cli = {
+      run: vi.fn().mockResolvedValue(output),
+      startDetached: vi.fn().mockResolvedValue(1),
+    }
+    const state = { currentContext: vi.fn().mockReturnValue("work") }
+    registerCompareIpc({ cli, state } as unknown as IpcDependencies)
+    const invoke = (channel: string, input = request) => {
+      const handler = vi
+        .mocked(ipcMain.handle)
+        .mock.calls.find(([name]) => name === channel)?.[1]
+      return handler?.({} as never, input)
+    }
+    return { cli, state, invoke }
+  }
+
+  it("shares launch arguments and profile but adds only the plan flags and never detaches", async () => {
+    const { cli, invoke } = setup()
+    await expect(invoke("compare_plan")).resolves.toEqual(plan)
+    expect(cli.startDetached).not.toHaveBeenCalled()
+    expect(cli.run).toHaveBeenCalledTimes(1)
+    const [args] = cli.run.mock.calls[0]
+    expect(args).toEqual([
+      "agent",
+      "compare",
+      "run",
+      "--dry-run",
+      "--result-format=json",
+      "demo",
+      "--source",
+      request.source,
+      "--task",
+      request.task,
+      "--tries",
+      "2",
+      "--context",
+      "work",
+      "--provider",
+      "docker",
+      "--agent",
+      "mine=run --task",
+      "--candidate-provider",
+      "mine-2=remote",
+      "--test-cmd",
+      "npm test",
+      "--include-uncommitted",
+    ])
+    cli.run.mockRejectedValueOnce(new Error("not found")).mockResolvedValue({})
+    await expect(invoke("compare_start")).resolves.toBeUndefined()
+    expect(cli.startDetached).toHaveBeenCalledWith(
+      args.filter(
+        (arg: string) => !["--dry-run", "--result-format=json"].includes(arg),
+      ),
+      expect.any(String),
+    )
+    expect(cli.run).toHaveBeenLastCalledWith([
+      "agent",
+      "compare",
+      "status",
+      "demo",
+      "--context",
+      "work",
+    ])
+  })
+
+  it.each([
+    ["missing data", null],
+    ["wrong name", { ...plan, name: "other" }],
+    ["invalid concurrency", { ...plan, parallel: 0 }],
+    ["wrong test setting", { ...plan, hasTests: false }],
+    ["missing candidate", { ...plan, candidates: plan.candidates.slice(0, 1) }],
+    [
+      "wrong try order",
+      { ...plan, candidates: [...plan.candidates].reverse() },
+    ],
+    [
+      "wrong provider",
+      {
+        ...plan,
+        candidates: [
+          plan.candidates[0],
+          { ...plan.candidates[1], provider: "docker" },
+        ],
+      },
+    ],
+    [
+      "duplicate workspace",
+      {
+        ...plan,
+        candidates: [
+          plan.candidates[0],
+          { ...plan.candidates[1], workspace: plan.candidates[0].workspace },
+        ],
+      },
+    ],
+  ])("rejects %s without launching", async (_label, output) => {
+    const { cli, invoke } = setup(output)
+    await expect(invoke("compare_plan")).rejects.toThrow("does not match")
+    expect(cli.startDetached).not.toHaveBeenCalled()
+  })
+
+  it("rejects a mismatched profile before invoking the CLI and after it returns", async () => {
+    const { cli, state, invoke } = setup()
+    await expect(
+      invoke("compare_plan", { ...request, context: "other" }),
+    ).rejects.toThrow("profile changed")
+    expect(cli.run).not.toHaveBeenCalled()
+    state.currentContext.mockReturnValueOnce("work").mockReturnValue("other")
+    await expect(invoke("compare_plan")).rejects.toThrow("profile changed")
+  })
+
+  it("surfaces a CLI error without trying a launch as a fallback", async () => {
+    const { cli, invoke } = setup()
+    cli.run.mockRejectedValue(new Error("unknown flag: --dry-run"))
+    await expect(invoke("compare_plan")).rejects.toThrow("unknown flag")
+    expect(cli.run).toHaveBeenCalledTimes(1)
+    expect(cli.startDetached).not.toHaveBeenCalled()
   })
 })
 

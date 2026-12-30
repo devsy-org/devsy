@@ -16,6 +16,7 @@ import {
 } from "../../shared/compare.js"
 import { trackEvent } from "../analytics.js"
 import { lastLogMessage } from "../cli.js"
+import { validateComparePlan } from "./compare-plan.js"
 import type { IpcDependencies } from "./dependencies.js"
 
 function processAlive(pid: number | undefined): boolean {
@@ -47,6 +48,8 @@ function treeFlag(tree: unknown): string {
 }
 
 export function compareRunArgs(request: CompareStartRequest): string[] {
+  const invalid = validateCompareName(request.name)
+  if (invalid) throw new Error(invalid)
   const args = [
     "agent",
     "compare",
@@ -59,6 +62,7 @@ export function compareRunArgs(request: CompareStartRequest): string[] {
     "--tries",
     String(request.tries),
   ]
+  if (request.context) args.push("--context", request.context)
   if (request.provider) args.push("--provider", request.provider)
   for (const agent of request.agents) args.push("--agent", agent)
   for (const [candidate, provider] of Object.entries(
@@ -204,7 +208,13 @@ function runMatrix(
 }
 
 export function registerCompareIpc(deps: IpcDependencies): void {
-  const { cli, getMainWindow } = deps
+  const { cli, getMainWindow, state } = deps
+  const checkContext = (context: string | undefined): void => {
+    if (context && context !== state.currentContext())
+      throw new Error(
+        "The active profile changed. Try again in the current profile.",
+      )
+  }
 
   const logPath = (name: string): string => {
     const dir = join(app.getPath("userData"), "comparisons")
@@ -212,21 +222,33 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     return join(dir, `${name}.log`)
   }
 
-  const saved = async (name: string): Promise<boolean> => {
+  const saved = async ({
+    name,
+    context,
+  }: CompareStartRequest): Promise<boolean> => {
     try {
-      await cli.run<Comparison>(["agent", "compare", "status", name])
+      await cli.run<Comparison>([
+        "agent",
+        "compare",
+        "status",
+        name,
+        ...(context ? ["--context", context] : []),
+      ])
       return true
     } catch {
       return false
     }
   }
 
-  const untilSaved = async (name: string, pid: number): Promise<void> => {
+  const untilSaved = async (
+    request: CompareStartRequest,
+    pid: number,
+  ): Promise<void> => {
     for (let attempt = 0; attempt < 120; attempt++) {
-      if (await saved(name)) return
+      if (await saved(request)) return
       if (!alive(pid)) {
-        if (await saved(name)) return
-        throw new Error(failure(logPath(name)))
+        if (await saved(request)) return
+        throw new Error(failure(logPath(request.name)))
       }
       await new Promise((resolve) => setTimeout(resolve, 500))
     }
@@ -324,10 +346,24 @@ export function registerCompareIpc(deps: IpcDependencies): void {
   )
 
   ipcMain.handle(
+    "compare_plan",
+    async (_event, request: CompareStartRequest) => {
+      checkContext(request.context)
+      const args = compareRunArgs(request)
+      args.splice(3, 0, "--dry-run", "--result-format=json")
+      const plan = await cli.run<unknown>(args, {
+        signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+        allowUnlockPrompt: false,
+      })
+      checkContext(request.context)
+      return validateComparePlan(plan, request)
+    },
+  )
+
+  ipcMain.handle(
     "compare_start",
     async (_event, request: CompareStartRequest) => {
-      const invalid = validateCompareName(request.name)
-      if (invalid) throw new Error(invalid)
+      const args = compareRunArgs(request)
       const candidates = compareCandidateIds(request.agents, request.tries)
       if (
         Object.entries(request.candidateProviders ?? {}).some(
@@ -336,23 +372,22 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         )
       )
         throw new Error("Choose a valid provider for each candidate.")
-      if (await saved(request.name))
+      checkContext(request.context)
+      if (await saved(request))
         throw new Error("A comparison with that name already exists.")
+      checkContext(request.context)
       trackEvent("compare_start", {
         agents: request.agents.length,
         tries: request.tries,
       })
       let pid: number
       try {
-        pid = await cli.startDetached(
-          compareRunArgs(request),
-          logPath(request.name),
-        )
+        pid = await cli.startDetached(args, logPath(request.name))
       } catch (error) {
-        if (await saved(request.name)) return
+        if (await saved(request)) return
         throw error
       }
-      await untilSaved(request.name, pid)
+      await untilSaved(request, pid)
     },
   )
 

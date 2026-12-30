@@ -30,6 +30,7 @@ import type {
   CompareCheckResult,
   CompareMatrixRequest,
   CompareMatrixResult,
+  ComparePlan,
   CompareStartRequest,
   Comparison,
 } from "$shared/compare.js"
@@ -796,6 +797,12 @@ export async function compareMatrix(
 
 export async function compareLog(name: string): Promise<string> {
   return invoke<string>("compare_log", { name })
+}
+
+export async function comparePlan(
+  request: CompareStartRequest,
+): Promise<ComparePlan> {
+  return invoke<ComparePlan>("compare_plan", { ...request })
 }
 
 export async function compareStart(
