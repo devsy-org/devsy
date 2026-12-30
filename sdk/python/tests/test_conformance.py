@@ -22,8 +22,15 @@ OPTIONS = {"shareHostCredentials": "share_host_credentials"}
 Operation = Callable[[Client, dict[str, Any], bytearray], Any]
 
 
-def states(comparison: Comparison) -> dict[str, str]:
-    return {item.id: item.state for item in comparison.candidates}
+def comparison_candidates(comparison: Comparison) -> list[dict[str, str]]:
+    return [
+        {
+            "id": item.id,
+            "state": item.state,
+            **({"provider": item.provider} if item.provider is not None else {}),
+        }
+        for item in comparison.candidates
+    ]
 
 
 def fields(task: AgentTask) -> dict[str, str | int]:
@@ -165,7 +172,7 @@ OPERATIONS: dict[str, Operation] = {
         )
     ),
     "agentWait": agent_wait,
-    "compare": lambda c, i, _: states(
+    "compare": lambda c, i, _: comparison_candidates(
         c.compare(
             i["name"],
             i.get("source", ""),
@@ -174,9 +181,11 @@ OPERATIONS: dict[str, Operation] = {
             tries=i.get("tries"),
             test_command=i.get("testCommand"),
             trust_source=i.get("trustSource", False),
+            provider=i.get("provider"),
+            candidate_providers=i.get("candidateProviders"),
         )
     ),
-    "compareStatus": lambda c, i, _: states(c.compare_status(i["name"])),
+    "compareStatus": lambda c, i, _: comparison_candidates(c.compare_status(i["name"])),
     "compareDiff": lambda c, i, _: c.compare_diff(
         i["name"], i.get("candidate", ""), i.get("other")
     ),

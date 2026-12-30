@@ -42,6 +42,7 @@ type conformanceInput struct {
 	Task                string            `json:"task"`
 	TaskName            string            `json:"taskName"`
 	Agents              []string          `json:"agents"`
+	CandidateProviders  map[string]string `json:"candidateProviders"`
 	Tries               int               `json:"tries"`
 	TestCommand         string            `json:"testCommand"`
 	Candidate           string            `json:"candidate"`
@@ -370,8 +371,9 @@ func compareOperation(
 	result, err := c.Compare(ctx, CompareOptions{
 		Name: in.Name, Source: in.Source, Task: in.Task, Agents: in.Agents, Tries: in.Tries,
 		TestCommand: in.TestCommand, TrustSource: in.TrustSource,
+		Provider: in.Provider, CandidateProviders: in.CandidateProviders,
 	})
-	o.result = candidateStates(result)
+	o.result = comparisonCandidates(result)
 	return err
 }
 
@@ -390,18 +392,27 @@ func compareStatusOperation(
 	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
 ) error {
 	result, err := c.CompareStatus(ctx, in.Name)
-	o.result = candidateStates(result)
+	o.result = comparisonCandidates(result)
 	return err
 }
 
-func candidateStates(result *Comparison) map[string]string {
-	states := map[string]string{}
-	if result != nil {
-		for _, candidate := range result.Candidates {
-			states[candidate.ID] = candidate.State
-		}
+type comparisonCandidate struct {
+	ID       string `json:"id"`
+	State    string `json:"state"`
+	Provider string `json:"provider,omitempty"`
+}
+
+func comparisonCandidates(result *Comparison) []comparisonCandidate {
+	if result == nil {
+		return nil
 	}
-	return states
+	candidates := make([]comparisonCandidate, 0, len(result.Candidates))
+	for _, candidate := range result.Candidates {
+		candidates = append(candidates, comparisonCandidate{
+			ID: candidate.ID, State: candidate.State, Provider: candidate.Provider,
+		})
+	}
+	return candidates
 }
 
 func createOperation(

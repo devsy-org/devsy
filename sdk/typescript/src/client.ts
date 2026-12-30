@@ -196,6 +196,7 @@ export interface CompareOptions extends CallOptions {
   includeUncommitted?: boolean
   trustSource?: boolean
   provider?: string
+  candidateProviders?: Readonly<Record<string, string>>
   log?: Sink
 }
 
@@ -217,6 +218,7 @@ export interface CompareCheckResult {
 export interface Candidate {
   id: string
   agent: string
+  provider?: string
   state: string
   tests?: string
   error?: string
@@ -1079,6 +1081,7 @@ function compareFlags(options: CompareOptions): string[] {
     ...optional,
     ...(options.includeUncommitted ? ["--include-uncommitted"] : []),
     ...(options.trustSource ? ["--trust-repository"] : []),
+    ...candidateProviderFlags(options.candidateProviders),
   ]
 }
 

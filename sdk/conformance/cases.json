@@ -1462,10 +1462,144 @@
         "--test-cmd=make test"
       ]
     ],
-    "result": {
-      "a": "changed",
-      "b": "failed"
-    }
+    "result": [
+      { "id": "a", "state": "changed" },
+      { "id": "b", "state": "failed" }
+    ]
+  },
+  {
+    "name": "compare with per-candidate providers and a default",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["codex", "claude", "mine=./a.sh"],
+      "provider": "local",
+      "candidateProviders": { "codex": "remote", "claude": "docker" }
+    },
+    "replies": [
+      {
+        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"codex\",\"state\":\"changed\",\"provider\":\"remote\"},{\"id\":\"claude\",\"state\":\"unchanged\",\"provider\":\"docker\"},{\"id\":\"mine\",\"state\":\"changed\",\"provider\":\"local\"}]}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=local",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "run",
+        "demo",
+        "--source=/repo",
+        "--task=Fix it",
+        "--agent=codex",
+        "--agent=claude",
+        "--agent=mine=./a.sh",
+        "--candidate-provider=claude=docker",
+        "--candidate-provider=codex=remote"
+      ]
+    ],
+    "result": [
+      { "id": "codex", "state": "changed", "provider": "remote" },
+      { "id": "claude", "state": "unchanged", "provider": "docker" },
+      { "id": "mine", "state": "changed", "provider": "local" }
+    ]
+  },
+  {
+    "name": "compare rejects an empty candidate selector without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "": "docker" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare rejects an empty candidate provider without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "claude": "" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare rejects a blank candidate selector without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { " ": "docker" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare rejects a blank candidate provider without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "claude": " " }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare returns a rejected mapping without resubmitting",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "missing": "docker" }
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"--candidate-provider: no candidate \\\"missing\\\" in demo: candidates are claude\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "run",
+        "demo",
+        "--source=/repo",
+        "--task=Fix it",
+        "--agent=claude",
+        "--candidate-provider=missing=docker"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
   },
   {
     "name": "compare with an unfinished candidate",
@@ -1475,11 +1609,12 @@
       "source": "/repo",
       "task": "t",
       "agents": ["claude"],
+      "candidateProviders": {},
       "trustSource": true
     },
     "replies": [
       {
-        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\"},{\"id\":\"b\",\"state\":\"failed\"}]}",
+        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\",\"provider\":\"docker\"},{\"id\":\"b\",\"state\":\"failed\"}]}",
         "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"1 of 2 candidates did not finish\"}\n",
         "exit": 1
       }
@@ -1501,10 +1636,10 @@
         "--trust-repository"
       ]
     ],
-    "result": {
-      "a": "changed",
-      "b": "failed"
-    },
+    "result": [
+      { "id": "a", "state": "changed", "provider": "docker" },
+      { "id": "b", "state": "failed" }
+    ],
     "error": {
       "code": "UNKNOWN",
       "exitCode": 1
@@ -2021,7 +2156,7 @@
     },
     "replies": [
       {
-        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\"},{\"id\":\"b\",\"state\":\"failed\"}]}"
+        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\",\"provider\":\"docker\"},{\"id\":\"b\",\"state\":\"failed\"}]}"
       }
     ],
     "calls": [
@@ -2037,10 +2172,10 @@
         "demo"
       ]
     ],
-    "result": {
-      "a": "changed",
-      "b": "failed"
-    }
+    "result": [
+      { "id": "a", "state": "changed", "provider": "docker" },
+      { "id": "b", "state": "failed" }
+    ]
   },
   {
     "name": "compare diff of two candidates",

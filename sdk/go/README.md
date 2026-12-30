@@ -53,6 +53,13 @@ local Git repository (experimental). `CompareStatus`, `CompareAnswer`,
 `CompareDiff`, `CompareKeep`, and `CompareDelete` work on the result. When a
 candidate does not finish, `Compare` returns the comparison and an error.
 
+Set `CompareOptions.CandidateProviders` to a map from candidate IDs to installed
+provider names, for example `map[string]string{"claude": "docker", "codex": "remote"}`.
+For multiple tries, use IDs such as `claude-2`. Candidates without an override
+use `CompareOptions.Provider` or the CLI default. `Candidate.Provider` is empty
+if the CLI did not report it. Overrides require a CLI that supports
+`--candidate-provider`. A rejected mapping returns an error without retrying.
+
 `AgentStart` starts an agent that keeps working in a running workspace after the
 call returns (experimental). `AgentStatus` reads how it goes, `AgentAnswer`
 answers its question, `AgentDiff` shows what it changed and `AgentKeep` keeps the
