@@ -36,6 +36,8 @@ const (
 	CodeVersionListUnsupported     Code = "provider_version_listing_unsupported"
 	CodeProviderIncompatible       Code = "provider_incompatible"
 	CodeProviderRetired            Code = "provider_retired"
+	CodeAgentTaskWaiting           Code = "agent_task_waiting"
+	CodeAgentTaskNotDone           Code = "agent_task_not_done"
 )
 
 type CLIError struct {

@@ -19,6 +19,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
+	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/compare"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
@@ -64,13 +65,18 @@ const (
 var slugPattern = regexp.MustCompile(`[^a-z0-9]+`)
 
 type exitError struct {
-	code int
-	text string
+	code   int
+	text   string
+	reason clierr.Code
 }
 
 func (e *exitError) Error() string { return e.text }
 
 func (e *exitError) ExitCode() int { return e.code }
+
+func (e *exitError) Unwrap() error {
+	return &clierr.CLIError{Code: e.reason, Message: e.text}
+}
 
 func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	agentCmd := &cobra.Command{
@@ -316,5 +322,9 @@ func (c *client) outcome(ws string, state *agenttask.State) error {
 	if hint := c.hint(ws, state); hint != "" {
 		line += "\n  " + hint
 	}
-	return &exitError{code: exitNotDone, text: line}
+	reason := clierr.CodeAgentTaskNotDone
+	if state.Status == agenttask.StatusWaiting {
+		reason = clierr.CodeAgentTaskWaiting
+	}
+	return &exitError{code: exitNotDone, text: line, reason: reason}
 }

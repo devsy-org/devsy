@@ -150,8 +150,8 @@ export class AgentTaskMonitor {
         })
     } finally {
       this.pollUpdates = undefined
-      if (!this.stopped && !this.followed) {
-        const busy = this.list.tasks.some((task) => task.status === "running")
+      const busy = this.list.tasks.some((task) => task.status === "running")
+      if (!this.stopped && (!this.followed || busy)) {
         this.timer = setTimeout(
           () => void this.refresh(),
           busy ? BUSY_MS : IDLE_MS,

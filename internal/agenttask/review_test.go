@@ -195,3 +195,32 @@ func TestReviewRequiresAnInactiveNamedTask(t *testing.T) {
 	_, err = store.Review(t.Context(), reviewName)
 	require.ErrorContains(t, err, "still running")
 }
+
+func TestKeepLeavesUncommittedWorkOffTheBranch(t *testing.T) {
+	store := newRepo(t)
+	kept := filepath.Join(store.Dir, "kept.txt")
+	require.NoError(t, os.WriteFile(kept, []byte("my edit\n"), 0o600))
+	reviewTask(t, store)
+
+	_, err := store.Keep(t.Context(), reviewName, KeepOptions{Branch: reviewBranch})
+	require.NoError(t, err)
+
+	require.Equal(t, "update.txt",
+		git(t, store.Dir, "diff", "--name-only", "main", reviewBranch))
+	require.FileExists(t, filepath.Join(store.Dir, "draft.txt"))
+}
+
+func TestKeepRefusesABranchThatWouldCarryUncommittedWork(t *testing.T) {
+	store := newRepo(t)
+	_, err := store.Start(t.Context(), Request{Name: reviewName, Command: "echo more >> draft.txt"})
+	require.NoError(t, err)
+	require.Equal(t, StatusDone, finished(t, store, reviewName).Status)
+
+	_, err = store.Keep(t.Context(), reviewName, KeepOptions{Branch: reviewBranch})
+	require.ErrorIs(t, err, errBuildsOnUncommitted)
+	require.Empty(t, git(t, store.Dir, "branch", "--list", reviewBranch))
+
+	state, err := store.Keep(t.Context(), reviewName, KeepOptions{})
+	require.NoError(t, err)
+	require.True(t, state.Kept)
+}

@@ -187,8 +187,9 @@ devsy --result-format json agent wait my-workspace fix --timeout 10m
 ```
 
 `wait` prints one task object from the final poll. Exit 0 means `done`.
-Other task states return exit 1 **with** the object. If `status` is `waiting`,
-use its `questionId` when answering. A timeout or connection error that ends
+Other task states return exit 1 **with** the object, and the error line on
+standard error has the code `agent_task_waiting` or `agent_task_not_done`. If
+`status` is `waiting`, use its `questionId` when answering. A timeout or connection error that ends
 the wait returns a nonzero exit **without** a task object. Waiting does not
 stop the task.
 
