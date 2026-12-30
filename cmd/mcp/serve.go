@@ -145,6 +145,7 @@ func (cmd *ServeCmd) registerTools(s *sdkmcp.Server, sem *opSemaphore) {
 	registerTaskTools(s)
 	registerSetupRunsTool(s, cmd.GlobalFlags)
 	registerSetupLogsTool(s, cmd.GlobalFlags)
+	registerSetupStatus(s, cmd.GlobalFlags)
 	registerReproTool(s, cmd, sem)
 	registerCompareTools(s, cmd)
 	registerLandTool(s, cmd)

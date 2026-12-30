@@ -169,9 +169,12 @@ agentTaskStates:
 mcpTools:
   workspace_setup_runs:
     optional: [name, after, limit]
+  workspace_setup_status:
+    required: [name, run_id]
+    optional: [timeout_seconds]
   agent_start:
     required: [workspace, task, agent]
-    optional: [name, pass_env, timeout_seconds, replace, waiting_exit, login_exit]
+    optional: [name, pass_env, timeout_seconds, replace, waiting_exit, login_exit, require_setup, setup_timeout_seconds]
   agent_status:
     optional: [workspace, name]
   agent_answer:

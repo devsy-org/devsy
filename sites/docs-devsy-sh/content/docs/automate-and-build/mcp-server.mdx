@@ -48,6 +48,7 @@ If the client cannot find `devsy`, use its full path as the command.
 | `operation_cancel` | Cancel a running background task. |
 | `workspace_setup_runs` | List retained setup runs in the current context, newest first. Pass `name` for one existing workspace. |
 | `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
+| `workspace_setup_status` | Check one startup with `name` and `run_id`, without returning log text. Optionally wait up to `timeout_seconds` (0–300). Require `passed: true`. |
 | `reproduce` | Run the steps of a bug report in a clean dev container and return the record. Devsy 1.33.0 or later. See [Reproduce a Bug](./reproduce-a-bug). |
 | `compare_start`, `compare_status`, `compare_diff` | Experimental. Give one task to several agents and read the results. `compare_diff` returns plain text and a structured result with `diff` and `truncated`. See [Compare coding agents](../coding-agents/compare-coding-agents). There is no tool to keep a result. |
 | `agent_start`, `agent_status`, `agent_answer` | Experimental. Leave a coding agent working in a running workspace, check on it and answer its question. See [Background agents](../coding-agents/background-agents). Devsy 1.35.0 or later. |
@@ -87,6 +88,8 @@ Background tasks, `workspace_setup_logs`, and `stdin` for `workspace_exec` need 
 Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get an `operation_id` back at once. Poll `operation_status` until `done` is true, and read `operation_logs` to see what the build is doing. These are the same tasks that `devsy workspace operation list` shows.
 
 `operation_status` includes `run_id` when the setup run is known. Pass it with `name` to `workspace_setup_logs` to read that operation's history even after a restart. Without `run_id`, the tool selects the latest run at the start of each call. All pages in one response come from the same run.
+
+To start an agent only after a specific setup passes, pass that exact `run_id` as `require_setup` to `agent_start`. The optional `setup_timeout_seconds` waits up to 300 seconds before submission. Zero checks once. This is separate from the agent's time limit. A failed or incomplete setup prevents submission. On a timeout, use `workspace_setup_status` to check that same run. Never retry without the guard. Older servers do not support it: check the tool schema first.
 
 ## Hooks that finish later
 
