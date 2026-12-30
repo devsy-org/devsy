@@ -16,6 +16,13 @@ func prepareExecIdentity(_ *exec.Cmd, spec string) (bool, error) {
 	return true, errors.New("numeric execution identities are not supported on Windows")
 }
 
+func prepareWorkspaceExecIdentity(_ *exec.Cmd, spec string) (bool, error) {
+	if spec == "" {
+		return false, nil
+	}
+	return true, errors.New("execution identities are not supported on Windows")
+}
+
 func prepareExecIdentityForAccount(cmd *exec.Cmd, spec string, _ *user.User) (bool, error) {
 	return prepareExecIdentity(cmd, spec)
 }

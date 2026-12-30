@@ -100,6 +100,30 @@ the check, or its reply is invalid or does not match the request, there is no
 result. The SDK does not retry. This needs a CLI that supports JSON
 `devsy agent compare check`.
 
+## Check a reviewed candidate across providers
+
+```python
+result = client.compare_matrix(
+    "demo",
+    "a",
+    require_tree=reviewed_tree,
+    providers=["incus", "docker"],
+    test_command="make test",
+    parallel=2,
+    check_timeout_ms=120_000,
+)
+```
+
+Use the full Git tree ID you reviewed. Supply 1–16 initialized providers in the
+order you want them returned. `parallel` limits concurrent checks (1–16) and
+`check_timeout_ms` applies to each provider. Zero uses the CLI defaults for both.
+The separate `timeout` limits the CLI process in seconds.
+
+On a nonzero CLI exit, catch `DevsyError` or `ExitError` and read `matrix_result`
+for a validated verdict with `passed=False`, if available. Each target reports
+`ran` and `passed`. The SDK makes one call, with no retries. This needs a CLI
+with JSON `devsy agent compare matrix` support.
+
 ## Verify a goal
 
 `client.verify_goal(dir)` checks that the record of a `devsy agent run` still

@@ -46,9 +46,18 @@ func resolveExtendsArray(
 	refs ExtendsRef, declaringDir string,
 	visited map[string]bool,
 ) (*DevContainerConfig, error) {
+	return mergeExtendsRefs(refs, func(ref string) (*DevContainerConfig, error) {
+		return resolveExtendsSingle(ctx, ref, declaringDir, visited)
+	})
+}
+
+func mergeExtendsRefs(
+	refs ExtendsRef,
+	resolve func(string) (*DevContainerConfig, error),
+) (*DevContainerConfig, error) {
 	var merged *DevContainerConfig
 	for _, ref := range refs {
-		resolved, err := resolveExtendsSingle(ctx, ref, declaringDir, visited)
+		resolved, err := resolve(ref)
 		if err != nil {
 			return nil, err
 		}

@@ -27,7 +27,7 @@ func checkMCPSetup(ctx context.Context, client *framework.MCPClient, expected se
 	framework.ExpectNoError(err)
 	gomega.Expect(string(data)).NotTo(gomega.ContainSubstring("agent-hook-marker"))
 	args := map[string]any{
-		argWorkspace: workspace, argName: "after-setup", "task": "test setup",
+		argWorkspace: workspace, argName: "after-setup", argTask: "test setup",
 		"agent": "probe=echo started", "require_setup": runID, "setup_timeout_seconds": 10,
 	}
 	_, failed, err = client.CallTool(ctx, "agent_start", args)

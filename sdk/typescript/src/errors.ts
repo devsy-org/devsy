@@ -1,4 +1,4 @@
-import type { CompareCheckResult, Comparison } from "./client.ts"
+import type { CompareCheckResult, Comparison, MatrixResult } from "./client.ts"
 
 export const ErrorCode = {
   WorkspaceNotFound: "workspace_not_found",
@@ -17,6 +17,7 @@ export class DevsyError extends Error {
   readonly exitCode: number
   comparison?: Comparison
   checkResult?: CompareCheckResult
+  matrixResult?: MatrixResult
 
   constructor(code: string, message: string, hint = "", exitCode = 0) {
     super(hint ? `${message} (${hint})` : message)
@@ -31,6 +32,7 @@ export class ExitError extends Error {
   readonly code: number
   readonly stderr: string
   checkResult?: CompareCheckResult
+  matrixResult?: MatrixResult
 
   constructor(code: number, stderr = "") {
     const detail = stderr ? `: ${stderr}` : ""

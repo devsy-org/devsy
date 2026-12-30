@@ -95,6 +95,12 @@ devsy workspace ssh my-workspace --no-start --command "git status"
 
 `--no-start` needs Devsy 1.29.0 or later. If the workspace is not running, the command exits with code 69 and reports the error code `workspace_not_running`. `devsy workspace exec` never starts a workspace. With Devsy 1.31.0 or later, `ssh` and `exec` report `workspace_not_found` for a workspace that does not exist. See [error codes](../troubleshooting/troubleshooting.mdx).
 
+`devsy workspace exec` runs commands as the workspace's configured remote user. Use `--user` to run a command as a different account in the workspace:
+
+```sh
+devsy workspace exec my-workspace --user root -- id
+```
+
 SFTP uses the SSH username for file operations inside the workspace. Files you upload belong to that user, and access follows that user's permissions:
 
 ```sh

@@ -158,11 +158,12 @@ type Server interface {
 }
 
 type server struct {
-	currentUser string
-	shell       []string
-	workdir     string
-	reuseSock   string
-	sshServer   ssh.Server
+	currentUser   string
+	shell         []string
+	workdir       string
+	reuseSock     string
+	workspaceExec bool
+	sshServer     ssh.Server
 }
 
 // ServerOptions configures NewServer.
@@ -172,10 +173,11 @@ type ServerOptions struct {
 	Workdir          string
 	ReuseSock        string
 	DisableKeepAlive bool
+	WorkspaceExec    bool
 }
 
 func NewServer(addr string, opts ServerOptions) (Server, error) {
-	sh, err := shell.GetShell("")
+	sh, err := serverShell(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -186,11 +188,12 @@ func NewServer(addr string, opts ServerOptions) (Server, error) {
 	}
 
 	server := &server{
-		shell:       sh,
-		workdir:     opts.Workdir,
-		reuseSock:   opts.ReuseSock,
-		currentUser: currentUser.Username,
-		sshServer:   buildSSHServer(addr),
+		shell:         sh,
+		workdir:       opts.Workdir,
+		reuseSock:     opts.ReuseSock,
+		currentUser:   currentUser.Username,
+		workspaceExec: opts.WorkspaceExec,
+		sshServer:     buildSSHServer(addr),
 	}
 
 	if opts.DisableKeepAlive {
@@ -216,6 +219,13 @@ func NewServer(addr string, opts ServerOptions) (Server, error) {
 	}
 	server.sshServer.ConnectionClosingCallback = cleanupAgentOnConnClosing
 	return server, nil
+}
+
+func serverShell(opts ServerOptions) ([]string, error) {
+	if opts.WorkspaceExec {
+		return []string{"/bin/sh"}, nil
+	}
+	return shell.GetShell("")
 }
 
 // buildSSHServer constructs the underlying ssh.Server with its port
@@ -416,10 +426,16 @@ func (s *server) getCommandWithSecretEnvironment(
 		user = ""
 	}
 
+	prepareIdentity := prepareExecIdentity
+	if s.workspaceExec {
+		prepareIdentity = prepareWorkspaceExecIdentity
+		isPty = false
+	}
+
 	//nolint:gosec // G204: shell configured by the ssh server, not user input
 	cmd := exec.Command(s.shell[0], buildShellArgs(s.shell[1:], sess, isPty)...)
 	cmd.Env = mergeSessionEnvironment(os.Environ(), secretEnv, sess.Environ())
-	handled, err := prepareExecIdentity(cmd, user)
+	handled, err := prepareIdentity(cmd, user)
 	if err != nil {
 		return nil, err
 	}

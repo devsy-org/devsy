@@ -102,6 +102,27 @@ CLI cannot run the check, or its reply is invalid or does not match the request,
 there is no result. Treat the check as passed only if `err == nil`. The SDK does
 not retry. This needs a CLI that supports JSON `devsy agent compare check`.
 
+## Check a reviewed candidate across providers
+
+```go
+result, err := client.CompareMatrix(ctx, "demo", "a", devsy.CompareMatrixOptions{
+	RequireTree: reviewedTree,
+	Providers:   []string{"incus", "docker"},
+	TestCommand: "make test",
+	Parallel:    2,
+	Timeout:     2 * time.Minute,
+})
+```
+
+Use the full Git tree ID you reviewed. Supply 1–16 initialized providers in the
+order you want them returned. `Parallel` limits concurrent checks (1–16) and
+`Timeout` applies to each provider. Zero uses the CLI defaults for both.
+
+A nonzero CLI exit can return a validated `result` with `Passed == false`
+alongside `err`. Each target reports `Ran` and `Passed`. Check `err` before
+using a pass. The SDK makes one call, with no retries. This needs a CLI with
+JSON `devsy agent compare matrix` support.
+
 ## Verify a goal
 
 `client.VerifyGoal(ctx, dir)` checks that the record of a `devsy agent run` still

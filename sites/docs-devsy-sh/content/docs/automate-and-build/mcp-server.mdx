@@ -37,6 +37,7 @@ If the client cannot find `devsy`, use its full path as the command.
 | Tool | Purpose |
 |---|---|
 | `workspace_list` | List workspaces with provider, IDE, and source. |
+| `workspace_startup_plan` | Preview a local `workspace_folder` before creation. Optionally choose a relative `config` file. Returns declared access, resources, lifecycle phases and `waitFor`, without command bodies, environment values or mount paths. It does not start a workspace, fetch images or resolve remote inheritance. Image metadata, Compose and features can add other behavior. |
 | `workspace_status` | Get the saved workspace configuration and its live `state`. |
 | `workspace_create` | Create and start a workspace. |
 | `workspace_start` | Start an existing workspace. |

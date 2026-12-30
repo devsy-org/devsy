@@ -20,6 +20,8 @@ devsy --result-format json --no-status workspace up <id> --ide-launch skip
 devsy --result-format json --no-status workspace delete <id> --ignore-not-found
 ```
 
+If a job needs its own workspace, use `devsy workspace up <source> --id <unused-id> --create-only`. Devsy checks the ID under the creation lock and refuses to resume an existing workspace, even if it is stopped. An explicit `--uid` cannot be used with this flag. With `--detach`, check the final operation outcome too. If another job claimed the ID, pick a new ID rather than deleting its workspace.
+
 `workspace up` ends with one result line:
 
 ```json
@@ -29,6 +31,20 @@ devsy --result-format json --no-status workspace delete <id> --ignore-not-found
 Without `--no-status`, `up`, `stop` and `delete` also print one JSON object per line with `"kind":"status"`. Read these as progress only. The names of phases and steps can change.
 
 `workspace status` returns `state` as `Running`, `Stopped`, `Busy` or `NotFound`.
+
+## Fork a running workspace
+
+To try the same Git commit on another provider, choose a new local folder and workspace ID. The folder's parent must exist. Use the commit you reviewed, or read the current one from the running workspace:
+
+```sh
+commit=$(devsy workspace exec api -- git rev-parse HEAD)
+devsy workspace fork api --id api-check --to incus --workspace-folder ./api-check \
+  --require-commit "$commit" --result-format json
+```
+
+The new checkout has a local `fork` branch and no configured remote. Devsy transfers the checked-out commit and its history, without uncommitted edits, untracked files, other branches, installed packages, running processes or workspace secrets. Use a trusted project and provider. Startup runs the project setup in restricted mode without forwarding host credentials. Setup can change files after checkout. This is not a filesystem snapshot.
+
+The result contains `id`, `provider`, `folder` and `commit`. Keep the folder while you use the workspace. If the commit changed or the folder exists, Devsy refuses the fork. A failed startup leaves the checkout for inspection. Check `workspace list` before retrying or removing any workspace.
 
 ## Wait for a background start
 

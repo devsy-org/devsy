@@ -221,6 +221,7 @@ const (
 	RequireRunning       = "require-running"
 	RequireSetup         = "require-setup"
 	SetupTimeout         = "setup-timeout"
+	WorkspaceExec        = "workspace-exec"
 	NoStart              = "no-start"
 	Workdir              = "workdir"
 	Home                 = "home"

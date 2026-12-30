@@ -28,6 +28,7 @@ type ContainerTunnel struct {
 	client               client.WorkspaceClient
 	updateConfigInterval time.Duration
 	user                 string
+	workspaceExec        bool
 	requireExisting      bool
 	requireRunning       bool
 }
@@ -45,11 +46,10 @@ func NewContainerTunnel(client client.WorkspaceClient) *ContainerTunnel {
 // Handler defines what to do once the tunnel has a client established.
 type Handler func(ctx context.Context, containerClient *ssh.Client) error
 
-// AsUser selects the inner workspace SSH identity on a copy of the tunnel.
-// Host transport and agent injection retain their existing identity.
-func (c *ContainerTunnel) AsUser(user string) *ContainerTunnel {
+func (c *ContainerTunnel) ForExec(user string) *ContainerTunnel {
 	selected := *c
 	selected.user = user
+	selected.workspaceExec = true
 	return &selected
 }
 
@@ -260,6 +260,9 @@ func (c *ContainerTunnel) runInContainer(
 	command := containerTunnelCommand(c.client.AgentPath(), workspaceInfo, c.requireExisting)
 	if c.requireRunning {
 		command += " --" + names.RequireRunning
+	}
+	if c.workspaceExec {
+		command += " --" + names.WorkspaceExec
 	}
 	command += log.ForwardFlagString()
 	containerConn, err := devssh.OpenSessionConn(ctx, sshClient, devssh.SessionConnOptions{

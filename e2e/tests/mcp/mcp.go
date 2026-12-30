@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	argTask      = "task"
 	argName      = "name"
 	argCommand   = "command"
 	argSource    = "source"
@@ -21,7 +22,7 @@ const (
 func checkAgentLogTail(ctx context.Context, client *framework.MCPClient, workspace string) {
 	const taskName = "tail-check"
 	_, failed, err := client.CallTool(ctx, "agent_start", map[string]any{
-		argWorkspace: workspace, argName: taskName, "task": "produce output",
+		argWorkspace: workspace, argName: taskName, argTask: "produce output",
 		"agent": "standin=printf first-last",
 	})
 	framework.ExpectNoError(err)

@@ -59,6 +59,9 @@ type conformanceInput struct {
 	RequestID           string            `json:"requestId"`
 	RunID               string            `json:"runId"`
 	TimeoutMS           int64             `json:"timeoutMs"`
+	RequireTree         string            `json:"requireTree"`
+	Providers           []string          `json:"providers"`
+	Parallel            int               `json:"parallel"`
 }
 
 type conformanceClient struct {
@@ -81,7 +84,33 @@ type conformanceOutcome struct {
 }
 
 func TestConformance(t *testing.T) {
-	data, err := os.ReadFile("../conformance/cases.json")
+	runConformance(t, "cases.json")
+}
+
+func TestCompareMatrixConformance(t *testing.T) {
+	runConformance(t, "matrix.json")
+}
+
+func TestCompareMatrixPreservesDeadline(t *testing.T) {
+	script := newScript(t, nil)
+	client, err := New(Options{Binary: os.Args[0], Env: append(os.Environ(), fakeDir+"="+script)})
+	check(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 0)
+	defer cancel()
+	result, err := client.CompareMatrix(ctx, "demo", "a", CompareMatrixOptions{
+		RequireTree: strings.Repeat("a", 40),
+		Providers:   []string{"incus"},
+		TestCommand: "make test",
+	})
+	if result != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want deadline exceeded without verdict, got (%+v, %v)", result, err)
+	}
+	expectCalls(t, script, [][]string{})
+}
+
+func runConformance(t *testing.T, path string) {
+	t.Helper()
+	data, err := fs.ReadFile(os.DirFS("../conformance"), path)
 	check(t, err)
 	runConformanceCases(t, data)
 }
@@ -205,6 +234,7 @@ var operations = map[string]operation{
 	"compare":       compareOperation,
 	"compareStatus": compareStatusOperation,
 	"compareCheck":  compareCheckOperation,
+	"compareMatrix": compareMatrixOperation,
 	"compareDiff": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		diff, err := c.CompareDiff(ctx, in.Name, in.Candidate, in.Other)
 		o.result = diff
@@ -448,6 +478,17 @@ func compareCheckOperation(
 	result, err := c.CompareCheck(ctx, in.Name, in.Candidate, CompareCheckOptions{
 		Provider: in.Provider, TestCommand: in.TestCommand,
 		Timeout: time.Duration(in.TimeoutMS) * time.Millisecond,
+	})
+	o.result = result
+	return err
+}
+
+func compareMatrixOperation(
+	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
+) error {
+	result, err := c.CompareMatrix(ctx, in.Name, in.Candidate, CompareMatrixOptions{
+		RequireTree: in.RequireTree, Providers: in.Providers, TestCommand: in.TestCommand,
+		Parallel: in.Parallel, Timeout: time.Duration(in.TimeoutMS) * time.Millisecond,
 	})
 	o.result = result
 	return err

@@ -21,6 +21,7 @@ commands:
     use: bool "true"
   provider list: {}
   workspace up:
+    create-only: bool "false"
     detach: bool "false"
     id: string ""
     source: string ""
@@ -40,6 +41,11 @@ commands:
     ssh-configure: bool "true"
     ssh-config: string ""
     ssh-host-alias: string ""
+  workspace fork:
+    id: string ""
+    to: string ""
+    workspace-folder: string ""
+    require-commit: string ""
   workspace list:
     skip-platform: bool "false"
     skip-pro: bool "false"
@@ -74,6 +80,7 @@ commands:
     setup-timeout: duration "0s"
     workspace-folder: string ""
     remote-env: stringSlice "[]"
+    user: string ""
   workspace expire:
     expires-after: duration "0s"
     on-expiry: string ""
@@ -201,6 +208,11 @@ mcpTools:
 sshHostSuffix: .devsy
 
 outputs:
+  forkResult:
+    id: string
+    provider: string
+    folder: string
+    commit: string
   setupVerdict:
     runId: string
     commandState: string

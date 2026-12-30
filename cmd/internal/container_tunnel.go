@@ -47,6 +47,7 @@ type ContainerTunnelCmd struct {
 	User            string
 	RequireExisting bool
 	RequireRunning  bool
+	workspaceExec   bool
 }
 
 // NewContainerTunnelCmd creates the container-tunnel command, which brings a
@@ -74,8 +75,11 @@ func NewContainerTunnelCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			"Resume the existing container only; fail instead of creating or recreating it"),
 		cliflags.Bool(&cmd.RequireRunning, names.RequireRunning, false,
 			"Fail instead of starting a container that is not running"),
+		cliflags.Bool(&cmd.workspaceExec, names.WorkspaceExec, false,
+			"Use workspace exec credential handling"),
 	)
 	_ = containerTunnelCmd.MarkFlagRequired(names.WorkspaceInfo)
+	_ = containerTunnelCmd.Flags().MarkHidden(names.WorkspaceExec)
 	return containerTunnelCmd
 }
 
@@ -122,6 +126,7 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 			})
 		},
 		RuntimeHealthCheck: containerRuntimeHealthCheck(workspaceInfo),
+		WorkspaceExec:      cmd.workspaceExec,
 		User:               cmd.User,
 		Stdin:              os.Stdin,
 		Stdout:             os.Stdout,

@@ -37,7 +37,7 @@ func TestStartupPlanOutput(t *testing.T) {
 			require.Contains(t, out.String(), "SYS_ADMIN")
 			require.Contains(t, out.String(), "postCreateCommand")
 			if format == jsonFormat {
-				var plan startupPlan
+				var plan StartupPlan
 				require.NoError(t, json.Unmarshal(out.Bytes(), &plan))
 				require.Equal(t, "image", plan.Source)
 				require.Equal(t, []string{"bind"}, plan.MountKinds)
@@ -53,8 +53,9 @@ func TestStartupPlanOutput(t *testing.T) {
 }
 
 func TestStartupPlanAllCapabilitiesAndHostBoundary(t *testing.T) {
-	plan, err := parseStartupPlan(
-		[]byte(`{"capAdd":["ALL","CHOWN DAC_OVERRIDE"],"waitFor":"initializeCommand"}`),
+	plan, err := loadStartupPlan(
+		t,
+		`{"capAdd":["ALL","CHOWN DAC_OVERRIDE"],"waitFor":"initializeCommand"}`,
 	)
 	require.NoError(t, err)
 	require.Equal(t, []string{"ALL", "unknown"}, plan.Capabilities)
@@ -67,7 +68,7 @@ func TestStartupPlanRejectsUnsafeInputs(t *testing.T) {
 		`{"extends":"ghcr.io/a/b"}`, `{"extends":"${localEnv:SECRET}"}`, `{"waitFor":"secret"}`,
 		`{"hostRequirements":{"memory":"private"}}`, `{ invalid }`,
 	} {
-		_, err := parseStartupPlan([]byte(input))
+		_, err := loadStartupPlan(t, input)
 		require.Error(t, err)
 		require.NotContains(t, err.Error(), "SECRET")
 	}
@@ -79,11 +80,21 @@ func TestStartupPlanSourceAndDefaultBoundary(t *testing.T) {
 		{`{"dockerComposeFile":"compose.yml"}`, "compose"},
 		{`{}`, "unspecified"},
 	} {
-		plan, err := parseStartupPlan([]byte(tc.input))
+		plan, err := loadStartupPlan(t, tc.input)
 		require.NoError(t, err)
 		require.Equal(t, tc.source, plan.Source)
 		require.Equal(t, "updateContentCommand", plan.WaitFor)
 		require.True(t, plan.Lifecycle[2].BeforeConnection)
 		require.False(t, plan.Lifecycle[3].BeforeConnection)
 	}
+}
+
+func loadStartupPlan(t *testing.T, content string) (StartupPlan, error) {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(content), 0o600),
+	)
+	return PlanStartup(dir, "")
 }
