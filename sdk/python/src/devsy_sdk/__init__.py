@@ -1,3 +1,4 @@
+from ._setup import SetupVerdict
 from .client import (
     AgentReview,
     AgentReviewState,
@@ -32,6 +33,7 @@ __all__ = [
     "GoalVerification",
     "PoolSession",
     "PoolSessionList",
+    "SetupVerdict",
     "State",
     "Summary",
     "TerminalCommand",

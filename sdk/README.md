@@ -52,6 +52,32 @@ you to update. Agent task calls need Devsy 1.35.0 or later. Read-only pool
 queries need Devsy 1.38.0 or later and a running local Linux pool. Waiting for a
 pool job's outcome needs Devsy 1.39.0 or later.
 
+## Check a workspace's setup
+
+Setup status needs a CLI with `devsy workspace setup-status`. Pass the workspace
+name and the exact run ID from `workspace up`. The SDK exposes that ID on the
+workspace returned by create or start when the CLI records setup history. If
+there is no ID, there is no exact run to check. `latest` is not accepted.
+
+| SDK | Check with a five-second wait |
+| --- | --- |
+| Go | `client.SetupStatus(ctx, workspace.Name, workspace.RunID, devsy.SetupStatusOptions{Timeout: 5 * time.Second})` |
+| TypeScript | `await client.setupStatus(workspace.name, runId, { timeoutMs: 5000 })` |
+| Python | `client.setup_status(workspace.name, run_id, wait_timeout_ms=5000)` |
+
+In TypeScript, take `runId` from `workspace.runId` after checking it is defined.
+In Python, check that `workspace.run_id` is not `None` before using it as
+`run_id`. Go returns an empty `workspace.RunID` if the CLI supplies no ID.
+Omit the wait or use zero to check once. A positive wait uses whole milliseconds
+and never starts or stops setup.
+
+Check `Passed` in Go or `passed` in TypeScript and Python. A valid nonpassing
+verdict is returned normally, even though the CLI exits 1. It includes the
+command and capture states, whether capture is complete, and the failed and
+unresolved invocation IDs. A timeout, a failed lookup, or an invalid verdict
+returns or raises an error. You can check again with the same ID without
+restarting the workspace.
+
 ## Release
 
 The version to release is in [VERSION](VERSION). Change it in a pull request when

@@ -9,6 +9,12 @@ import {
   run,
   type Sink,
 } from "./process.ts"
+import {
+  parseSetupVerdict,
+  type SetupStatusOptions,
+  type SetupVerdict,
+  setupStatusArgs,
+} from "./setup.ts"
 import { pack, type Received, receive } from "./tar.ts"
 
 export interface ClientOptions {
@@ -60,6 +66,7 @@ export interface Workspace {
   containerId: string
   user: string
   folder: string
+  runId?: string
 }
 
 export interface Summary {
@@ -323,6 +330,31 @@ export class Client {
       signal: call.signal,
     })
     return (JSON.parse(out) as { state: State }).state
+  }
+
+  async setupStatus(
+    name: string,
+    runId: string,
+    options: SetupStatusOptions = {},
+  ): Promise<SetupVerdict> {
+    checkName(name)
+    const args = setupStatusArgs(name, runId, options.timeoutMs)
+    let out = ""
+    let failure: DevsyError | undefined
+    try {
+      await this.invoke({
+        args,
+        signal: options.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      if (!(error instanceof DevsyError) || error.exitCode !== 1) throw error
+      failure = error
+    }
+    const verdict = parseSetupVerdict(out, runId)
+    if (verdict && verdict.passed !== Boolean(failure)) return verdict
+    if (failure) throw failure
+    throw new Error("devsy: invalid setup verdict for the requested run")
   }
 
   async list(call: CallOptions = {}): Promise<Summary[]> {
@@ -952,6 +984,7 @@ export class Client {
       containerId: result.containerId ?? "",
       user: result.remoteUser ?? "",
       folder: result.remoteWorkspaceFolder ?? "",
+      ...(result.runId && { runId: result.runId }),
     }
   }
 

@@ -35,6 +35,7 @@ A runnable program is in [examples/quickstart.py](examples/quickstart.py):
 | `create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
 | `start`, `stop`, `delete` | Change an existing workspace |
 | `status`, `list` | Read state |
+| `setup_status` | [Check the setup verdict for an exact `workspace.run_id`](../README.md#check-a-workspaces-setup) |
 | `exec`, `output` | Run a command, with separate stdin, stdout and stderr |
 | `copy_to`, `copy_from` | Copy a file or folder in or out |
 | `terminal` | Get the command and arguments for an interactive shell |
