@@ -49,7 +49,7 @@ function submit(event: SubmitEvent) {
             <Monitor class="shrink-0" />
             <span class="min-w-0 wrap-anywhere whitespace-normal">
               <span class="block">{target.label}</span>
-              <span class="block text-xs text-muted-foreground">{target.id} · {target.provider ?? "Unknown provider"}</span>
+              <span class="block text-xs text-muted-foreground">{#if target.label !== target.id}{target.id} · {/if}{target.provider ?? "Unknown provider"}</span>
             </span>
           </Button>
         </li>

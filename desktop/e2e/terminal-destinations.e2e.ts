@@ -149,7 +149,7 @@ test("chooses a terminal destination by keyboard and keeps its identity as tabs 
     await add.press("Enter")
     seed("staging")
     await expect(
-      dialog.getByRole("button", { name: /foreign-05/ }),
+      dialog.getByRole("button", { name: "foreign-05 docker", exact: true }),
     ).toBeVisible()
     await expect(
       dialog.getByRole("button", { name: /Review box/ }),

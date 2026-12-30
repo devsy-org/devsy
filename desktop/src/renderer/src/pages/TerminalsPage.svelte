@@ -218,7 +218,8 @@ function handleExit(id: string, exitCode?: number) {
         {#if activeSession.type === "shell"}
           Local shell · This computer
         {:else}
-          Workspace: {activeSession.destination?.label ?? activeSession.workspaceId}{#if activeSession.destination}{" · "}{activeSession.destination.id} · {activeSession.destination.provider ?? "Unknown provider"} · {activeSession.destination.context}{/if}
+          {@const target = activeSession.destination}
+          Workspace: {target?.label ?? activeSession.workspaceId}{#if target}{#if target.id !== target.label}{" · "}{target.id}{/if} · {target.provider ?? "Unknown provider"} · {target.context}{/if}
         {/if}
       </div>
     {/if}
