@@ -18,6 +18,7 @@ import {
   agentTaskDiscard,
 } from "$lib/ipc/commands.js"
 import { agentTasks } from "$lib/stores/agent-tasks.js"
+import { activeContext } from "$lib/stores/contexts.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import type { LaunchableAgent } from "$lib/utils/agents.js"
@@ -26,14 +27,19 @@ import {
   agentOptionLabel,
   completeAgentReview,
   type AgentTask,
+  type AgentTaskStartRequest,
   needsReview,
   OWN_WAITING_EXIT,
   presentAgentTask,
 } from "$shared/agent-tasks.js"
 import { suggestCompareName } from "$shared/compare.js"
+import SetupRunPicker, { type SetupRunSelection } from "./SetupRunPicker.svelte"
 
 let {
   workspaceId,
+  workspaceUid,
+  operationPending = false,
+  operationKey,
   linkedTask,
   running,
   agents,
@@ -43,6 +49,9 @@ let {
   compareSource?: string
   context?: string
   workspaceId: string
+  workspaceUid?: string
+  operationPending?: boolean
+  operationKey?: string
   linkedTask?: string
   running: boolean
   agents: LaunchableAgent[]
@@ -88,6 +97,38 @@ let discarding = $state<AgentTask>()
 let discardOpen = $state(false)
 
 let selected = $derived(choice || (choices[0]?.value ?? OWN))
+let requireSetup = $state(false)
+let setupPicker: SetupRunSelection | undefined = $state()
+let setupContext = $derived(context ?? "default")
+let scope = $derived(
+  JSON.stringify([workspaceId, workspaceUid, setupContext, $activeContext]),
+)
+let scopeAtOpen = $state("")
+let currentContext = $derived(
+  !$activeContext || $activeContext === setupContext,
+)
+let setupScope = $derived(JSON.stringify([scope, operationKey]))
+let setupAvailable = $derived(
+  workspaceUid &&
+    $activeContext === setupContext &&
+    running &&
+    !operationPending,
+)
+let runId = $derived(
+  setupAvailable ? setupPicker?.selectedRunId(setupScope) : undefined,
+)
+let setupGuard = $derived(
+  requireSetup && runId && workspaceUid
+    ? { context: setupContext, workspaceUid, runId }
+    : undefined,
+)
+let startBlocked = $derived(
+  continuationBlocked ||
+    operationPending ||
+    !currentContext ||
+    scopeAtOpen !== scope ||
+    (requireSetup && !setupGuard),
+)
 
 let actionId = 0
 let busyIdentity = ""
@@ -116,10 +157,12 @@ function isCurrent(task: AgentTask): boolean {
 }
 
 $effect(() => {
-  workspaceId
-  context
+  void scope
   creating = false
   text = ""
+  choice = ""
+  ownCommand = ""
+  requireSetup = false
   formError = ""
   diffTask = ""
   diff = ""
@@ -204,8 +247,14 @@ async function act(
   }
 }
 
-async function start(event: SubmitEvent) {
-  event.preventDefault()
+function openNewTask() {
+  scopeAtOpen = scope
+  requireSetup = false
+  formError = ""
+  creating = true
+}
+
+function startRequest(): AgentTaskStartRequest | undefined {
   const task = text.trim()
   const command = ownCommand.trim()
   if (!task) {
@@ -216,25 +265,36 @@ async function start(event: SubmitEvent) {
     formError = "Enter the command that runs your agent."
     return
   }
+  return {
+    workspace: workspaceId,
+    task,
+    agent: selected === OWN ? `custom=${command}` : selected,
+    ...(setupGuard ? { setup: setupGuard } : {}),
+    name: suggestCompareName(
+      task,
+      tasks.map((entry) => entry.name),
+    ),
+  }
+}
+
+async function start(event: SubmitEvent) {
+  event.preventDefault()
+  if (!creating || startBlocked) return
+  const request = startRequest()
+  if (!request) return
+  const submittedScope = scope
   formError = ""
   const id = ++actionId
   busy = "start"
   try {
-    await agentTaskStart({
-      workspace: workspaceId,
-      task,
-      agent: selected === OWN ? `custom=${command}` : selected,
-      name: suggestCompareName(
-        task,
-        tasks.map((entry) => entry.name),
-      ),
-    })
-    if (id === actionId) {
+    await agentTaskStart(request)
+    if (id === actionId && scope === submittedScope) {
       creating = false
       text = ""
     }
   } catch (error) {
-    if (id === actionId) formError = extractErrorMessage(error)
+    if (id === actionId && scope === submittedScope)
+      formError = extractErrorMessage(error)
   } finally {
     if (id === actionId) busy = ""
   }
@@ -331,15 +391,16 @@ function confirmDiscard() {
       <p class="text-xs text-muted-foreground">Give an agent a task and close the app. It keeps working while this workspace is running.</p>
     </div>
     {#if !creating}
-      <Button size="sm" variant="outline" disabled={!running || busyTask} onclick={() => (creating = true)}>
+      <Button size="sm" variant="outline" disabled={continuationBlocked || operationPending || !currentContext} onclick={openNewTask}>
         <Plus class="size-4" aria-hidden="true" />
         New task
       </Button>
     {/if}
   </div>
 
-  {#if creating}
+  {#if creating && scopeAtOpen === scope}
     <form class="space-y-3 border-t pt-3" aria-label="New background task" onsubmit={start}>
+      <fieldset disabled={busy === "start"} class="min-w-0 space-y-3">
       <label class="block space-y-1.5">
         <span class="text-sm font-medium">Task</span>
         <textarea
@@ -367,16 +428,34 @@ function confirmDiscard() {
       {:else}
         <p class="text-xs text-muted-foreground">The agent must already be signed in inside this workspace. Open it in the terminal once to sign in.</p>
       {/if}
+      <div class="space-y-2">
+        <label class="flex w-fit items-start gap-2 text-sm font-medium">
+          <input type="checkbox" class="mt-0.5 size-4 accent-primary" bind:checked={requireSetup} />
+          Require a successful setup run
+        </label>
+        {#if requireSetup}
+          {#if setupAvailable && workspaceUid}
+            {#key setupScope}
+              <SetupRunPicker bind:this={setupPicker} {setupScope} context={setupContext} {workspaceId} {workspaceUid} />
+            {/key}
+          {:else}
+            <p class="text-xs text-muted-foreground" role="status">
+              {operationPending ? "Wait for the workspace operation to finish before choosing a run." : "Setup history needs a running workspace with a known UID in the active context."}
+            </p>
+          {/if}
+        {/if}
+      </div>
+      </fieldset>
       {#if formError}
         <p class="text-sm font-medium text-destructive [overflow-wrap:anywhere]" role="alert">{formError}</p>
       {/if}
       <div class="flex gap-2">
-        <Button type="submit" size="sm" disabled={busy !== "" || !running}>
+        <Button type="submit" size="sm" disabled={startBlocked}>
           {#if busy === "start"}<Spinner />{/if}
           Start task
         </Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy === "start"} onclick={() => (creating = false)}>Cancel</Button>
-        {#if compareSource}
+        {#if compareSource && !requireSetup && busy !== "start"}
           <Button variant="link" size="sm" class="ml-auto" href="#/compare?{new URLSearchParams({ source: compareSource, task: text.trim() })}">Use more than one agent</Button>
         {/if}
       </div>

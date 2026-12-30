@@ -370,7 +370,7 @@ app.whenReady().then(async () => {
     broadcast: (list) =>
       sendRendererEvent(() => mainWindow, "agent-tasks-changed", list),
   })
-  registerAgentTaskIpc(cli, agentTasks)
+  registerAgentTaskIpc(cli, agentTasks, state, workspaceJobs)
   agentTasks.start()
   stopAgentTasks = () => agentTasks.stop()
   onUpdateStatusChanged((status) => notifier.onUpdateStatus(status))
