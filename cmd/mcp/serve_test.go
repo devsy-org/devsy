@@ -71,6 +71,7 @@ func TestServer_ListsAllTools(t *testing.T) {
 		"compare_diff",
 		"branch_merge",
 		"agent_start",
+		"agent_inbox",
 		"agent_status",
 		"agent_logs",
 		"agent_answer",

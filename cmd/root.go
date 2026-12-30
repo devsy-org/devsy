@@ -158,6 +158,7 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags) {
 	rootCmd.AddCommand(
 		agentcmd.NewAgentCmd(globalFlags),
+		agentcmd.NewInboxCmd(globalFlags),
 		batch.NewBatchCmd(globalFlags),
 		branch.NewBranchCmd(globalFlags),
 		ci.NewCICmd(globalFlags),

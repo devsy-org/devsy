@@ -99,6 +99,8 @@ commands:
     replace: bool "false"
     waiting-exit: int "0"
     login-exit: int "0"
+  inbox:
+    group: string ""
   agent status: {}
   agent wait:
     timeout: duration "0s"
@@ -190,6 +192,8 @@ mcpTools:
   agent_start:
     required: [workspace, task, agent]
     optional: [name, pass_env, timeout_seconds, replace, waiting_exit, login_exit, require_setup, setup_timeout_seconds]
+  agent_inbox:
+    optional: [workspace, group]
   agent_status:
     optional: [workspace, name]
   agent_answer:
@@ -275,6 +279,24 @@ outputs:
   contextListEntry:
     name: string
     default: bool
+  agentInbox:
+    items: array
+    unreachable: array
+  inboxItem:
+    group: string
+    workspace: string
+    name: string
+    agent: string?
+    task: string
+    status: string
+    turn: number
+    question: string?
+    questionId: string?
+    options: array?
+    error: string?
+    files: number
+    added: number
+    removed: number
   agentTask:
     workspace: string
     name: string

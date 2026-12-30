@@ -150,6 +150,8 @@ func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 			CreationTimestamp: types.Now(),
 			LastUsedTimestamp: types.Now(),
 		}},
+		"agentInbox":       agent.Inbox{Items: []agent.InboxItem{}, Unreachable: []string{}},
+		"inboxItem":        agent.InboxItem{},
 		"agentTask":        agent.View{State: &agenttask.State{}},
 		"agentReview":      agenttask.Review{State: &agenttask.State{}},
 		"deliveryBundle":   goal.DeliveryBundle{},
