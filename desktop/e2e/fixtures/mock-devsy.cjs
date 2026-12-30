@@ -140,6 +140,24 @@ const contextIndex = rawArgs.indexOf("--context")
 const variableContext = contextIndex >= 0 ? rawArgs[contextIndex + 1] : "default"
 if (contextIndex >= 0) rawArgs.splice(contextIndex, 2)
 
+if (rawArgs[0] === "config" && rawArgs[1] === "plan") {
+  out({
+    source: rawArgs.includes("--config") ? "dockerfile" : "image",
+    hostRequirements: { cpus: 4, memory: "8gb", storage: "20gb", gpu: "optional" },
+    privileged: true,
+    capabilities: ["NET_ADMIN"],
+    mountKinds: ["bind"],
+    otherAccessDeclared: true,
+    waitFor: "postCreateCommand",
+    lifecycle: [
+      { name: "initializeCommand", location: "host", declared: true, beforeConnection: true },
+      { name: "postCreateCommand", location: "container", declared: true, beforeConnection: true },
+      { name: "postStartCommand", location: "container", declared: true, beforeConnection: false },
+    ],
+  })
+  process.exit(0)
+}
+
 if (rawArgs[0] === "--version") {
   process.stdout.write("v0.1.0-test\n")
   process.exit(0)
