@@ -264,6 +264,7 @@ onDestroy(() => clearInterval(timer))
             <div class="min-w-0">
               <h2 class="font-mono font-semibold [overflow-wrap:anywhere]">{candidate.id}</h2>
               {#if candidate.id !== candidate.agent}<p class="text-xs text-muted-foreground">{candidate.agent}, try {candidate.try}</p>{/if}
+              {#if candidate.provider || comparison.options.provider}<p class="text-xs text-muted-foreground">Provider <span class="font-medium text-foreground">{candidate.provider || comparison.options.provider}</span></p>{/if}
             </div>
             <CandidateState {candidate} />
           </div>

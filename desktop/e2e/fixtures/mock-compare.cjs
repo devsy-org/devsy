@@ -68,11 +68,20 @@ function finish(name, state) {
 
 function run(args, name) {
   const state = load()
-  if (state.comparisons[name]) fail("comparison already exists")
+  if (state.comparisons[name]) {
+    state.comparisons[name].pid = process.pid
+    state.comparisons[name].cancel = false
+    state.comparisons[name].candidates = state.comparisons[name].candidates.map((candidate) => ({ ...candidate, state: "running" }))
+    state.release = false
+    save(state)
+    return waitForFinish(name)
+  }
   const provider = values(args, "--provider")[0]
   if (process.env.MOCK_NO_DEFAULT_PROVIDER && !provider)
     fail("prepare workspace client: no default provider found")
   const agents = values(args, "--agent").map((entry) => entry.split("=")[0])
+  const tries = Number(values(args, "--tries")[0] ?? 1)
+  const candidateProviders = Object.fromEntries(values(args, "--candidate-provider").map((entry) => entry.split("=")))
   state.comparisons[name] = {
     name,
     created: new Date().toISOString(),
@@ -82,18 +91,19 @@ function run(args, name) {
       provider,
       source: values(args, "--source")[0] ?? "",
       agents: agents.map((agent) => ({ name: agent, command: "" })),
-      tries: Number(values(args, "--tries")[0] ?? 1),
+      tries,
     },
-    candidates: agents.map((agent) => ({
-      id: agent,
-      agent,
-      try: 1,
-      state: "running",
-      step: "running agent",
+    candidates: agents.flatMap((agent) => Array.from({ length: tries }, (_, index) => {
+      const id = tries === 1 ? agent : `${agent}-${index + 1}`
+      return { id, agent, try: index + 1, provider: candidateProviders[id], state: "running", step: "running agent" }
     })),
   }
   state.release = false
   save(state)
+  waitForFinish(name)
+}
+
+function waitForFinish(name) {
   const started = Date.now()
   const timer = setInterval(() => {
     const current = load()
