@@ -2,6 +2,7 @@ package goal
 
 import (
 	"html/template"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -161,12 +162,22 @@ const (
 )
 
 func readText(path string) string {
-	raw, err := os.ReadFile(path) //nolint:gosec // a text file in the evidence folder
+	file, err := os.Open(path) //nolint:gosec // a text file in the evidence folder
 	if err != nil {
 		return ""
 	}
-	if len(raw) > reportTextLimit {
-		return string(raw[:reportTextLimit]) + "\n... cut; the whole file is in the evidence folder"
+	defer func() { _ = file.Close() }()
+	return readPreview(file)
+}
+
+func readPreview(reader io.Reader) string {
+	raw, err := io.ReadAll(io.LimitReader(reader, reportTextLimit+1))
+	if err != nil {
+		return ""
 	}
-	return string(raw)
+	if len(raw) <= reportTextLimit {
+		return string(raw)
+	}
+	preview := strings.ToValidUTF8(string(raw[:reportTextLimit]), "�")
+	return preview + "\n... cut; the whole file is in the evidence folder"
 }
