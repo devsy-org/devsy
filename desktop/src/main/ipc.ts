@@ -5,6 +5,7 @@ import { registerGatewayIpc } from "./gateway-ipc.js"
 import { registerAppIpc } from "./ipc/app.js"
 import { registerCompareIpc } from "./ipc/compare.js"
 import type { IpcDependencies } from "./ipc/dependencies.js"
+import { registerEvidenceIpc } from "./ipc/evidence.js"
 import { registerExpiryIpc } from "./ipc/expiry.js"
 import { registerForkIpc } from "./ipc/fork.js"
 import { registerMachineIpc } from "./ipc/machines.js"
@@ -59,6 +60,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   registerAppIpc(deps, secretSession)
   registerCompareIpc(deps)
   registerForkIpc(deps, secretDocumentURL)
+  registerEvidenceIpc(deps)
   registerPoolIpc(deps)
   registerWslIpc(deps)
   const expiry = registerExpiryIpc(deps, workspaces.tunnelProcesses)

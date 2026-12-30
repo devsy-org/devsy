@@ -228,6 +228,8 @@ devsy agent verify . --from-git pricing --require-delivered
 
 Devsy reads `refs/devsy/goals/pricing/evidence` once and checks the files in that commit without checking it out. It does not fetch the ref. The result tells you whether the saved record agrees with its evidence, not who created it. Only use evidence refs from a source you trust.
 
+In Desktop, open the command palette and choose **Verify delivery evidence**. Select the local repository, enter the goal ID and optionally a full commit ID, then choose **Verify evidence**. The view separates an evidence mismatch from matching evidence that does not meet the delivery requirement. Changing an input clears the result. Verification does not fetch the ref or run project commands.
+
 From Devsy 1.39.0, pass `--result-format json` for one verdict with `id`,
 `outcome`, `matches` and `problems`. With the default `auto` format, the verdict
 is also JSON when stdout is piped or redirected. Pass `--result-format text`

@@ -1358,6 +1358,19 @@ if (cmd === "pool" && process.env.MOCK_POOL_HOME) {
   if (result.error) throw result.error
   process.exit(result.status ?? 1)
 }
+if (cmd === "agent" && rawArgs[1] === "verify") {
+  const id = rawArgs.find((arg) => arg.startsWith("--from-git="))?.slice(11)
+  if (id === "error") process.exit(1)
+  if (id === "malformed") {
+    process.stdout.write("not json")
+    process.exit(0)
+  }
+  const mismatch = id === "mismatch"
+  const unmet = id === "unmet" || rawArgs.some((arg) => arg.startsWith("--require-commit="))
+  out({ id, outcome: id === "unmet" ? "rejected" : "delivered", matches: !mismatch, problems: mismatch ? ["Evidence changed"] : [] })
+  process.exit(mismatch ? 2 : unmet ? 3 : 0)
+}
+
 if (cmd === "agent" && rawArgs[1] === "compare") {
   require("./mock-compare.cjs")(rawArgs.slice(2), out)
   return
