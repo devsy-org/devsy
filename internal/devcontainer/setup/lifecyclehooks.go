@@ -206,7 +206,7 @@ func resolveLifecycleEnv(
 		)
 	}
 
-	env := mergeRemoteEnv(mergedConfig.RemoteEnv, probedEnv, remoteUser)
+	env := config.RemoteEnvironment(setupInfo, probedEnv)
 
 	// Resolve declared secrets from the host environment.
 	for name := range mergedConfig.Secrets {
@@ -735,28 +735,6 @@ func executeAndCapture(ctx context.Context, options executeCaptureOptions) error
 		options.key, result.Duration.Round(time.Millisecond), len(result.Stdout)+len(result.Stderr),
 	)
 	return nil
-}
-
-func mergeRemoteEnv(
-	remoteEnv map[string]*string,
-	probedEnv map[string]string,
-	remoteUser string,
-) map[string]string {
-	retEnv := map[string]string{}
-	maps.Copy(retEnv, probedEnv)
-
-	// Apply remoteEnv: nil means unset, non-nil means override.
-	for k, v := range remoteEnv {
-		if v == nil {
-			delete(retEnv, k)
-		} else {
-			retEnv[k] = *v
-		}
-	}
-
-	config.MergePATH(retEnv, remoteEnv, probedEnv, remoteUser)
-
-	return retEnv
 }
 
 type commandUser struct {

@@ -350,6 +350,20 @@ func TestBuildExecEnvKeepsPathEntriesAddedByTheUserShell(t *testing.T) {
 	assert.Equal(t, "/usr/local/bin:/usr/bin:/home/vscode/.local/bin", env[pathName])
 }
 
+func TestBuildExecEnvKeepsDefaultPathOrder(t *testing.T) {
+	result := &devcconfig.Result{
+		MergedConfig:      &devcconfig.MergedDevContainerConfig{},
+		DefaultRemotePath: true,
+	}
+	result.MergedConfig.RemoteEnv = map[string]*string{
+		"PATH": new("/first:/second:/usr/bin:/last:/extra"),
+	}
+	probed := map[string]string{"PATH": "/usr/bin:/shell"}
+	got := BuildExecEnv(result, nil, probed)
+	assert.Equal(t, "/first:/second:/usr/bin:/last:/extra:/shell", got["PATH"])
+	assert.Equal(t, "/usr/bin:/shell", probed["PATH"])
+}
+
 func TestBuildExecEnvConfiguredPathReplacesTheShellPath(t *testing.T) {
 	const pathName = "PATH"
 	configured := "/usr/local/bin:/usr/bin:/opt/tool"

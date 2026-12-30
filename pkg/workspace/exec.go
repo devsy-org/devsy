@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -146,16 +145,7 @@ func BuildExecEnv(
 	cliEnv []string,
 	probedEnv map[string]string,
 ) map[string]string {
-	env := make(map[string]string, len(probedEnv))
-	maps.Copy(env, probedEnv)
-
-	if result != nil && result.MergedConfig != nil {
-		remoteEnv := result.MergedConfig.RemoteEnv
-		applyRemoteEnv(env, remoteEnv)
-		if result.DefaultRemotePath {
-			devcconfig.MergePATH(env, remoteEnv, probedEnv, devcconfig.GetRemoteUser(result))
-		}
-	}
+	env := devcconfig.RemoteEnvironment(result, probedEnv)
 
 	for _, e := range cliEnv {
 		if k, v, ok := strings.Cut(e, "="); ok {
@@ -164,16 +154,6 @@ func BuildExecEnv(
 	}
 
 	return env
-}
-
-func applyRemoteEnv(env map[string]string, remoteEnv map[string]*string) {
-	for k, v := range remoteEnv {
-		if v == nil {
-			delete(env, k)
-		} else {
-			env[k] = *v
-		}
-	}
 }
 
 func probeShellFlag(probe devcconfig.UserEnvProbe) string {
