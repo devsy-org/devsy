@@ -26,6 +26,31 @@ const (
 	cmdRead   = "read"
 )
 
+var _ = ginkgo.Describe("config plan command", ginkgo.Label("config-read"), func() {
+	ginkgo.It("previews startup without exposing configuration values", func(ctx context.Context) {
+		initialDir, err := os.Getwd()
+		framework.ExpectNoError(err)
+		f := framework.NewDefaultFramework(initialDir + "/bin")
+		dir := framework.CopyTestdataNoChdir("tests/configread/testdata")
+		stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
+			"config",
+			"plan",
+			"--workspace-folder",
+			dir,
+			"--config",
+			"plan.json",
+			"--result-format",
+			"json",
+		})
+		framework.ExpectNoError(err)
+		gomega.Expect(stdout).To(gomega.ContainSubstring(`"source":"image"`))
+		gomega.Expect(stdout).To(gomega.ContainSubstring(`"waitFor":"postCreateCommand"`))
+		for _, value := range []string{"private-hook", "private-value", "private-mount", "example-private-image"} {
+			gomega.Expect(stdout + stderr).NotTo(gomega.ContainSubstring(value))
+		}
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+})
+
 var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func() {
 	var initialDir string
 

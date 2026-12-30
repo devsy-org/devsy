@@ -50,6 +50,12 @@ devsy workspace up <workspace> --recreate --devcontainer "id:<name>"
 
 Devsy saves the choice for later runs.
 
+## Preview startup
+
+Run `devsy config plan --workspace-folder ./my-project` to preview the declared source, host requirements, requested privileges, mount kinds, lifecycle phases and `waitFor` boundary. Add `--config` with a path relative to the workspace to choose a file, and use `--result-format json` or `--result-format text` to choose the output.
+
+The plan reads only the selected local configuration. It does not run hooks, fetch images, contact providers, resolve variables or read secrets. It omits command and environment values and mount paths. Configurations with `extends` are rejected. Features, image metadata, Compose files, runtime arguments and provider behavior can add requirements or access that the plan cannot describe; the plan flags some of these as other access, but is not a complete security assessment.
+
 ## Dockerfile
 
 ```json
