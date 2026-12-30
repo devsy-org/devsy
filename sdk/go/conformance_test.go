@@ -53,6 +53,7 @@ type conformanceInput struct {
 	Answer              string            `json:"answer"`
 	Directory           string            `json:"directory"`
 	RequestID           string            `json:"requestId"`
+	RunID               string            `json:"runId"`
 	TimeoutMS           int64             `json:"timeoutMs"`
 	RequireTree         string            `json:"requireTree"`
 	Providers           []string          `json:"providers"`
@@ -107,6 +108,17 @@ func runConformance(t *testing.T, path string) {
 	t.Helper()
 	data, err := fs.ReadFile(os.DirFS("../conformance"), path)
 	check(t, err)
+	runConformanceCases(t, data)
+}
+
+func TestSetupConformance(t *testing.T) {
+	data, err := os.ReadFile("../conformance/setup-status.json")
+	check(t, err)
+	runConformanceCases(t, data)
+}
+
+func runConformanceCases(t *testing.T, data []byte) {
+	t.Helper()
 	var cases []conformanceCase
 	check(t, json.Unmarshal(data, &cases))
 	for _, c := range cases {
@@ -136,6 +148,17 @@ func runCase(t *testing.T, c conformanceCase) {
 	}
 	if c.Result != nil {
 		expectResult(t, outcome.result, c.Result)
+	}
+}
+
+func TestSetupStatusRejectsFractionalMilliseconds(t *testing.T) {
+	client, err := New(Options{Binary: os.Args[0]})
+	check(t, err)
+	verdict, err := client.SetupStatus(t.Context(), "ws", "run-one", SetupStatusOptions{
+		Timeout: time.Microsecond,
+	})
+	if verdict != nil || err == nil || !strings.Contains(err.Error(), "milliseconds") {
+		t.Fatalf("got (%+v, %v), want an invalid timeout error", verdict, err)
 	}
 }
 
@@ -198,6 +221,13 @@ var operations = map[string]operation{
 	},
 	"compareDelete": func(ctx context.Context, c *Client, in conformanceInput, _ *conformanceOutcome) error {
 		return c.CompareDelete(ctx, in.Name, DeleteOptions{Force: in.Force})
+	},
+	"setupStatus": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		verdict, err := c.SetupStatus(ctx, in.Name, in.RunID, SetupStatusOptions{
+			Timeout: time.Duration(in.TimeoutMS) * time.Millisecond,
+		})
+		o.result = verdict
+		return err
 	},
 	"status": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		state, err := c.Status(ctx, in.Name)
@@ -489,9 +519,13 @@ func workspaceFields(w *Workspace) any {
 	if w == nil {
 		return nil
 	}
-	return map[string]string{
+	fields := map[string]string{
 		nameKey: w.Name, "containerId": w.ContainerID, "user": w.User, "folder": w.Folder,
 	}
+	if w.RunID != "" {
+		fields["runId"] = w.RunID
+	}
+	return fields
 }
 
 func expectError(t *testing.T, err error, want *conformanceError) {

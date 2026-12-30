@@ -42,6 +42,7 @@ interface Input {
   answer?: string
   directory?: string
   requestId?: string
+  runId?: string
   timeoutMs?: number
   requireTree?: string
   providers?: string[]
@@ -132,6 +133,8 @@ const operations = {
       timeoutMs,
     }),
   status: (client, { name }) => client.status(name),
+  setupStatus: (client, { name, runId = "", timeoutMs }) =>
+    client.setupStatus(name, runId, { timeoutMs }),
   list: async (client) =>
     (await client.list()).map(({ name, provider }) => ({ name, provider })),
   stop: (client, { name }) => client.stop(name),

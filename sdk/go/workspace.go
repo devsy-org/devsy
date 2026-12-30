@@ -48,6 +48,7 @@ type Workspace struct {
 	ContainerID string
 	User        string
 	Folder      string
+	RunID       string
 }
 
 type Summary struct {
@@ -179,6 +180,7 @@ func (c *Client) up(ctx context.Context, req upRequest) (*Workspace, error) {
 		ContainerID: result.ContainerID,
 		User:        result.RemoteUser,
 		Folder:      result.RemoteWorkspaceFolder,
+		RunID:       result.RunID,
 	}, nil
 }
 

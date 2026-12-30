@@ -868,8 +868,9 @@ export async function agentTaskStop(
 export async function agentTaskDiscard(
   workspace: string,
   name: string,
+  reviewId: string,
 ): Promise<void> {
-  return invoke<void>("agent_task_discard", { workspace, name })
+  return invoke<void>("agent_task_discard", { workspace, name, reviewId })
 }
 
 export async function agentTaskKeep(

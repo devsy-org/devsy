@@ -43,6 +43,7 @@ A runnable program is in [examples/quickstart.ts](examples/quickstart.ts):
 | `create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
 | `start`, `stop`, `delete` | Change an existing workspace |
 | `status`, `list` | Read state |
+| `setupStatus` | [Check the setup verdict for an exact `workspace.runId`](../README.md#check-a-workspaces-setup) |
 | `exec`, `output` | Run a command, with separate stdin, stdout and stderr |
 | `copyTo`, `copyFrom` | Copy a file or folder in or out |
 | `terminal` | Get the command and arguments for an interactive shell |

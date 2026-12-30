@@ -487,6 +487,38 @@ describe("Inbox freshness", () => {
     expect(keep.disabled).toBe(true)
   })
 
+  it("requires a fresh review after discard fails", async () => {
+    const done: AgentTask = { ...question, status: "done", files: 1 }
+    vi.mocked(agentTaskDiscard).mockRejectedValueOnce(
+      new Error("Review changed"),
+    )
+    setup([done])
+    const discard = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Discard",
+    })
+    expect(discard.disabled).toBe(true)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Review changes" }),
+    )
+    await vi.waitFor(() => expect(discard.disabled).toBe(false))
+    await fireEvent.click(discard)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Discard changes" }),
+    )
+    await vi.waitFor(() =>
+      expect(agentTaskDiscard).toHaveBeenCalledWith(
+        "api",
+        "question",
+        "snapshot",
+      ),
+    )
+    expect(discard.disabled).toBe(true)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Review changes" }),
+    )
+    await vi.waitFor(() => expect(discard.disabled).toBe(false))
+  })
+
   it("closes a prior discard confirmation and clears a loaded diff on loss of freshness", async () => {
     const done: AgentTask = { ...question, status: "done", files: 1 }
     setup([done, healthy])

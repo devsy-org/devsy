@@ -121,6 +121,23 @@ def agent_review(
     return result
 
 
+def setup_status(
+    client: Client, given: dict[str, Any], _: bytearray
+) -> dict[str, object]:
+    verdict = client.setup_status(
+        given["name"], given.get("runId", ""), wait_timeout_ms=given.get("timeoutMs", 0)
+    )
+    return {
+        "runId": verdict.run_id,
+        "commandState": verdict.command_state,
+        "captureState": verdict.capture_state,
+        "complete": verdict.complete,
+        "passed": verdict.passed,
+        "failed": verdict.failed,
+        "unresolved": verdict.unresolved,
+    }
+
+
 OPERATIONS: dict[str, Operation] = {
     "compareMatrix": lambda c, i, _: asdict(
         c.compare_matrix(
@@ -134,6 +151,7 @@ OPERATIONS: dict[str, Operation] = {
         )
     ),
     "status": lambda c, i, _: c.status(i["name"]),
+    "setupStatus": setup_status,
     "list": lambda c, i, _: [
         {"name": each.name, "provider": each.provider} for each in c.list()
     ],
@@ -232,6 +250,15 @@ def fake(folder: Path) -> str:
     )
     wrapper.chmod(0o755)
     return str(wrapper)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")
+def test_setup_status_preserves_client_timeout(tmp_path: Path) -> None:
+    (tmp_path / "replies.json").write_text(json.dumps([{"delay": 5}]))
+    env = {**os.environ, "FAKE_DEVSY_DIR": str(tmp_path)}
+    client = Client(binary=fake(tmp_path), env=env)
+    with pytest.raises(TimeoutError):
+        client.setup_status("ws", "run-one", wait_timeout_ms=1500, timeout=0.05)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")
@@ -353,5 +380,6 @@ def test_case(case: dict[str, Any], tmp_path: Path) -> None:
                 "containerId": result.container_id,
                 "user": result.user,
                 "folder": result.folder,
+                **({"runId": result.run_id} if result.run_id is not None else {}),
             }
         assert result == case["result"]
