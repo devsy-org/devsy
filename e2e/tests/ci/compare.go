@@ -109,7 +109,7 @@ func checkSavedCandidate(ctx context.Context, f *framework.Framework) {
 	for _, command := range []string{"exit 7", "grep -q 'add notes' stand-in/task.txt"} {
 		out, _, err := f.ExecCommandCapture(ctx, []string{
 			agentCommand, compareCommand, "check", compareName, goodCandidate,
-			"--provider=" + alternateName, "--test-cmd=" + command, resultFormatJSONFlag,
+			"--provider", alternateName, "--test-cmd=" + command, resultFormatJSONFlag,
 		})
 		var result struct {
 			Passed   bool   `json:"passed"`
