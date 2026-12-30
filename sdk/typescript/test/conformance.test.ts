@@ -5,6 +5,7 @@ import { join, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import {
+  type AgentInboxGroup,
   type AgentTask,
   Client,
   type ClientOptions,
@@ -16,6 +17,8 @@ import {
 
 interface Input {
   name: string
+  workspace?: string
+  group?: AgentInboxGroup
   session?: string
   source?: string
   provider?: string
@@ -116,6 +119,8 @@ function comparisonCandidates(comparison: Comparison) {
 }
 
 const operations = {
+  agentInbox: (client, { workspace, group }) =>
+    client.agentInbox({ workspace, group }),
   compareMatrix: (
     client,
     {
@@ -241,6 +246,7 @@ async function readCases(name: string): Promise<Case[]> {
 const cases = [
   ...(await readCases("cases.json")),
   ...(await readCases("setup-status.json")),
+  ...(await readCases("inbox-cases.json")),
   ...(await readCases("matrix.json")),
   ...(await readCases("fork-cases.json")),
 ]

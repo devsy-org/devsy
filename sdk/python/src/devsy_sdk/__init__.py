@@ -1,3 +1,4 @@
+from ._inbox import AgentInboxGroup, AgentInboxItem, AgentInboxResult
 from ._setup import SetupVerdict
 from .client import (
     AgentReview,
@@ -24,6 +25,9 @@ from .client import (
 from .errors import DevsyError, ErrorCode, ExitError
 
 __all__ = [
+    "AgentInboxGroup",
+    "AgentInboxItem",
+    "AgentInboxResult",
     "AgentReview",
     "AgentReviewState",
     "Candidate",

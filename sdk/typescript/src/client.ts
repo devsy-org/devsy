@@ -4,6 +4,12 @@ import { resolve } from "node:path"
 import { Readable } from "node:stream"
 import { DevsyError, ErrorCode, ExitError } from "./errors.ts"
 import {
+  type AgentInboxOptions,
+  type AgentInboxResult,
+  inboxArgs,
+  parseAgentInbox,
+} from "./inbox.ts"
+import {
   type Input,
   type Invocation,
   lastEnvelope,
@@ -653,6 +659,14 @@ export class Client {
       signal: call.signal,
     })
     return JSON.parse(out) as AgentTask[]
+  }
+
+  async agentInbox(options: AgentInboxOptions = {}): Promise<AgentInboxResult> {
+    const out = await this.invoke({
+      args: inboxArgs(options),
+      signal: options.signal,
+    })
+    return parseAgentInbox(out)
   }
 
   async agentWait(

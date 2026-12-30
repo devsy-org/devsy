@@ -101,6 +101,27 @@ With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](../co
 
 With Devsy 1.35.0 or later, all three SDKs can start an [agent that keeps working in a workspace](../coding-agents/background-agents.mdx). You can check its progress, answer its question, review its changes and keep them. In Go these are `AgentStart`, `AgentStatus`, `AgentAnswer`, `AgentDiff` and `AgentKeep`.
 
+### Read the agent inbox
+
+With a CLI that supports `devsy inbox` with JSON output, you can read the
+latest agent tasks and older unanswered questions. The inbox does not start
+or change tasks.
+
+| Language | Read the waiting group in `repo` |
+| --- | --- |
+| Go | `queue, err := client.AgentInbox(ctx, devsy.AgentInboxOptions{Workspace: "repo", Group: devsy.AgentInboxWaiting})` |
+| TypeScript | `const queue = await client.agentInbox({ workspace: "repo", group: "waiting" })` |
+| Python | `queue = client.agent_inbox(workspace="repo", group="waiting")` |
+
+Omit the workspace to scan all local workspaces. Omit the group to include
+`waiting`, `review` and `working`. In Go, pass `devsy.AgentInboxOptions{}` to
+omit both. Each item identifies its workspace, task name and turn.
+
+Check `queue.Unreachable` in Go (after checking `err`) or `queue.unreachable`
+in TypeScript and Python. It lists workspaces Devsy could not check, even
+when the item list is empty or filtered. A failed lookup for a named
+workspace or an invalid CLI response returns or raises an error.
+
 ### Wait for one task
 
 Save the workspace ID and the task name when you start the agent. With an SDK

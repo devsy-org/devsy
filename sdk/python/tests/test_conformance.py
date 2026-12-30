@@ -41,6 +41,7 @@ def fork_cases() -> list[dict[str, Any]]:
 CASES = [
     *json.loads((CONFORMANCE / "cases.json").read_text()),
     *json.loads((CONFORMANCE / "setup-status.json").read_text()),
+    *json.loads((CONFORMANCE / "inbox-cases.json").read_text()),
     *json.loads((CONFORMANCE / "matrix.json").read_text()),
     *fork_cases(),
 ]
@@ -159,7 +160,27 @@ def setup_status(
     }
 
 
+def agent_inbox(
+    client: Client, given: dict[str, Any], _: bytearray
+) -> dict[str, object]:
+    inbox = client.agent_inbox(
+        workspace=given.get("workspace"), group=given.get("group")
+    )
+    return {
+        "items": [
+            {
+                "questionId" if key == "question_id" else key: value
+                for key, value in asdict(item).items()
+                if value is not None
+            }
+            for item in inbox.items
+        ],
+        "unreachable": inbox.unreachable,
+    }
+
+
 OPERATIONS: dict[str, Operation] = {
+    "agentInbox": agent_inbox,
     "compareMatrix": lambda c, i, _: asdict(
         c.compare_matrix(
             i["name"],

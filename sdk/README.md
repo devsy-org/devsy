@@ -76,6 +76,29 @@ you to update. Agent task calls need Devsy 1.35.0 or later. Read-only pool
 queries need Devsy 1.38.0 or later and a running local Linux pool. Waiting for a
 pool job's outcome needs Devsy 1.39.0 or later.
 
+## Read the agent inbox
+
+Use a CLI that supports `devsy inbox` with JSON output. The inbox shows the
+latest agent task per workspace and older unanswered questions. It does not
+start tasks, answer questions or approve changes.
+
+| SDK | Read one group in one workspace |
+| --- | --- |
+| Go | `client.AgentInbox(ctx, devsy.AgentInboxOptions{Workspace: "repo", Group: devsy.AgentInboxWaiting})` |
+| TypeScript | `await client.agentInbox({ workspace: "repo", group: "waiting" })` |
+| Python | `client.agent_inbox(workspace="repo", group="waiting")` |
+
+Omit the workspace to scan all local workspaces. Omit the group to see all
+three groups: `waiting`, `review` and `working`. In Go, use
+`devsy.AgentInboxOptions{}` for an unfiltered scan.
+
+Each item carries its group, workspace, task name, status, task text, turn and
+change counts. A waiting item can also include a question ID and options.
+Check `Unreachable` in Go or `unreachable` in TypeScript and Python even when
+there are no items. It lists workspaces the scan could not check, including
+when you filter by group. A failed lookup for a named workspace or an invalid
+CLI response is an error, not an empty queue.
+
 ## Check a workspace's setup
 
 Setup status needs a CLI with `devsy workspace setup-status`. Pass the workspace
