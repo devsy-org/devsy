@@ -1,0 +1,8 @@
+{
+  "image": "example-private-image",
+  "initializeCommand": "echo private-hook",
+  "postCreateCommand": "echo private-hook",
+  "remoteEnv": { "TOKEN": "private-value" },
+  "mounts": ["type=bind,source=/private-mount,target=/workspace"],
+  "waitFor": "postCreateCommand"
+}

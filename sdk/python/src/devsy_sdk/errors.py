@@ -4,7 +4,7 @@ import re
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
-    from .client import Comparison
+    from .client import CompareCheckResult, Comparison
 
 
 class ErrorCode:
@@ -27,6 +27,7 @@ class DevsyError(Exception):
         self.hint = hint
         self.exit_code = exit_code
         self.comparison: Comparison | None = None
+        self.check_result: CompareCheckResult | None = None
 
 
 class ExitError(Exception):
@@ -35,6 +36,7 @@ class ExitError(Exception):
         super().__init__(f"command exited with status {code}{detail}")
         self.code = code
         self.stderr = stderr
+        self.check_result: CompareCheckResult | None = None
 
 
 _COMMAND_EXIT_PREFIX = "SSH command failed with exit code "

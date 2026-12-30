@@ -167,6 +167,41 @@ func verifyTamperedCopy(ctx context.Context, f *framework.Framework, record goal
 }
 
 var _ = ginkgo.Describe("delivery verification", ginkgo.Label("goal"), func() {
+	ginkgo.It(
+		"verifies a local evidence ref without reading the working tree",
+		func(ctx context.Context) {
+			p := newProject(ctx)
+			base := p.git(ctx, "rev-parse", "HEAD")
+			writeDeliveredEvidence(p.dir, base)
+			p.git(ctx, "add", recordFilename, checkFilename)
+			p.git(ctx, "-c", "commit.gpgsign=false", "commit", "-qm", "save evidence")
+			p.git(ctx, "update-ref", "refs/devsy/goals/review/evidence", "HEAD")
+			p.write(checkFilename, "uncommitted change")
+			before := p.git(ctx, "status", "--porcelain")
+			f := framework.NewDefaultFramework("bin")
+			args := []string{
+				agentCommand,
+				verifyCommand,
+				p.dir,
+				"--from-git=review",
+				jsonResultFlag,
+				noStatusFlag,
+				"--require-commit",
+			}
+			out, stderr, err := f.ExecCommandCapture(ctx, append(args, base))
+			framework.ExpectNoError(err, stderr)
+			var verdict goal.Verification
+			framework.ExpectNoError(json.Unmarshal([]byte(out), &verdict))
+			gomega.Expect(verdict.Matches).To(gomega.BeTrue())
+			_, _, err = f.ExecCommandCapture(ctx, append(args, strings.Repeat("b", 40)))
+			exit, ok := errors.AsType[*exec.ExitError](err)
+			gomega.Expect(ok).To(gomega.BeTrue())
+			gomega.Expect(exit.ExitCode()).To(gomega.Equal(3))
+			gomega.Expect(p.git(ctx, "status", "--porcelain")).To(gomega.Equal(before))
+		},
+		ginkgo.SpecTimeout(framework.TimeoutShort()),
+	)
+
 	ginkgo.It("distinguishes intact rejected evidence from a delivery", func(ctx context.Context) {
 		dir := ginkgo.GinkgoT().TempDir()
 		ginkgo.GinkgoT().Setenv("DEVSY_HOME", ginkgo.GinkgoT().TempDir())
