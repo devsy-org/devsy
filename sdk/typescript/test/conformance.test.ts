@@ -218,8 +218,21 @@ async function readCases(name: string): Promise<Case[]> {
 
 const cases = [
   ...(await readCases("cases.json")),
+  ...(await readCases("setup-status.json")),
   ...(await readCases("fork-cases.json")),
 ]
+
+test("setup status preserves cancellation", async () => {
+  const reason = new Error("caller cancelled")
+  const client = new Client({ binary })
+  await assert.rejects(
+    client.setupStatus("ws", "run-one", {
+      timeoutMs: 1500,
+      signal: AbortSignal.abort(reason),
+    }),
+    (error) => error === reason,
+  )
+})
 
 test("agent wait preserves cancellation", async () => {
   const controller = new AbortController()

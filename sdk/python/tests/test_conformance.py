@@ -38,7 +38,11 @@ def fork_cases() -> list[dict[str, Any]]:
     return cases
 
 
-CASES = [*json.loads((CONFORMANCE / "cases.json").read_text()), *fork_cases()]
+CASES = [
+    *json.loads((CONFORMANCE / "cases.json").read_text()),
+    *json.loads((CONFORMANCE / "setup-status.json").read_text()),
+    *fork_cases(),
+]
 
 Operation = Callable[[Client, dict[str, Any], bytearray], Any]
 
