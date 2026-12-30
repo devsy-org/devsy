@@ -21,6 +21,9 @@ func (r refusingWorkspaces) Exec(_ context.Context, _ string, streams batch.Stre
 
 func TestSetupRefusalKeepsItsReason(t *testing.T) {
 	exit := exec.CommandContext(t.Context(), "false").Run()
+	if _, ok := errors.AsType[*exec.ExitError](exit); !ok {
+		t.Fatalf("fixture must exit with an error: %v", exit)
+	}
 	c := &client{
 		workspaces: refusingWorkspaces{err: exit},
 		setup:      cliflags.SetupGate{Run: "run"},
