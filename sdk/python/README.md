@@ -93,8 +93,13 @@ result. The SDK does not retry. This needs a CLI that supports JSON
 
 ```python
 result = client.compare_matrix(
-    "demo", "a", require_tree=reviewed_tree, providers=["incus", "docker"],
-    test_command="make test", parallel=2, check_timeout_ms=120_000,
+    "demo",
+    "a",
+    require_tree=reviewed_tree,
+    providers=["incus", "docker"],
+    test_command="make test",
+    parallel=2,
+    check_timeout_ms=120_000,
 )
 ```
 
