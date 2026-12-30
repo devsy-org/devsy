@@ -47,6 +47,7 @@ type conformanceInput struct {
 	Candidate           string            `json:"candidate"`
 	Other               string            `json:"other"`
 	Branch              string            `json:"branch"`
+	ReviewID            string            `json:"reviewId"`
 	Agent               string            `json:"agent"`
 	Answer              string            `json:"answer"`
 	Directory           string            `json:"directory"`
@@ -62,6 +63,7 @@ type conformanceClient struct {
 
 type conformanceError struct {
 	Code        string `json:"code"`
+	Message     string `json:"message"`
 	ExitCode    int    `json:"exitCode"`
 	CommandExit int    `json:"commandExit"`
 	Invalid     bool   `json:"invalid"`
@@ -224,7 +226,13 @@ var operations = map[string]operation{
 		o.result = diff
 		return err
 	},
-	"agentKeep": agentKeepOperation,
+	"agentReview": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		review, err := c.AgentReview(ctx, in.Name, in.TaskName)
+		o.result = review
+		return err
+	},
+	"agentKeep":         agentKeepOperation,
+	"agentKeepReviewed": agentKeepReviewedOperation,
 	"verifyGoal": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		verdict, err := c.VerifyGoal(ctx, in.Directory)
 		o.result = verdict
@@ -276,6 +284,15 @@ func agentKeepOperation(
 	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
 ) error {
 	task, err := c.AgentKeep(ctx, in.Name, AgentKeepOptions{Branch: in.Branch, Source: in.Source})
+	o.result = taskFields(task)
+	return err
+}
+
+func agentKeepReviewedOperation(
+	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
+) error {
+	opts := AgentKeepOptions{Name: in.TaskName, Branch: in.Branch, Source: in.Source}
+	task, err := c.AgentKeepReviewed(ctx, in.Name, in.ReviewID, opts)
 	o.result = taskFields(task)
 	return err
 }
@@ -420,6 +437,8 @@ func expectError(t *testing.T, err error, want *conformanceError) {
 		check(t, err)
 	case !want.matches(err):
 		t.Fatalf("got %#v, want %+v", err, *want)
+	case want.Message != "" && !strings.Contains(err.Error(), want.Message):
+		t.Fatalf("error = %q, want it to contain %q", err, want.Message)
 	}
 }
 

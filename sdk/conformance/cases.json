@@ -1986,6 +1986,218 @@
     }
   },
   {
+    "name": "agent review returns state, diff and ID",
+    "operation": "agentReview",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [
+      {
+        "stdout": "{\"state\":{\"name\":\"fix\",\"status\":\"done\",\"turn\":2,\"exitCode\":0},\"id\":\"fix:123:2:abc\",\"diff\":\"diff text\\n\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "review",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "state": { "name": "fix", "status": "done", "turn": 2, "exitCode": 0 },
+      "id": "fix:123:2:abc",
+      "diff": "diff text\n"
+    }
+  },
+  {
+    "name": "agent review with no ID still returns the diff",
+    "operation": "agentReview",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [
+      {
+        "stdout": "{\"state\":{\"name\":\"fix\",\"status\":\"done\",\"turn\":2},\"diff\":\"partial diff\\n\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "review",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "state": { "name": "fix", "status": "done", "turn": 2 },
+      "diff": "partial diff\n"
+    }
+  },
+  {
+    "name": "agent review rejects an explicit empty ID",
+    "operation": "agentReview",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [
+      {
+        "stdout": "{\"state\":{\"name\":\"fix\",\"status\":\"done\"},\"id\":\"\",\"diff\":\"diff text\\n\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "review",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent keep reviewed passes the ID, branch and source",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix",
+      "reviewId": "fix:123:2:abc",
+      "branch": "agent/fix",
+      "source": "/repo with spaces"
+    },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\",\"kept\":true,\"keptBranch\":\"agent/fix\",\"deliveredTo\":\"/repo with spaces\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--review-id=fix:123:2:abc",
+        "--branch=agent/fix",
+        "--source=/repo with spaces",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "done",
+      "branch": "agent/fix",
+      "deliveredTo": "/repo with spaces"
+    }
+  },
+  {
+    "name": "agent keep reviewed rejects a missing ID before invoking the CLI",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent keep reviewed propagates changed review without retry",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix",
+      "reviewId": "fix:123:2:abc"
+    },
+    "replies": [
+      {
+        "stderr": "the task or its files changed after review; review the change again\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--review-id=fix:123:2:abc",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1,
+      "message": "the task or its files changed after review; review the change again"
+    }
+  },
+  {
+    "name": "agent keep reviewed does not fall back on an older CLI",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix",
+      "reviewId": "fix:123:2:abc"
+    },
+    "replies": [
+      {
+        "stderr": "unknown flag: --review-id\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--review-id=fix:123:2:abc",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1,
+      "message": "unknown flag: --review-id"
+    }
+  },
+  {
     "name": "verify a goal that matches",
     "operation": "verifyGoal",
     "input": {

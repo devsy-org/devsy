@@ -80,6 +80,21 @@ are all results. For a waiting task, read `Question` and pass `QuestionID` to
 `ctx` stops the wait without stopping the agent. The CLI must support JSON
 output from `devsy agent wait`.
 
+## Keep a reviewed change
+
+`client.AgentReview(ctx, workspace, name)` returns an `AgentReview` with the
+named task's state, its `Diff`, and an optional `ID`. Show the diff before
+asking for approval. If `ID` is `nil`, the review is not eligible for keep.
+
+After approval, call `client.AgentKeepReviewed(ctx, workspace, *review.ID, opts)`
+with `opts.Name` set to the same task name. `AgentKeepOptions` also accepts
+`Branch` and `Source`. An empty ID is rejected before the CLI runs. If the task
+or its files changed, review the new diff and obtain approval again. The SDK
+returns the CLI error without retrying. `AgentKeep` remains unguarded.
+
+This flow requires a CLI that supports JSON `devsy agent review` and
+`devsy agent keep --review-id`.
+
 ## Inspect a local pool
 
 `client.PoolList(ctx, "builds")` returns `Sessions` in CLI order and a `Truncated`

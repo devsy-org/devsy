@@ -16,6 +16,7 @@ const (
 	cmdPool    = "pool"
 	cmdCompare = "compare"
 	cmdStatus  = "status"
+	cmdKeep    = "keep"
 )
 
 type CompareOptions struct {
@@ -191,7 +192,7 @@ func (c *Client) CompareKeep(ctx context.Context, name, candidate, branch string
 	if err := checkNames(name, candidate); err != nil {
 		return err
 	}
-	args := []string{cmdAgent, cmdCompare, "keep", name, candidate}
+	args := []string{cmdAgent, cmdCompare, cmdKeep, name, candidate}
 	if branch != "" {
 		args = append(args, "--branch="+branch)
 	}

@@ -136,6 +136,19 @@ export interface AgentTask {
   exitCode?: number
 }
 
+export interface AgentReviewState {
+  name: string
+  status: string
+  turn?: number
+  exitCode?: number
+}
+
+export interface AgentReview {
+  state: AgentReviewState
+  id?: string
+  diff: string
+}
+
 export interface AgentStartOptions extends CallOptions {
   workspace: string
   task: string
@@ -159,6 +172,11 @@ export interface AgentKeepOptions extends CallOptions {
   name?: string
   branch?: string
   source?: string
+}
+
+export interface AgentKeepReviewedOptions extends AgentKeepOptions {
+  name: string
+  reviewId: string
 }
 
 export interface CompareOptions extends CallOptions {
@@ -522,15 +540,61 @@ export class Client {
     })
   }
 
+  async agentReview(
+    workspace: string,
+    name: string,
+    call: CallOptions = {},
+  ): Promise<AgentReview> {
+    checkNamedTask(workspace, name)
+    const out = await this.invoke({
+      args: ["agent", "review", "--", workspace, name],
+      signal: call.signal,
+    })
+    const review = JSON.parse(out) as AgentReview | null
+    if (
+      review?.state?.name !== name ||
+      typeof review.state.status !== "string" ||
+      !review.state.status ||
+      typeof review.diff !== "string" ||
+      (review.id !== undefined && (typeof review.id !== "string" || !review.id))
+    ) {
+      throw new Error("devsy: invalid review for the requested agent task")
+    }
+    return review
+  }
+
   async agentKeep(
     workspace: string,
     options: AgentKeepOptions = {},
   ): Promise<AgentTask> {
     checkTask(workspace, options.name)
+    return this.keepAgent(workspace, options, ["agent", "keep"])
+  }
+
+  async agentKeepReviewed(
+    workspace: string,
+    options: AgentKeepReviewedOptions,
+  ): Promise<AgentTask> {
+    checkNamedTask(workspace, options.name)
+    const { reviewId } = options
+    if (typeof reviewId !== "string" || !reviewId) {
+      throw new Error("a review ID is required")
+    }
+    return this.keepAgent(workspace, options, [
+      "agent",
+      "keep",
+      `--review-id=${reviewId}`,
+    ])
+  }
+
+  private keepAgent(
+    workspace: string,
+    options: AgentKeepOptions,
+    command: string[],
+  ): Promise<AgentTask> {
     return this.agentTask({
       args: [
-        "agent",
-        "keep",
+        ...command,
         ...flag("--branch", options.branch),
         ...flag("--source", options.source),
         ...taskTarget(workspace, options.name),
@@ -902,6 +966,14 @@ function checkName(name: string): void {
 function checkTask(workspace: string, name: string | undefined): void {
   checkName(workspace)
   if (name) checkName(name)
+}
+
+function checkNamedTask(workspace: string, name: string): void {
+  if (typeof workspace !== "string" || typeof name !== "string") {
+    throw new Error("a workspace and a task name are required")
+  }
+  checkName(workspace)
+  checkName(name)
 }
 
 function taskTarget(workspace: string, name: string | undefined): string[] {
