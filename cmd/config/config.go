@@ -14,5 +14,6 @@ func NewConfigCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	}
 	cmd.AddCommand(NewReadCmd(globalFlags))
 	cmd.AddCommand(NewApplyCmd(globalFlags))
+	cmd.AddCommand(newPlanCmd(globalFlags))
 	return cmd
 }

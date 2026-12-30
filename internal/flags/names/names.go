@@ -379,6 +379,7 @@ const (
 	KeepFailed = "keep-failed"
 	PassEnv    = "pass-env"
 	QuestionID = "question-id"
+	ReviewID   = "review-id"
 	WaitFor    = "wait-for"
 
 	RestrictHostAccess = "restrict-host-access"

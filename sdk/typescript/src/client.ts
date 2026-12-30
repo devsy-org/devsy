@@ -9,6 +9,12 @@ import {
   run,
   type Sink,
 } from "./process.ts"
+import {
+  parseSetupVerdict,
+  type SetupStatusOptions,
+  type SetupVerdict,
+  setupStatusArgs,
+} from "./setup.ts"
 import { pack, type Received, receive } from "./tar.ts"
 
 export interface ClientOptions {
@@ -60,6 +66,7 @@ export interface Workspace {
   containerId: string
   user: string
   folder: string
+  runId?: string
 }
 
 export interface Summary {
@@ -82,6 +89,15 @@ export interface GoalVerification {
   outcome: string
   matches: boolean
   problems: string[]
+}
+
+export interface GoalRefOptions extends CallOptions {
+  requireCommit?: string
+  requireDelivered?: boolean
+}
+
+export interface GoalRefVerification extends GoalVerification {
+  requirementsMet: boolean
 }
 
 export interface PoolSession {
@@ -196,12 +212,29 @@ export interface CompareOptions extends CallOptions {
   includeUncommitted?: boolean
   trustSource?: boolean
   provider?: string
+  candidateProviders?: Readonly<Record<string, string>>
   log?: Sink
+}
+
+export interface CompareCheckOptions extends CallOptions {
+  provider: string
+  testCommand: string
+  timeoutMs?: number
+  log?: Sink
+}
+
+export interface CompareCheckResult {
+  comparison: string
+  candidate: string
+  tree: string
+  provider: string
+  passed: boolean
 }
 
 export interface Candidate {
   id: string
   agent: string
+  provider?: string
   state: string
   tests?: string
   error?: string
@@ -248,6 +281,7 @@ interface ListEntry {
 }
 
 const exitEvidenceMismatch = 2
+const exitGoalNotDelivered = 3
 const workspaceName = /^[a-z0-9][a-z0-9-]*$/
 const envName = /^[A-Za-z_][A-Za-z0-9_]*$/
 const typedSource = /^(git|image|local|container|snapshot):/
@@ -308,6 +342,31 @@ export class Client {
     return (JSON.parse(out) as { state: State }).state
   }
 
+  async setupStatus(
+    name: string,
+    runId: string,
+    options: SetupStatusOptions = {},
+  ): Promise<SetupVerdict> {
+    checkName(name)
+    const args = setupStatusArgs(name, runId, options.timeoutMs)
+    let out = ""
+    let failure: DevsyError | undefined
+    try {
+      await this.invoke({
+        args,
+        signal: options.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      if (!(error instanceof DevsyError) || error.exitCode !== 1) throw error
+      failure = error
+    }
+    const verdict = parseSetupVerdict(out, runId)
+    if (verdict && verdict.passed !== Boolean(failure)) return verdict
+    if (failure) throw failure
+    throw new Error("devsy: invalid setup verdict for the requested run")
+  }
+
   async list(call: CallOptions = {}): Promise<Summary[]> {
     const out = await this.invoke({
       args: ["workspace", "list", "--skip-platform"],
@@ -362,6 +421,51 @@ export class Client {
     if (failure) throw failure
     throw new Error(
       `devsy: read the verification (needs devsy 1.39.0 or later): unexpected output ${JSON.stringify(out)}`,
+    )
+  }
+
+  async verifyGoalRef(
+    repository: string,
+    goalId: string,
+    options: GoalRefOptions = {},
+  ): Promise<GoalRefVerification> {
+    if (!repository || !goalId) {
+      throw new Error("a local repository and a goal ID are required")
+    }
+    const args = ["agent", "verify", `--from-git=${goalId}`]
+    if (options.requireCommit) {
+      args.push(`--require-commit=${options.requireCommit}`)
+    }
+    if (options.requireDelivered) args.push("--require-delivered")
+    let out = ""
+    let code = 0
+    let failure: DevsyError | undefined
+    try {
+      out = await this.invoke({
+        args: [...args, "--", repository],
+        signal: options.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      if (
+        !(error instanceof DevsyError) ||
+        (error.exitCode !== exitEvidenceMismatch &&
+          error.exitCode !== exitGoalNotDelivered)
+      ) {
+        throw error
+      }
+      failure = error
+      code = error.exitCode
+    }
+    const verdict = parseVerification(out)
+    if (verdict?.id === goalId && validGoalRefVerdict(verdict, code, options)) {
+      return { ...verdict, requirementsMet: code === 0 }
+    }
+    throw (
+      failure ??
+      new Error(
+        "devsy: local Git evidence verification returned an invalid verdict",
+      )
     )
   }
 
@@ -674,6 +778,48 @@ export class Client {
     })
   }
 
+  async compareCheck(
+    name: string,
+    candidate: string,
+    options: CompareCheckOptions,
+  ): Promise<CompareCheckResult> {
+    checkName(name)
+    checkName(candidate)
+    const args = [
+      "agent",
+      "compare",
+      "check",
+      name,
+      candidate,
+      ...compareCheckFlags(options),
+    ]
+    let out = ""
+    try {
+      await this.invoke(
+        {
+          args,
+          signal: options.signal,
+          stderr: options.log,
+          received: (text) => (out = text),
+        },
+        options.provider,
+      )
+    } catch (error) {
+      if (error instanceof DevsyError || error instanceof ExitError) {
+        const result = parseCompareCheck(out, name, candidate, options.provider)
+        if (result && !result.passed) error.checkResult = result
+      }
+      throw error
+    }
+    const result = parseCompareCheck(out, name, candidate, options.provider)
+    if (!result?.passed) {
+      throw new Error(
+        "devsy: invalid result for the requested comparison check",
+      )
+    }
+    return result
+  }
+
   async compareKeep(
     name: string,
     candidate: string,
@@ -893,6 +1039,7 @@ export class Client {
       containerId: result.containerId ?? "",
       user: result.remoteUser ?? "",
       folder: result.remoteWorkspaceFolder ?? "",
+      ...(result.runId && { runId: result.runId }),
     }
   }
 
@@ -1022,6 +1169,45 @@ function compareFlags(options: CompareOptions): string[] {
     ...optional,
     ...(options.includeUncommitted ? ["--include-uncommitted"] : []),
     ...(options.trustSource ? ["--trust-repository"] : []),
+    ...candidateProviderFlags(options.candidateProviders),
+  ]
+}
+
+function candidateProviderFlags(
+  providers: Readonly<Record<string, string>> = {},
+): string[] {
+  return Object.keys(providers)
+    .sort()
+    .map((candidate) => {
+      const provider = providers[candidate]
+      if (!candidate.trim() || !provider.trim()) {
+        throw new Error(
+          "candidate provider mappings require a nonempty selector and provider",
+        )
+      }
+      return `--candidate-provider=${candidate}=${provider}`
+    })
+}
+
+function compareCheckFlags(options: CompareCheckOptions): string[] {
+  if (
+    typeof options.provider !== "string" ||
+    !/^[a-z0-9-]{1,32}$/.test(options.provider)
+  ) {
+    throw new Error("a valid provider is required for the comparison check")
+  }
+  if (!options.testCommand?.trim()) {
+    throw new Error("a test command is required for the comparison check")
+  }
+  const timeoutMs = options.timeoutMs ?? 0
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) {
+    throw new Error(
+      "check timeout must be a nonnegative number of milliseconds",
+    )
+  }
+  return [
+    `--test-cmd=${options.testCommand}`,
+    ...flag("--timeout", timeoutMs ? `${timeoutMs}ms` : undefined),
   ]
 }
 
@@ -1097,6 +1283,27 @@ function parseVerification(out: string): GoalVerification | undefined {
   }
 }
 
+function validGoalRefVerdict(
+  verdict: GoalVerification,
+  code: number,
+  options: GoalRefOptions,
+): boolean {
+  if (!verdict.outcome || verdict.matches !== (verdict.problems.length === 0)) {
+    return false
+  }
+  if (!verdict.matches) return code === exitEvidenceMismatch
+  if (
+    verdict.outcome !== "delivered" &&
+    (options.requireDelivered || options.requireCommit)
+  ) {
+    return code === exitGoalNotDelivered
+  }
+  return (
+    code === 0 ||
+    (code === exitGoalNotDelivered && Boolean(options.requireCommit))
+  )
+}
+
 function parseComparison(out: string): Comparison | undefined {
   try {
     const parsed = JSON.parse(out) as Comparison
@@ -1104,6 +1311,35 @@ function parseComparison(out: string): Comparison | undefined {
   } catch {
     return undefined
   }
+}
+
+function parseCompareCheck(
+  out: string,
+  name: string,
+  candidate: string,
+  provider: string,
+): CompareCheckResult | undefined {
+  try {
+    const reply: CompareCheckResult | null = JSON.parse(out)
+    if (
+      reply?.comparison !== name ||
+      reply.candidate !== candidate ||
+      reply.provider !== provider
+    ) {
+      return undefined
+    }
+    const { tree, passed } = reply
+    if (
+      typeof tree === "string" &&
+      /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(tree) &&
+      typeof passed === "boolean"
+    ) {
+      return { comparison: name, candidate, tree, provider, passed }
+    }
+  } catch {
+    return undefined
+  }
+  return undefined
 }
 
 function trustFlag(trusted: boolean | undefined): string {

@@ -94,6 +94,53 @@ describe("compareRunArgs", () => {
   })
 })
 
+describe("guarded comparison IPC", () => {
+  const tree = "a".repeat(40)
+  function handler(channel: string) {
+    vi.mocked(ipcMain.handle).mockClear()
+    const cli = { runRaw: vi.fn().mockResolvedValue("diff") }
+    registerCompareIpc({ cli } as unknown as IpcDependencies)
+    const invoke = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([name]) => name === channel)?.[1]
+    return { cli, invoke: (args: object) => invoke?.({} as never, args) }
+  }
+
+  it("passes the saved tree to diff and keep", async () => {
+    const diff = handler("compare_diff")
+    await diff.invoke({ name: "demo", candidate: "one", tree })
+    expect(diff.cli.runRaw).toHaveBeenCalledWith([
+      "agent",
+      "compare",
+      "diff",
+      "demo",
+      "one",
+      `--require-tree=${tree}`,
+    ])
+    const keep = handler("compare_keep")
+    await keep.invoke({ name: "demo", candidate: "one", tree })
+    expect(keep.cli.runRaw).toHaveBeenCalledWith([
+      "agent",
+      "compare",
+      "keep",
+      "demo",
+      "one",
+      `--require-tree=${tree}`,
+    ])
+  })
+
+  it.each([undefined, "", "--bad", "a".repeat(39)])(
+    "rejects missing or invalid keep trees",
+    async (tree) => {
+      const keep = handler("compare_keep")
+      await expect(
+        keep.invoke({ name: "demo", candidate: "one", tree }),
+      ).rejects.toThrow("Review the saved change")
+      expect(keep.cli.runRaw).not.toHaveBeenCalled()
+    },
+  )
+})
+
 describe("compare_start", () => {
   const request = {
     name: "demo",

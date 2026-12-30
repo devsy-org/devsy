@@ -27,19 +27,19 @@ func TestVerificationChecksEachReferenceToASharedPatch(t *testing.T) {
 	require.Equal(
 		t,
 		[]string{"paths: evidence change.patch was changed after the check"},
-		evidenceProblems(dir, record),
+		evidenceProblems(folderEvidence(dir), record),
 	)
 	require.NoError(t, os.WriteFile(path, []byte("first"), 0o600))
 	require.Equal(
 		t,
 		[]string{"size: evidence change.patch was changed after the check"},
-		evidenceProblems(dir, record),
+		evidenceProblems(folderEvidence(dir), record),
 	)
 	require.NoError(t, os.Remove(path))
 	require.Equal(t, []string{
 		"paths: evidence change.patch is missing",
 		"size: evidence change.patch is missing",
-	}, evidenceProblems(dir, record))
+	}, evidenceProblems(folderEvidence(dir), record))
 }
 
 func BenchmarkEvidenceProblems(b *testing.B) {
@@ -55,7 +55,7 @@ func BenchmarkEvidenceProblems(b *testing.B) {
 			record := &Record{Gates: gates}
 			b.ReportAllocs()
 			for b.Loop() {
-				if problems := evidenceProblems(dir, record); len(problems) > 0 {
+				if problems := evidenceProblems(folderEvidence(dir), record); len(problems) > 0 {
 					b.Fatal(problems)
 				}
 			}

@@ -50,6 +50,12 @@ devsy workspace up <workspace> --recreate --devcontainer "id:<name>"
 
 Devsy saves the choice for later runs.
 
+## Preview startup
+
+Run `devsy config plan --workspace-folder ./my-project` to preview the declared source, host requirements, requested privileges, mount kinds, lifecycle phases and `waitFor` boundary. Add `--config` with a path relative to the workspace to choose a file, and use `--result-format json` or `--result-format text` to choose the output.
+
+The plan reads only the selected local configuration. It does not run hooks, fetch images, contact providers, resolve variables or read secrets. It omits command and environment values and mount paths. Configurations with `extends` are rejected. Features, image metadata, Compose files, runtime arguments and provider behavior can add requirements or access that the plan cannot describe; the plan flags some of these as other access, but is not a complete security assessment.
+
 ## Dockerfile
 
 ```json
@@ -120,6 +126,10 @@ devsy workspace up my-workspace --recreate
 
 Devsy builds and validates the new image before stopping or replacing the existing container. If the build fails, the existing workspace stays in its previous state, whether running or stopped. A later failure can leave the old container stopped or removed, depending on the provider. Pass `--recovery` to start a recovery container with features and lifecycle commands disabled if the build fails.
 
+## The container init process
+
+If any image metadata entry, Feature or project setting requests `init: true`, Devsy keeps that request when it merges the configuration. This follows the [dev container merge rules](https://containers.dev/implementors/spec/). To run without an init process, use an image and Features that do not require one. A later `init: false` cannot cancel an earlier request.
+
 ## postStartCommand and waitFor
 
 `waitFor` names the lifecycle hook that `devsy workspace up` waits for before it returns. The default is `updateContentCommand`, so `postStartCommand` can finish after `up` returns.
@@ -139,6 +149,10 @@ devsy workspace up . --wait-for postCreateCommand
 A command that runs after `up` returns reports its failure in the setup logs, and the next `up` warns that it failed and runs it again. Read the logs with `devsy workspace logs <workspace> --source setup`. Once those logs have been read, by you or by Devsy Desktop, `devsy workspace list` also names the failed command (Devsy 1.38.0 or later).
 
 ## Environment variables in devcontainer.json
+
+Devsy combines `containerEnv` and `remoteEnv` one key at a time. Later image metadata entries override earlier ones. Project values override the image, and a workspace overlay takes precedence over the project. Set a `remoteEnv` value to `null` to remove an inherited setting.
+
+Use `devsy config read --container-id <id> --include-merged-configuration` to inspect the settings from all saved metadata entries. `configuration` shows the last entry. `mergedConfiguration` includes inherited settings such as environment variables, mounts and capabilities.
 
 With the SSH provider, the variable in `${localEnv:NAME}` must reach the remote machine.
 
@@ -165,6 +179,10 @@ With the SSH provider, the variable in `${localEnv:NAME}` must reach the remote 
    ```sh
    devsy workspace up <GITHUB-REPOSITORY-URL> --provider ssh --ide=none
    ```
+
+## Port attributes from an image
+
+For each `portsAttributes` key, the last declaration replaces the entire object. For example, setting a `label` for `8080` replaces the image's protocol for `8080` too. Include `protocol` in your entry to retain it. Other port keys stay unchanged. `otherPortsAttributes` is also replaced as one object. Workspace overlays take precedence over project and image declarations.
 
 ## Reserved labels
 
