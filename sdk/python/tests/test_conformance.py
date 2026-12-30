@@ -22,8 +22,15 @@ OPTIONS = {"shareHostCredentials": "share_host_credentials"}
 Operation = Callable[[Client, dict[str, Any], bytearray], Any]
 
 
-def states(comparison: Comparison) -> dict[str, str]:
-    return {item.id: item.state for item in comparison.candidates}
+def comparison_candidates(comparison: Comparison) -> list[dict[str, str]]:
+    return [
+        {
+            "id": item.id,
+            "state": item.state,
+            **({"provider": item.provider} if item.provider is not None else {}),
+        }
+        for item in comparison.candidates
+    ]
 
 
 def fields(task: AgentTask) -> dict[str, str | int]:
@@ -91,6 +98,24 @@ def agent_wait(
     }
 
 
+def agent_review(
+    client: Client, given: dict[str, Any], _: bytearray
+) -> dict[str, object]:
+    review = client.agent_review(given["name"], given["taskName"])
+    state: dict[str, object] = {
+        "name": review.state.name,
+        "status": review.state.status,
+    }
+    if review.state.turn is not None:
+        state["turn"] = review.state.turn
+    if review.state.exit_code is not None:
+        state["exitCode"] = review.state.exit_code
+    result: dict[str, object] = {"state": state, "diff": review.diff}
+    if review.id is not None:
+        result["id"] = review.id
+    return result
+
+
 OPERATIONS: dict[str, Operation] = {
     "status": lambda c, i, _: c.status(i["name"]),
     "list": lambda c, i, _: [
@@ -133,11 +158,21 @@ OPERATIONS: dict[str, Operation] = {
     ),
     "agentDiff": lambda c, i, _: c.agent_diff(i["name"]),
     "verifyGoal": lambda c, i, _: asdict(c.verify_goal(i["directory"])),
+    "agentReview": agent_review,
     "agentKeep": lambda c, i, _: fields(
         c.agent_keep(i["name"], branch=i.get("branch"), source=i.get("source"))
     ),
+    "agentKeepReviewed": lambda c, i, _: fields(
+        c.agent_keep_reviewed(
+            i["name"],
+            i["taskName"],
+            review_id=i.get("reviewId", ""),
+            branch=i.get("branch"),
+            source=i.get("source"),
+        )
+    ),
     "agentWait": agent_wait,
-    "compare": lambda c, i, _: states(
+    "compare": lambda c, i, _: comparison_candidates(
         c.compare(
             i["name"],
             i.get("source", ""),
@@ -146,9 +181,11 @@ OPERATIONS: dict[str, Operation] = {
             tries=i.get("tries"),
             test_command=i.get("testCommand"),
             trust_source=i.get("trustSource", False),
+            provider=i.get("provider"),
+            candidate_providers=i.get("candidateProviders"),
         )
     ),
-    "compareStatus": lambda c, i, _: states(c.compare_status(i["name"])),
+    "compareStatus": lambda c, i, _: comparison_candidates(c.compare_status(i["name"])),
     "compareDiff": lambda c, i, _: c.compare_diff(
         i["name"], i.get("candidate", ""), i.get("other")
     ),
@@ -192,6 +229,7 @@ def check(failure: BaseException, want: dict[str, Any]) -> None:
         assert isinstance(failure, DevsyError), failure
         assert failure.code == want["code"]
         assert failure.exit_code == want.get("exitCode", 0)
+        assert want.get("message", "") in str(failure)
 
 
 def test_agent_task_accepts_legacy_positional_arguments() -> None:
@@ -250,7 +288,7 @@ def test_case(case: dict[str, Any], tmp_path: Path) -> None:
     except Exception as error:
         failure = error
         if isinstance(error, DevsyError) and error.comparison:
-            result = states(error.comparison)
+            result = comparison_candidates(error.comparison)
 
     if "error" in case:
         assert failure is not None

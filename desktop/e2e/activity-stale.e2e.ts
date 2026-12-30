@@ -71,6 +71,10 @@ test("Activity blocks stale decisions and recovers after refresh", async () => {
     await expect(section.getByText(/last known state/)).toHaveCount(0)
     await expect(
       section.getByRole("button", { name: "Keep changes" }),
+    ).toBeDisabled()
+    await section.getByRole("button", { name: "Review changes" }).click()
+    await expect(
+      section.getByRole("button", { name: "Keep changes" }),
     ).toBeEnabled()
     await page.screenshot({
       path: test.info().outputPath("activity-recovered.png"),

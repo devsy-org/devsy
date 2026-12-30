@@ -271,6 +271,42 @@ func (c *client) printReview(out io.Writer, review *agenttask.Review) error {
 	return err
 }
 
+func newReviewCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	return &cobra.Command{
+		Use:   "review <workspace> <task>",
+		Short: "Show a task's diff and the review ID for keeping exactly that change",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			tasks, err := Open(globalFlags)
+			if err != nil {
+				return err
+			}
+			ref := TaskRef{Workspace: args[0], Name: args[1]}
+			review, err := tasks.Review(cmd.Context(), ref)
+			if err != nil {
+				return err
+			}
+			return tasks.client.printReview(cmd.OutOrStdout(), review)
+		},
+	}
+}
+
+func (c *client) printReview(out io.Writer, review *agenttask.Review) error {
+	isJSON, err := c.jsonMode()
+	if err != nil {
+		return err
+	}
+	if isJSON {
+		return printJSON(out, review)
+	}
+	if review.ID == "" {
+		_, err = fmt.Fprintf(out, "%s\nDiff truncated. No review ID available.\n", review.Diff)
+	} else {
+		_, err = fmt.Fprintf(out, "%s\nReview ID: %s\n", review.Diff, review.ID)
+	}
+	return err
+}
+
 func newKeepCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	var request KeepRequest
 	c := &cobra.Command{

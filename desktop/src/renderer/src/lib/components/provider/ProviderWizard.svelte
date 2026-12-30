@@ -43,6 +43,7 @@ type ProviderPreset = {
   description: string
   category: "Local" | "Remote" | "Cloud"
   macOnly?: boolean
+  linuxOnly?: boolean
 }
 
 const PRESETS: ProviderPreset[] = [
@@ -58,6 +59,12 @@ const PRESETS: ProviderPreset[] = [
     name: "microsandbox",
     description: "Hardware-isolated microVMs",
     category: "Local",
+  },
+  {
+    name: "incus",
+    description: "Unprivileged system containers or VMs with Docker",
+    category: "Local",
+    linuxOnly: true,
   },
   {
     name: "lima",
@@ -121,7 +128,9 @@ const STEPS: { id: Step; label: string }[] = [
 ]
 
 const visiblePresets = PRESETS.filter(
-  (preset) => !preset.macOnly || navigator.userAgent.includes("Mac"),
+  (preset) =>
+    (!preset.macOnly || navigator.userAgent.includes("Mac")) &&
+    (!preset.linuxOnly || navigator.userAgent.includes("Linux")),
 )
 let addedNames = $derived(new Set($providers.map((p) => p.name)))
 

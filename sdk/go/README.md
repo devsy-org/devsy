@@ -53,6 +53,13 @@ local Git repository (experimental). `CompareStatus`, `CompareAnswer`,
 `CompareDiff`, `CompareKeep`, and `CompareDelete` work on the result. When a
 candidate does not finish, `Compare` returns the comparison and an error.
 
+Set `CompareOptions.CandidateProviders` to a map from candidate IDs to installed
+provider names, for example `map[string]string{"claude": "docker", "codex": "remote"}`.
+For multiple tries, use IDs such as `claude-2`. Candidates without an override
+use `CompareOptions.Provider` or the CLI default. `Candidate.Provider` is empty
+if the CLI did not report it. Overrides require a CLI that supports
+`--candidate-provider`. A rejected mapping returns an error without retrying.
+
 `AgentStart` starts an agent that keeps working in a running workspace after the
 call returns (experimental). `AgentStatus` reads how it goes, `AgentAnswer`
 answers its question, `AgentDiff` shows what it changed and `AgentKeep` keeps the
@@ -79,6 +86,21 @@ are all results. For a waiting task, read `Question` and pass `QuestionID` to
 `AgentAnswer`. A missing or mismatched result returns an error. Canceling
 `ctx` stops the wait without stopping the agent. The CLI must support JSON
 output from `devsy agent wait`.
+
+## Keep a reviewed change
+
+`client.AgentReview(ctx, workspace, name)` returns an `AgentReview` with the
+named task's state, its `Diff`, and an optional `ID`. Show the diff before
+asking for approval. If `ID` is `nil`, the review is not eligible for keep.
+
+After approval, call `client.AgentKeepReviewed(ctx, workspace, *review.ID, opts)`
+with `opts.Name` set to the same task name. `AgentKeepOptions` also accepts
+`Branch` and `Source`. An empty ID is rejected before the CLI runs. If the task
+or its files changed, review the new diff and obtain approval again. The SDK
+returns the CLI error without retrying. `AgentKeep` remains unguarded.
+
+This flow requires a CLI that supports JSON `devsy agent review` and
+`devsy agent keep --review-id`.
 
 ## Inspect a local pool
 
