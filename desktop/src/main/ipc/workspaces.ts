@@ -6,6 +6,10 @@ import {
   runIdentityFromContext,
   runIdFromPayload,
 } from "../../shared/cli-error.js"
+import type {
+  StartupPlan,
+  StartupPlanRequest,
+} from "../../shared/startup-plan.js"
 import type { LogRunExportResult } from "../../shared/workspace-logs.js"
 import type { WorkspaceActivity } from "../../shared/workspace-operation.js"
 import {
@@ -211,6 +215,15 @@ export function registerWorkspaceIpc(
   }
 
   // ── Workspaces ──
+  ipcMain.handle(
+    "workspace_startup_plan",
+    (_event, args: StartupPlanRequest) => {
+      const cliArgs = ["config", "plan", "--workspace-folder", args.folder]
+      if (args.config) cliArgs.push("--config", args.config)
+      return cli.run<StartupPlan>(cliArgs)
+    },
+  )
+
   ipcMain.handle("workspace_list", () => state.workspaceList())
   ipcMain.handle(
     "workspace_snapshot",
