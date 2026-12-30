@@ -1,5 +1,6 @@
 <script lang="ts">
 import WorkspaceLaunchProgress from "./WorkspaceLaunchProgress.svelte"
+import WorkspaceStartupPreview from "./WorkspaceStartupPreview.svelte"
 import { workspaceJobs, watchedLaunch } from "$lib/stores/workspaces.js"
 import { onMount, onDestroy, tick, untrack } from "svelte"
 import { MediaQuery } from "svelte/reactivity"
@@ -1373,6 +1374,15 @@ function focusSource(event: Event) {
               {@render recentSection("Recent folders", localPath)}
 
               {@render advancedSection(false)}
+              {#if open}
+                {#key JSON.stringify([localPath, devcontainerMode, devcontainerValue])}
+                  <WorkspaceStartupPreview
+                    folder={localPath.trim()}
+                    config={devcontainerMode === "path" ? devcontainerValue.trim() : undefined}
+                    available={!!localPath.trim() && (devcontainerMode === "auto" || (devcontainerMode === "path" && !!devcontainerValue.trim()))}
+                  />
+                {/key}
+              {/if}
             </div>
 
           <!-- IMAGE -->
