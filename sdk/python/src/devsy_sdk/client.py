@@ -29,6 +29,23 @@ class Workspace:
 
 
 @dataclass(frozen=True)
+class ForkOptions:
+    source: str
+    id: str
+    provider: str
+    folder: str | os.PathLike[str]
+    commit: str
+
+
+@dataclass(frozen=True)
+class ForkResult:
+    id: str
+    provider: str
+    folder: str
+    commit: str
+
+
+@dataclass(frozen=True)
 class Summary:
     name: str
     provider: str
@@ -42,6 +59,11 @@ class GoalVerification:
     outcome: str
     matches: bool
     problems: list[str]
+
+
+@dataclass(frozen=True)
+class GoalRefVerification(GoalVerification):
+    requirements_met: bool
 
 
 @dataclass(frozen=True)
@@ -179,6 +201,7 @@ _AgentTasks = list[AgentTask]
 _Args = list[str]
 
 _EVIDENCE_MISMATCH = 2
+_GOAL_NOT_DELIVERED = 3
 _NON_DONE_WAIT_STATES = ("waiting", "failed", "no_login", "stopped", "interrupted")
 _WORKSPACE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _CHECK_PROVIDER = re.compile(r"[a-z0-9-]{1,32}")
@@ -257,6 +280,23 @@ class Client:
                 with contextlib.suppress(Exception):
                     self.delete(name, force=True)
             raise
+
+    def fork(self, options: ForkOptions, *, timeout: float | None = None) -> ForkResult:
+        expected = _fork_destination(options)
+        args = [
+            "workspace",
+            "fork",
+            f"--id={expected.id}",
+            f"--to={expected.provider}",
+            f"--workspace-folder={expected.folder}",
+            f"--require-commit={expected.commit}",
+            "--",
+            options.source,
+        ]
+        got = json.loads(self._call(args, timeout))
+        if not _matches_fork(got, expected):
+            raise RuntimeError("devsy: workspace fork returned an unexpected result")
+        return expected
 
     def start(
         self,
@@ -347,6 +387,26 @@ class Client:
             "devsy: read the verification (needs devsy 1.39.0 or later): "
             f"unexpected output {outcome.stdout!r}"
         )
+
+    def verify_goal_ref(
+        self,
+        repository: str | os.PathLike[str],
+        goal_id: str,
+        *,
+        require_commit: str = "",
+        require_delivered: bool = False,
+        timeout: float | None = None,
+    ) -> GoalRefVerification:
+        path = os.fspath(repository)
+        if not path or not goal_id:
+            raise ValueError("a local repository and a goal ID are required")
+        args = ["agent", "verify", f"--from-git={goal_id}"]
+        if require_commit:
+            args.append(f"--require-commit={require_commit}")
+        if require_delivered:
+            args.append("--require-delivered")
+        outcome = self._invoke(Invocation([*args, "--", path], timeout))
+        return _goal_ref_result(outcome, goal_id, require_commit, require_delivered)
 
     def pool_list(self, pool: str, *, timeout: float | None = None) -> PoolSessionList:
         result = json.loads(self._call(["pool", "list", "--", pool], timeout))
@@ -927,6 +987,39 @@ def _ignore(_: bytes) -> None:
     return None
 
 
+def _fork_destination(options: ForkOptions) -> ForkResult:
+    _check_fork_name(options.source, 48, "source workspace ID")
+    _check_fork_name(options.id, 48, "new workspace ID")
+    _check_fork_name(options.provider, 32, "target provider")
+    if options.id == options.source:
+        raise ValueError("a different workspace ID is required")
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", options.commit):
+        raise ValueError("a full lowercase Git commit ID is required")
+    folder = os.fspath(options.folder)
+    if not folder.strip() or "\0" in folder:
+        raise ValueError("a new checkout folder is required")
+    absolute = os.path.abspath(folder)
+    if os.name == "posix" and absolute.startswith("//"):
+        absolute = "/" + absolute.lstrip("/")
+    return ForkResult(options.id, options.provider, absolute, options.commit)
+
+
+def _matches_fork(got: object, expected: ForkResult) -> bool:
+    if not isinstance(got, dict):
+        return False
+    return (
+        got.get("id") == expected.id
+        and got.get("provider") == expected.provider
+        and got.get("folder") == expected.folder
+        and got.get("commit") == expected.commit
+    )
+
+
+def _check_fork_name(value: str, max_length: int, label: str) -> None:
+    if len(value) > max_length or not re.fullmatch(r"[a-z0-9-]+", value):
+        raise ValueError(f"a valid {label} is required")
+
+
 def _check_name(name: str) -> None:
     if not _WORKSPACE_NAME.fullmatch(name):
         raise ValueError(
@@ -1145,6 +1238,43 @@ def _parse_verification(out: bytes) -> GoalVerification | None:
         and all(isinstance(problem, str) for problem in verdict.problems)
     )
     return verdict if valid else None
+
+
+def _goal_ref_result(
+    outcome: Outcome, goal_id: str, require_commit: str, require_delivered: bool
+) -> GoalRefVerification:
+    error = outcome.error
+    code = error.exit_code if isinstance(error, DevsyError) else 0
+    if error and code not in (_EVIDENCE_MISMATCH, _GOAL_NOT_DELIVERED):
+        raise error
+    verdict = _parse_verification(outcome.stdout)
+    if (
+        verdict
+        and verdict.id == goal_id
+        and _valid_goal_ref_verdict(
+            verdict, code, bool(require_commit), require_delivered
+        )
+    ):
+        return GoalRefVerification(
+            verdict.id, verdict.outcome, verdict.matches, verdict.problems, code == 0
+        )
+    if error:
+        raise error
+    raise RuntimeError(
+        "devsy: local Git evidence verification returned an invalid verdict"
+    )
+
+
+def _valid_goal_ref_verdict(
+    verdict: GoalVerification, code: int, commit_required: bool, delivery_required: bool
+) -> bool:
+    if not verdict.outcome or verdict.matches == bool(verdict.problems):
+        return False
+    if not verdict.matches:
+        return code == _EVIDENCE_MISMATCH
+    if verdict.outcome != "delivered" and (delivery_required or commit_required):
+        return code == _GOAL_NOT_DELIVERED
+    return code == 0 or (code == _GOAL_NOT_DELIVERED and commit_required)
 
 
 def _candidate_provider_flags(providers: Mapping[str, str] | None) -> list[str]:

@@ -19,6 +19,7 @@ import DiffView from "$lib/components/compare/DiffView.svelte"
 import {
   compareAnswer,
   compareCancel,
+  compareCheck,
   compareDelete,
   compareDiff,
   compareKeep,
@@ -27,11 +28,13 @@ import {
   compareStatus,
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
+import { providers } from "$lib/stores/providers.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { workspaces as allWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   type CompareCandidate,
+  type CompareCheckResult,
   type Comparison,
   candidateFinished,
   candidateResumable,
@@ -54,6 +57,12 @@ let diffError = $state("")
 let diffSeq = 0
 let loadSeq = 0
 let reviewed = $state<{ candidate: string; tree: string }>()
+let checkProvider = $state("")
+let checkCommand = $state("")
+let checkResult = $state<CompareCheckResult>()
+let checkError = $state("")
+let checking = $state(false)
+let checkSeq = 0
 
 let busy = $state("")
 let stopping = $state(false)
@@ -115,13 +124,16 @@ async function load() {
     const next = await compareStatus(name)
     if (seq !== loadSeq) return
     comparison = next
-    if (reviewed && !matchesSaved(reviewed.candidate, reviewed.tree))
+    if (reviewed && !matchesSaved(reviewed.candidate, reviewed.tree)) {
       reviewed = undefined
+      invalidateCheck()
+    }
     if (!comparison.running) stopping = false
     loadError = ""
   } catch (error) {
     if (seq !== loadSeq) return
     reviewed = undefined
+    invalidateCheck()
     loadError = extractErrorMessage(error)
   }
 }
@@ -137,6 +149,61 @@ function canKeep(candidate: string, tree: string): boolean {
     !diffError &&
     !loadError
   )
+}
+
+function invalidateCheck() {
+  checkSeq++
+  checkResult = undefined
+  checkError = ""
+}
+
+async function runCheck() {
+  const candidate = selected
+  const tree = reviewed?.tree ?? ""
+  const request = {
+    name,
+    candidate,
+    tree,
+    provider: checkProvider,
+    command: checkCommand,
+  }
+  if (
+    !canKeep(candidate, tree) ||
+    !request.provider ||
+    !request.command.trim() ||
+    checking
+  )
+    return
+  const seq = ++checkSeq
+  checkResult = undefined
+  checkError = ""
+  checking = true
+  try {
+    const result = await compareCheck(request)
+    const statusSeq = ++loadSeq
+    const current = await compareStatus(request.name)
+    if (seq !== checkSeq || statusSeq !== loadSeq) return
+    comparison = current
+    if (
+      !canKeep(candidate, tree) ||
+      name !== request.name ||
+      result.comparison !== request.name ||
+      result.candidate !== candidate ||
+      result.tree !== tree ||
+      result.provider !== request.provider ||
+      typeof result.passed !== "boolean"
+    ) {
+      invalidateCheck()
+      checkError =
+        "The change or check result no longer matches. Review it again."
+      return
+    }
+    checkResult = result
+  } catch (error) {
+    if (seq === checkSeq) checkError = extractErrorMessage(error)
+  } finally {
+    checking = false
+  }
 }
 
 async function readChange(candidate: string, other: string, tree?: string) {
@@ -155,6 +222,7 @@ async function readChange(candidate: string, other: string, tree?: string) {
 }
 
 async function showDiff(candidate: string, other = "") {
+  invalidateCheck()
   selected = candidate
   against = other
   reviewed = undefined
@@ -257,6 +325,9 @@ $effect(() => {
   selected = ""
   diff = ""
   reviewed = undefined
+  invalidateCheck()
+  checkProvider = ""
+  checkCommand = ""
   diffSeq++
   stopping = false
   output = ""
@@ -275,7 +346,10 @@ $effect(() => {
   if (first) showDiff(first.id)
 })
 
-onDestroy(() => clearInterval(timer))
+onDestroy(() => {
+  invalidateCheck()
+  clearInterval(timer)
+})
 </script>
 
 <div class="mx-auto flex w-full min-h-0 max-w-6xl flex-1 flex-col gap-5 overflow-y-auto">
@@ -470,6 +544,25 @@ onDestroy(() => clearInterval(timer))
         {#if !against && !diffLoading && !diffError && !canKeep(selected, comparison.candidates.find((entry) => entry.id === selected)?.tree ?? "")}
           <p class="text-sm text-muted-foreground">To keep this change, view the saved candidate again with a CLI that supports tree checks.</p>
         {/if}
+        {#if !against && canKeep(selected, comparison.candidates.find((entry) => entry.id === selected)?.tree ?? "")}
+          <form aria-label="Recheck candidate" class="space-y-3 rounded-lg border p-4" onsubmit={(event) => { event.preventDefault(); runCheck() }}>
+            <h3 class="font-semibold">Recheck on a provider</h3>
+            <p class="text-sm text-muted-foreground">Run your test in a fresh workspace. This does not keep the change or rerun the agent.</p>
+            <label class="block text-sm" for="check-provider">Provider</label>
+            <select id="check-provider" class="w-full rounded-md border bg-background p-2 text-sm" value={checkProvider} onchange={(event) => { checkProvider = event.currentTarget.value; invalidateCheck() }}>
+              <option value="">Choose a provider</option>
+              {#each $providers.filter((provider) => provider.state?.initialized === true) as provider (provider.name)}
+                <option value={provider.name}>{provider.name}</option>
+              {/each}
+            </select>
+            <label class="block text-sm" for="check-command">Test command</label>
+            <Input id="check-command" value={checkCommand} oninput={(event) => { checkCommand = event.currentTarget.value; invalidateCheck() }} placeholder="e.g. npm test" />
+            <Button type="submit" size="sm" disabled={checking || !checkProvider || !checkCommand.trim()}>{checking ? "Checking..." : "Run recheck"}</Button>
+            {#if checking}<Button type="button" size="sm" variant="outline" onclick={invalidateCheck}>Discard result</Button><span class="ml-2 text-xs text-muted-foreground">The running check will continue.</span>{/if}
+            {#if checkResult}<p role="status" class="text-sm">{checkResult.passed ? "Passed" : "Failed"} on {checkResult.provider} for {checkResult.candidate} (tree {checkResult.tree}).</p>{/if}
+          </form>
+        {/if}
+        {#if checkError}<p role="alert" class="text-sm text-destructive">{checkError}</p>{/if}
         {#if diffLoading}
           <p class="text-sm text-muted-foreground" role="status">Loading change...</p>
         {:else if diffError}

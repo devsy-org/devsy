@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	docker "github.com/devsy-org/devsy/internal/docker"
@@ -38,6 +39,40 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-workspaces"), fun
 
 		dockerHelper = &docker.DockerHelper{DockerCommand: dockerValue}
 	})
+
+	ginkgo.It(
+		"delivers the workspace-only binary ahead of the shared override",
+		func(ctx context.Context) {
+			if runtime.GOOS != osLinux {
+				ginkgo.Skip("the test CLI must run in a Linux container")
+			}
+			f, err := framework.SetupDockerProvider(filepath.Join(initialDir, "bin"), dockerValue)
+			framework.ExpectNoError(err)
+			binary := filepath.Join(f.DevsyBinDir, f.DevsyBinName)
+			want, err := fileSHA256(binary)
+			framework.ExpectNoError(err)
+			t := ginkgo.GinkgoT()
+			t.Setenv(
+				pkgconfig.EnvAgentBinary,
+				filepath.Join(
+					initialDir,
+					"tests",
+					"up",
+					"testdata",
+					"docker",
+					".devcontainer.json",
+				),
+			)
+			t.Setenv(pkgconfig.EnvWorkspaceAgentBinary, binary)
+			name := framework.CopyTestdata("tests/up/testdata/docker", initialDir)
+			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, name)
+			framework.ExpectNoError(f.DevsyUp(ctx, name))
+			out, err := f.DevsySSH(ctx, name, "sha256sum "+pkgconfig.ContainerDevsyHelperLocation)
+			framework.ExpectNoError(err)
+			gomega.Expect(out).To(gomega.HavePrefix(want + " "))
+		},
+		ginkgo.SpecTimeout(framework.TimeoutModerate()),
+	)
 
 	ginkgo.It("with env vars", func(ctx context.Context) {
 		f, err := framework.SetupDockerProvider(filepath.Join(initialDir, "bin"), dockerValue)

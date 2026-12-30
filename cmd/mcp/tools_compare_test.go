@@ -11,11 +11,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const fixedProvider = "docker"
+
 func TestCompareStartBuildsTheCommandAndNeedsPermissionForTrust(t *testing.T) {
 	t.Setenv("DEVSY_HOME", t.TempDir())
 	in := compareStartInput{
 		Name: "fix", Source: "/repo", Task: "Fix it", Agents: []string{"claude", "mine=./a.sh"},
 		Tries: 2, TestCommand: "make test", TimeoutSeconds: 90, TrustRepository: true,
+		CandidateProviders: map[string]string{"mine-2": "incus", "claude-1": fixedProvider},
 	}
 	var started []string
 	start := func(args []string, _ string) (<-chan error, error) {
@@ -35,7 +38,9 @@ func TestCompareStartBuildsTheCommandAndNeedsPermissionForTrust(t *testing.T) {
 	assert.Equal(t, "fix", out.Name)
 	assert.Equal(t, []string{
 		"agent", "compare", "run", "fix", "--task=Fix it", "--source=/repo",
-		"--agent=claude", "--agent=mine=./a.sh", "--tries=2", "--test-cmd=make test",
+		"--agent=claude", "--agent=mine=./a.sh",
+		"--candidate-provider=claude-1=docker", "--candidate-provider=mine-2=incus",
+		"--tries=2", "--test-cmd=make test",
 		"--timeout=1m30s", "--trust-repository",
 	}, started)
 
@@ -43,6 +48,20 @@ func TestCompareStartBuildsTheCommandAndNeedsPermissionForTrust(t *testing.T) {
 	require.Error(t, err)
 	_, err = cmd.compareStatus(t.Context(), "missing")
 	require.Error(t, err)
+}
+
+func TestCompareStartRefusesConflictingPlacement(t *testing.T) {
+	cmd := &ServeCmd{GlobalFlags: &flags.GlobalFlags{Provider: fixedProvider}}
+	for _, mapping := range []map[string]string{
+		{"mine": "incus"}, {"mine": ""}, {"": fixedProvider}, {"mine=other": fixedProvider},
+	} {
+		in := compareStartInput{Name: "placement", CandidateProviders: mapping}
+		_, err := cmd.compareStart(in, func([]string, string) (<-chan error, error) {
+			t.Fatal("started a comparison with a conflicting provider")
+			return nil, os.ErrInvalid
+		})
+		require.ErrorContains(t, err, "provider")
+	}
 }
 
 func TestCompareStartReportsARunThatExitsAtOnce(t *testing.T) {

@@ -24,7 +24,10 @@ const (
 	recordFile      = "record.json"
 )
 
-var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+var (
+	idPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	providerPattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+)
 
 func LoadTask(path string) (Task, error) {
 	var task Task
@@ -44,6 +47,10 @@ func missingField(task Task) bool {
 }
 
 func agentsNeedCommands(task Task) string {
+	if w := task.Workspace; w != nil && w.CheckProvider != "" &&
+		!providerPattern.MatchString(w.CheckProvider) {
+		return "invalid check provider name"
+	}
 	onHost := task.Workspace == nil || task.Workspace.AgentsOnHost
 	switch {
 	case !onHost:
@@ -399,6 +406,9 @@ func (p prepared) work(ctx context.Context) (*Record, error) {
 		trustSource: p.trustSource, trustErr: p.trustErr, previous: p.previous,
 	}
 	record.Writer = run.writerName()
+	if p.task.Workspace != nil {
+		record.CheckProvider = p.task.Workspace.CheckProvider
+	}
 	if p.opts.Fresh {
 		_ = os.Remove(journalPath(p.stateDir, p.task.ID))
 	}

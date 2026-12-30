@@ -1,0 +1,1019 @@
+[
+  {
+    "name": "fork pins the result for a relative checkout with spaces",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "client": {
+      "context": "review",
+      "home": "/devsy-home"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"incus\",\"folder\":\"@checkout@\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--context=review",
+        "--home=/devsy-home",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "result": {
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "@checkout@",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    }
+  },
+  {
+    "name": "fork accepts a full 64-character commit and an absolute checkout",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "@checkout@",
+      "commit": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"incus\",\"folder\":\"@checkout@\",\"commit\":\"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        "--",
+        "api"
+      ]
+    ],
+    "result": {
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "@checkout@",
+      "commit": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+    }
+  },
+  {
+    "name": "fork rejects malformed JSON",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects human-readable output",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "Started api-check on incus\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects an empty result",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": ""
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a null result",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "null\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects trailing output",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"incus\",\"folder\":\"@checkout@\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\nextra\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a different id",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"different\",\"provider\":\"incus\",\"folder\":\"@checkout@\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a different provider",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"docker\",\"folder\":\"@checkout@\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a different folder",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"incus\",\"folder\":\"./fork checkout\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a different commit",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"incus\",\"folder\":\"@checkout@\",\"commit\":\"ffffffffffffffffffffffffffffffffffffffff\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a missing result id",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"provider\":\"incus\",\"folder\":\"@checkout@\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a missing result provider",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"folder\":\"@checkout@\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a missing result folder",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"incus\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a missing result commit",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"incus\",\"folder\":\"@checkout@\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a non-string result field",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"incus\",\"folder\":[\"@checkout@\"],\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork requires source",
+    "operation": "fork",
+    "input": {
+      "source": "",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork requires id",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork requires provider",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork requires folder",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork requires commit",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": ""
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a source outside the ID grammar",
+    "operation": "fork",
+    "input": {
+      "source": "api/repo",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a source ID over the CLI limit",
+    "operation": "fork",
+    "input": {
+      "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a destination ID over the CLI limit",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects reuse of the source ID",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a provider outside the CLI grammar",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "Incus/local",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a provider over the CLI limit",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a blank checkout",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "   ",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a checkout containing NUL",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "fork\u0000checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a short commit",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects an in-between commit length",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects an uppercase commit",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789ABCDEF0123456789ABCDEF01234567"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork rejects a commit with a trailing newline",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567\n"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "fork preserves the source workspace error",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"api-check\",\"provider\":\"incus\",\"folder\":\"@checkout@\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}\n",
+        "stderr": "{\"kind\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace not found\"}\n",
+        "exit": 4
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "code": "workspace_not_found",
+      "message": "workspace not found",
+      "exitCode": 4
+    }
+  },
+  {
+    "name": "fork preserves the existing checkout error",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"create a new checkout folder: file exists\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "message": "create a new checkout folder: file exists",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "fork preserves the existing workspace error",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"code\":\"workspace_exists\",\"message\":\"workspace already exists\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "code": "workspace_exists",
+      "message": "workspace already exists",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "fork preserves unsupported CLI errors without falling back",
+    "operation": "fork",
+    "input": {
+      "source": "api",
+      "id": "api-check",
+      "provider": "incus",
+      "folder": "./unused/../fork checkout",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"unknown command \\\"fork\\\" for \\\"devsy workspace\\\"\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "fork",
+        "--id=api-check",
+        "--to=incus",
+        "--workspace-folder=@checkout@",
+        "--require-commit=0123456789abcdef0123456789abcdef01234567",
+        "--",
+        "api"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "message": "unknown command \"fork\" for \"devsy workspace\"",
+      "exitCode": 1
+    }
+  }
+]

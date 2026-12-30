@@ -189,22 +189,56 @@ func checkAnswer(answer string) error {
 }
 
 func newStopCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return namedCmd(
-		globalFlags,
-		"stop",
-		"Stop a running agent task, or drop its question; its edits so far stay",
-	)
+	return &cobra.Command{
+		Use:   "stop <workspace> [task]",
+		Short: "Stop a running agent task, or drop its question; its edits so far stay",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			state, err := c.named(cmd.Context(), args[0], "stop", taskArg(args))
+			if err != nil {
+				return err
+			}
+			return c.print(os.Stdout, []View{{Workspace: args[0], State: state}})
+		},
+	}
 }
 
 func newDiscardCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return namedCmd(globalFlags, "discard",
-		"Return the folder to how it was when the task started; the result is kept under a git ref")
+	var reviewID string
+	c := &cobra.Command{
+		Use:   "discard <workspace> [task]",
+		Short: "Return the folder to how it was when the task started; the result is kept under a git ref",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ref := TaskRef{Workspace: args[0], Name: taskArg(args)}
+			if cmd.Flags().Changed(names.ReviewID) {
+				if strings.TrimSpace(reviewID) == "" {
+					return errors.New("--review-id cannot be empty")
+				}
+				if ref.Name == "" {
+					return errors.New("--review-id requires a task name")
+				}
+			}
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			return c.discard(cmd.Context(), ref, reviewID)
+		},
+	}
+	cliflags.Add(c, cliflags.String(&reviewID, names.ReviewID, "",
+		"Discard only the named task and change shown by agent review"))
+	return c
 }
 
 func newReviewCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "review <workspace> <task>",
-		Short: "Show a task's diff and the review ID for keeping exactly that change",
+		Short: "Show a task's diff and the review ID for keeping or discarding exactly that change",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			tasks, err := Open(globalFlags)
@@ -272,30 +306,6 @@ take it. Nothing is checked out and an existing branch is never changed.`,
 				"holds the start commit, otherwise Devsy's repository for the workspace origin)"),
 	)
 	return c
-}
-
-func namedCmd(globalFlags *flags.GlobalFlags, verb, short string) *cobra.Command {
-	return &cobra.Command{
-		Use:   verb + " <workspace> [task]",
-		Short: short,
-		Args:  cobra.RangeArgs(1, 2),
-		RunE: func(cobraCmd *cobra.Command, args []string) error {
-			c, err := newClient(globalFlags)
-			if err != nil {
-				return err
-			}
-			state, err := c.named(cobraCmd.Context(), args[0], verb, taskArg(args))
-			if err != nil {
-				return err
-			}
-			if verb == "discard" {
-				_, _ = fmt.Fprintf(os.Stderr,
-					"The discarded result can be recovered inside the workspace from %s\n",
-					agenttask.DiscardedRef(state.Name))
-			}
-			return c.print(os.Stdout, []View{{Workspace: args[0], State: state}})
-		},
-	}
 }
 
 func newDiffCmd(globalFlags *flags.GlobalFlags) *cobra.Command {

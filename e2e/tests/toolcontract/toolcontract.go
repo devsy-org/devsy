@@ -78,6 +78,12 @@ var _ = ginkgo.Describe(
 			caller.waitWithLongLog(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
+		ginkgo.It("discards only the reviewed agent change", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.startAgent(ctx)
+			caller.checkReviewedDiscard(ctx)
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
 		ginkgo.It("stops waiting without stopping the agent", func(ctx context.Context) {
 			caller.create(ctx, project)
 			caller.succeed(ctx, "agent", "start", caller.workspace, "--name", "gated",
@@ -264,14 +270,14 @@ func (t *tool) startAgent(ctx context.Context) {
 		"git init -q && git add -A && "+
 			"git -c user.name=e2e -c user.email=e2e@example.com commit -qm start")
 	started := decode[map[string]any](t.succeed(ctx, "agent", "start", t.workspace,
-		"--task", "write a file", "--name", "stand-in",
-		"--agent", "stand-in=echo done > result.txt"))
+		"--task", "write a file", "--name", standInTask,
+		"--agent", standInTask+"=echo done > result.txt"))
 	t.expectOutput("agentTask", started)
 	waited := decode[map[string]any](
-		t.succeed(ctx, "agent", "wait", t.workspace, "stand-in", "--timeout", "1m"),
+		t.succeed(ctx, "agent", "wait", t.workspace, standInTask, "--timeout", "1m"),
 	)
 	t.expectOutput("agentTask", waited)
-	gomega.Expect(waited["name"]).To(gomega.Equal("stand-in"))
+	gomega.Expect(waited["name"]).To(gomega.Equal(standInTask))
 	gomega.Expect(waited["status"]).To(gomega.Equal("done"))
 }
 
@@ -337,9 +343,9 @@ func (t *tool) agentTask(ctx context.Context, name string) map[string]any {
 }
 
 func (t *tool) reviewAndKeep(ctx context.Context) {
-	gomega.Expect(t.succeed(ctx, "agent", "diff", t.workspace, "stand-in")).
+	gomega.Expect(t.succeed(ctx, "agent", "diff", t.workspace, standInTask)).
 		To(gomega.ContainSubstring("result.txt"))
-	kept := decode[map[string]any](t.succeed(ctx, "agent", "keep", t.workspace, "stand-in"))
+	kept := decode[map[string]any](t.succeed(ctx, "agent", "keep", t.workspace, standInTask))
 	t.expectOutput("agentTask", kept)
 	gomega.Expect(kept["kept"]).To(gomega.BeTrue())
 }

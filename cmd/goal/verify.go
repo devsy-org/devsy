@@ -30,7 +30,7 @@ func NewVerifyCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Short: "Check that the record of an agent run still matches its evidence",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			if c.Flags().Changed(commitFlag) && !fullCommitID(cmd.requireCommit) {
+			if c.Flags().Changed(commitFlag) && !goal.FullCommitID(cmd.requireCommit) {
 				return fmt.Errorf(
 					"--%s needs a full Git commit ID (40 or 64 lowercase hex characters)",
 					commitFlag,
@@ -52,11 +52,6 @@ func NewVerifyCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	c.Flags().StringVar(&cmd.requireCommit, commitFlag, "",
 		"Exit 3 if intact evidence does not show delivery of this full Git commit ID")
 	return c
-}
-
-func fullCommitID(value string) bool {
-	const sha1Length, sha256Length = 40, 64
-	return (len(value) == sha1Length || len(value) == sha256Length) && batch.IsObject(value)
 }
 
 func (cmd verifyCmd) run(ctx context.Context, dir string, result resultOutput) error {
@@ -87,9 +82,7 @@ func (cmd verifyCmd) verificationExit(verdict goal.Verification) int {
 	switch {
 	case !verdict.Matches:
 		return exitcode.GoalEvidenceMismatch
-	case verdict.Outcome != goal.OutcomeDelivered && (cmd.requireDelivered || cmd.requireCommit != ""):
-		return exitcode.GoalNotDelivered
-	case cmd.requireCommit != "" && verdict.Commit != cmd.requireCommit:
+	case !verdict.Accepts(cmd.requireDelivered, cmd.requireCommit):
 		return exitcode.GoalNotDelivered
 	default:
 		return exitcode.Success

@@ -133,6 +133,12 @@ module.exports = function compare(args, out) {
   const guard = args.find((arg) => arg.startsWith("--require-tree="))
   if ((verb === "diff" || verb === "keep") && guard && comparison.candidates.find((entry) => entry.id === candidate)?.tree !== guard.slice("--require-tree=".length)) fail("candidate changed; review again")
   if (verb === "keep" && !guard) fail("tree guard required")
+  if (verb === "check") {
+    const entry = comparison.candidates.find((item) => item.id === candidate)
+    const provider = args.find((arg) => arg.startsWith("--provider="))?.slice(11)
+    if (!entry?.tree || guard !== `--require-tree=${entry.tree}` || !provider || !args.some((arg) => arg.startsWith("--test-cmd="))) fail("invalid check")
+    return out(JSON.stringify({ comparison: name, candidate, tree: entry.tree, provider, passed: true }))
+  }
   if (verb === "diff")
     return out(
       'diff --git a/greet.py b/greet.py\n-    return "Hi"\n+    return "Hello"',

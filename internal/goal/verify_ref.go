@@ -10,9 +10,26 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+
+	"github.com/devsy-org/devsy/internal/batch"
 )
 
 const noFetch = "GIT_NO_LAZY_FETCH=1"
+
+func FullCommitID(value string) bool {
+	const sha1Length, sha256Length = 40, 64
+	return (len(value) == sha1Length || len(value) == sha256Length) && batch.IsObject(value)
+}
+
+func (v Verification) Accepts(requireDelivered bool, commit string) bool {
+	if !v.Matches {
+		return false
+	}
+	if commit != "" {
+		return v.Outcome == OutcomeDelivered && v.Commit == commit
+	}
+	return !requireDelivered || v.Outcome == OutcomeDelivered
+}
 
 func VerifyRef(ctx context.Context, repo, id string) (Verification, error) {
 	if problem := nameProblem(Task{ID: id}); problem != "" {
