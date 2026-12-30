@@ -69,6 +69,7 @@ commands:
   workspace exec:
     workspace-folder: string ""
     remote-env: stringSlice "[]"
+    user: string ""
   workspace expire:
     expires-after: duration "0s"
     on-expiry: string ""

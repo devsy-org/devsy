@@ -138,6 +138,7 @@ func (s *tunnelExecSuite) TestCommandPreservesLiteralArgvStreamsEnvironmentAndDi
 	}
 	dir := s.T().TempDir()
 	req := ExecRequest{
+		Target:  ContainerTarget{User: "developer"},
 		Workdir: dir,
 		Env:     map[string]string{"EXEC_VALUE": "literal $HOME; 'value'"},
 		Argv: []string{
@@ -168,11 +169,6 @@ func (s *tunnelExecSuite) TestCommandPreservesLiteralArgvStreamsEnvironmentAndDi
 	)
 	s.Equal("guest stderr", stderr.String())
 	s.NoFileExists(dir + "/should-not-exist")
-	req.Target.User = "developer"
-	userCommand, err := tunnelExecCommand(req)
-	s.Require().NoError(err)
-	s.Contains(userCommand, "su -s /bin/sh -c")
-	s.Contains(userCommand, "developer")
 	_, err = tunnelExecCommand(ExecRequest{})
 	s.ErrorContains(err, "nonempty executable")
 }

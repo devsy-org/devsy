@@ -158,11 +158,7 @@ func (r *tunnelRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) 
 	if err != nil {
 		return -1, err
 	}
-	sshUser := ""
-	if tunnelExecCredentialIdentity(req.Target.User) {
-		sshUser = req.Target.User
-	}
-	containerTunnel := tunnel.NewContainerTunnel(r.client).AsUser(sshUser)
+	containerTunnel := tunnel.NewContainerTunnel(r.client).ForExec(req.Target.User)
 	if r.requireExisting {
 		containerTunnel = containerTunnel.RequireExisting()
 	}
@@ -209,20 +205,7 @@ func tunnelExecCommand(req ExecRequest) (string, error) {
 	if req.Workdir != "" {
 		command = "cd -- " + shellescape.Quote(req.Workdir) + " && " + command
 	}
-	return wrapTunnelExecUser(req.Target.User, command), nil
-}
-
-func wrapTunnelExecUser(user, command string) string {
-	if user == "" || user == "root" || tunnelExecCredentialIdentity(user) {
-		return command
-	}
-	return "exec " + shellescape.QuoteCommand(
-		[]string{"su", "-s", "/bin/sh", "-c", command, "--", user},
-	)
-}
-
-func tunnelExecCredentialIdentity(user string) bool {
-	return strings.Contains(user, ":") || (user != "" && strings.Trim(user, "0123456789") == "")
+	return command, nil
 }
 
 func (r *tunnelRuntime) ProbeEnv(
