@@ -94,7 +94,9 @@ commands:
     pass-env: stringArray "[]"
   agent diff:
     stat: bool "false"
+  agent review: {}
   agent keep:
+    review-id: string ""
     branch: string ""
     source: string ""
   agent verify:
@@ -256,6 +258,10 @@ outputs:
     keptBranch: string?
     keptCommit: string?
     deliveredTo: string?
+  agentReview:
+    state: object
+    id: string?
+    diff: string
   agentVerify:
     id: string
     outcome: string

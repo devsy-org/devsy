@@ -196,12 +196,14 @@ export interface CompareOptions extends CallOptions {
   includeUncommitted?: boolean
   trustSource?: boolean
   provider?: string
+  candidateProviders?: Readonly<Record<string, string>>
   log?: Sink
 }
 
 export interface Candidate {
   id: string
   agent: string
+  provider?: string
   state: string
   tests?: string
   error?: string
@@ -1022,7 +1024,24 @@ function compareFlags(options: CompareOptions): string[] {
     ...optional,
     ...(options.includeUncommitted ? ["--include-uncommitted"] : []),
     ...(options.trustSource ? ["--trust-repository"] : []),
+    ...candidateProviderFlags(options.candidateProviders),
   ]
+}
+
+function candidateProviderFlags(
+  providers: Readonly<Record<string, string>> = {},
+): string[] {
+  return Object.keys(providers)
+    .sort()
+    .map((candidate) => {
+      const provider = providers[candidate]
+      if (!candidate.trim() || !provider.trim()) {
+        throw new Error(
+          "candidate provider mappings require a nonempty selector and provider",
+        )
+      }
+      return `--candidate-provider=${candidate}=${provider}`
+    })
 }
 
 const nonDoneWaitStates = [

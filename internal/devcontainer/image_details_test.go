@@ -329,6 +329,7 @@ func TestImageDetailsRunOptionsPrecedence(t *testing.T) {
 	require.Equal(t, "yes", options.Env["INHERITED"])
 	require.Equal(t, "a=b", options.Env["EXPANDED"])
 	require.Equal(t, "/bin/sh", options.Entrypoint)
+	require.Equal(t, "explicit", options.Env["FROM"])
 	require.True(t, options.ImageEntrypoint)
 	require.Equal(
 		t,

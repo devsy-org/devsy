@@ -66,7 +66,8 @@ func MergeConfiguration(
 	mergeRuntimeFields(mergedConfig, reversed)
 	mergedConfig.Mounts = MergeMounts(imageMetadataEntries)
 	mergeLifecycleHookFields(mergedConfig, reversed)
-	mergeUserAndEnvFields(mergedConfig, reversed, copiedConfig)
+	mergeUserFields(mergedConfig, reversed)
+	mergeEnvironment(mergedConfig, imageMetadataEntries, copiedConfig)
 	mergePortsAndShutdownFields(mergedConfig, reversed, copiedConfig)
 
 	return mergedConfig, nil
@@ -153,11 +154,7 @@ func mergeLifecycleHookFields(mergedConfig *MergedDevContainerConfig, reversed [
 	)
 }
 
-func mergeUserAndEnvFields(
-	mergedConfig *MergedDevContainerConfig,
-	reversed []*ImageMetadata,
-	copiedConfig *DevContainerConfig,
-) {
+func mergeUserFields(mergedConfig *MergedDevContainerConfig, reversed []*ImageMetadata) {
 	mergedConfig.WaitFor = firstString(
 		reversed,
 		func(entry *ImageMetadata) string { return entry.WaitFor },
@@ -174,16 +171,27 @@ func mergeUserAndEnvFields(
 		reversed,
 		func(entry *ImageMetadata) string { return entry.UserEnvProbe },
 	)
-	mergedConfig.RemoteEnv = mergeMaps(
-		reversed,
-		func(entry *ImageMetadata) map[string]*string { return entry.RemoteEnv },
-	)
-	// Config-level remoteEnv takes precedence over image metadata remoteEnv.
-	maps.Copy(mergedConfig.RemoteEnv, copiedConfig.RemoteEnv)
-	mergedConfig.ContainerEnv = mergeMaps(
-		reversed,
-		func(entry *ImageMetadata) map[string]string { return entry.ContainerEnv },
-	)
+}
+
+func mergeEnvironment(
+	merged *MergedDevContainerConfig, entries []*ImageMetadata, project *DevContainerConfig,
+) {
+	merged.RemoteEnv = make(map[string]*string)
+	merged.ContainerEnv = make(map[string]string)
+	for _, entry := range entries {
+		if !entry.Overlay {
+			maps.Copy(merged.RemoteEnv, entry.RemoteEnv)
+			maps.Copy(merged.ContainerEnv, entry.ContainerEnv)
+		}
+	}
+	maps.Copy(merged.RemoteEnv, project.RemoteEnv)
+	maps.Copy(merged.ContainerEnv, project.ContainerEnv)
+	for _, entry := range slices.Backward(entries) {
+		if entry.Overlay {
+			maps.Copy(merged.RemoteEnv, entry.RemoteEnv)
+			maps.Copy(merged.ContainerEnv, entry.ContainerEnv)
+		}
+	}
 }
 
 func mergePortsAndShutdownFields(

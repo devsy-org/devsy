@@ -42,6 +42,7 @@ import type {
   ProviderIconReply,
   ProviderIconRequest,
 } from "$shared/provider-icon.js"
+import type { StartupPlan, StartupPlanRequest } from "$shared/startup-plan.js"
 import type {
   LatestRunHooks,
   LogIndexResponse,
@@ -77,6 +78,12 @@ function unwrapEnvelope(result: CommandEnvelope): void {
   }
   if (result.cliError) err.cliError = result.cliError
   throw err
+}
+
+export function workspaceStartupPlan(
+  request: StartupPlanRequest,
+): Promise<StartupPlan> {
+  return invoke("workspace_startup_plan", { ...request })
 }
 
 // Workspace commands

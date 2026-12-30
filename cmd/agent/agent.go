@@ -81,6 +81,7 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		newResumeCmd(globalFlags),
 		newStopCmd(globalFlags),
 		newDiffCmd(globalFlags),
+		newReviewCmd(globalFlags),
 		newKeepCmd(globalFlags),
 		newDiscardCmd(globalFlags),
 		comparecmd.NewCompareCmd(globalFlags),
