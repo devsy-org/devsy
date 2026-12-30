@@ -148,6 +148,7 @@ func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 		}},
 		"agentTask":        agent.View{State: &agenttask.State{}},
 		"agentReview":      agenttask.Review{State: &agenttask.State{}},
+		"deliveryBundle":   goal.DeliveryBundle{},
 		"agentVerify":      goal.Verification{Problems: []string{}},
 		"watchedWorkspace": workspacewatch.Status{},
 	}

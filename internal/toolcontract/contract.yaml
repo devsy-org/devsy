@@ -99,6 +99,9 @@ commands:
     review-id: string ""
     branch: string ""
     source: string ""
+  agent bundle:
+    require-commit: string ""
+    output: string ""
   agent verify:
     from-git: string ""
     require-delivered: bool "false"
@@ -263,6 +266,13 @@ outputs:
     state: object
     id: string?
     diff: string
+  deliveryBundle:
+    id: string
+    commit: string
+    evidenceRef: string
+    evidenceCommit: string
+    branch: string
+    path: string
   agentVerify:
     id: string
     outcome: string
