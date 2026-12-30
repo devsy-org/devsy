@@ -107,7 +107,7 @@ func (c *client) raw(ctx context.Context, request call, stdout io.Writer) error 
 	text := strings.TrimSpace(stderr.String())
 	if c.setup.Run != "" && text != "" {
 		return fmt.Errorf(
-			"start with required setup: %s: %w",
+			"start with required setup: %s: %v",
 			batch.Printable(lastLines(text, 3)),
 			err,
 		)
