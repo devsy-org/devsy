@@ -36,6 +36,21 @@ var _ = ginkgo.Describe("up command behaviors", ginkgo.Label("up-behaviors"), fu
 		framework.ExpectNoError(err)
 	})
 
+	ginkgo.It("uses the same configured tool order in setup and exec", func(ctx context.Context) {
+		folder, err := dtc.setupAndUp(ctx, "tests/up/testdata/remote-path-order")
+		framework.ExpectNoError(err)
+		ws, err := dtc.f.FindWorkspace(ctx, folder)
+		framework.ExpectNoError(err)
+		out, err := dtc.f.ExecCommandOutput(ctx, []string{
+			cmdWorkspace, compatibilityExecCommand, ws.ID, noStatusFlag, "--", "sh", "-c",
+			"cat /tmp/setup-choice && command -v devsy-choice",
+		})
+		framework.ExpectNoError(err)
+		gomega.Expect(strings.Fields(out)).To(gomega.Equal([]string{
+			"/tmp/first/devsy-choice", "/tmp/first/devsy-choice",
+		}))
+	})
+
 	ginkgo.It(
 		"containerEnv resolves container-scoped vars host-side",
 		func(ctx context.Context) {

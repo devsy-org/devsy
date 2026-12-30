@@ -64,16 +64,37 @@ func runDockerlessPathFixture(ctx ginkgo.SpecContext, appendRemotePath bool) {
 	repeatedPod := fixture.verify(ctx, "repeat")
 	gomega.Expect(repeatedPod.UID).
 		To(gomega.Equal(firstPod.UID), "repeat up must keep the pod")
+	fixture.changeDockerfile()
 	fixture.up(ctx, "recreate", true, fixture.id, "--recreate")
 	recreatedPod := fixture.verify(ctx, "recreate")
+	fixture.verifyChangedDockerfile(ctx, "recreate")
 	gomega.Expect(recreatedPod.UID).
 		NotTo(gomega.Equal(firstPod.UID), "recreate must replace the pod")
 	framework.ExpectNoError(fixture.framework.DevsyWorkspaceStop(ctx, fixture.id))
 	waitForPodCount(ctx, fixture.id, 0, "stop must remove the workspace pod")
 	fixture.up(ctx, "restart", false, fixture.id)
 	restartedPod := fixture.verify(ctx, "restart")
+	fixture.verifyChangedDockerfile(ctx, "restart")
 	gomega.Expect(restartedPod.UID).
 		NotTo(gomega.Equal(recreatedPod.UID), "restart must create a new pod")
+}
+
+func (fixture *dockerlessPathFixture) changeDockerfile() {
+	name := filepath.Join(fixture.dir, ".devcontainer", "Dockerfile")
+	// #nosec G304 -- fixed filename in a test-owned temporary fixture directory.
+	raw, err := os.ReadFile(name)
+	framework.ExpectNoError(err)
+	raw = append(raw, "\nRUN echo changed > "+dockerlessPathRoot+"/changed\n"...)
+	// #nosec G703 -- same test-owned file.
+	framework.ExpectNoError(os.WriteFile(name, raw, 0o600))
+}
+
+func (fixture *dockerlessPathFixture) verifyChangedDockerfile(ctx context.Context, phase string) {
+	out, err := fixture.framework.DevsySSHOnce(
+		ctx, fixture.id, "cat "+dockerlessPathRoot+"/changed",
+	)
+	gomega.Expect(err).NotTo(gomega.HaveOccurred(), "%s uses the changed Dockerfile", phase)
+	expectFixtureOutput(strings.TrimSpace(out) == "changed", out, phase+" changed Dockerfile")
 }
 
 func newDockerlessPathFixture(ctx context.Context, appendRemotePath bool) *dockerlessPathFixture {
@@ -143,7 +164,7 @@ func (fixture *dockerlessPathFixture) up(
 		phase+" keeps docker credentials enabled")
 	helperPattern := regexp.MustCompile(
 		`Wrote docker credentials helper to ` +
-			`(/\.dockerless/\.docker/docker-credentials-[a-zA-Z0-9]{12})/`,
+			`(/kaniko/\.docker/docker-credentials-[a-zA-Z0-9]{12})/`,
 	)
 	helpers := helperPattern.FindAllStringSubmatch(output, -1)
 	for _, helper := range helpers {
@@ -215,7 +236,13 @@ func (fixture *dockerlessPathFixture) verifyEnvironment(
 	expectFixtureOutput(
 		strings.TrimSpace(out) == expectedOutput, out, phase+" SSH environment")
 	expectFixtureOutput(
-		!strings.Contains(out, "/.dockerless"), out, phase+" SSH output omits the build path")
+		!strings.Contains(out, "/kaniko"), out, phase+" SSH output omits the build path")
+
+	out, err = fixture.framework.DevsySSHOnce(commandCtx, fixture.id,
+		`test -s /etc/ssl/certs/ca-certificates.crt && echo "certs=${SSL_CERT_DIR-}"`)
+	gomega.Expect(err).NotTo(gomega.HaveOccurred(), "%s SSH certificates", phase)
+	expectFixtureOutput(
+		strings.TrimSpace(out) == "certs=", out, phase+" SSH uses the image's certificates")
 
 	// Raw kubectl exec reads files without treating the pod's original builder
 	// environment as the post-setup agent/SSH environment.
@@ -229,7 +256,7 @@ func (fixture *dockerlessPathFixture) verifyEnvironment(
 	gomega.Expect(strings.TrimSpace(readFile(dockerlessPathRoot+"/post-start.env"))).
 		To(gomega.Equal(expectedOutput), "%s postStartCommand environment", phase)
 	var image v1.ConfigFile
-	framework.ExpectNoError(json.Unmarshal([]byte(readFile("/.dockerless/image.json")), &image))
+	framework.ExpectNoError(json.Unmarshal([]byte(readFile("/kaniko/image.json")), &image))
 	gomega.Expect(image.Config.Env).To(gomega.ContainElement("PATH=" + dockerlessImagePath))
 	gomega.Expect(image.Config.Env).
 		To(gomega.ContainElement("DOCKER_CONFIG=" + dockerlessImageDockerConfig))
@@ -245,5 +272,5 @@ func (fixture *dockerlessPathFixture) verifyEnvironment(
 		execInPod("/bin/test", "!", "-e", credentialsDir)
 	}
 	execInPod("/bin/sh", "-c",
-		`for dir in /.dockerless/.docker/docker-credentials-*; do test ! -e "$dir" || exit 1; done`)
+		`for dir in /kaniko/.docker/docker-credentials-*; do test ! -e "$dir" || exit 1; done`)
 }

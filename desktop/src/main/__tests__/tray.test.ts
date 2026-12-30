@@ -124,6 +124,14 @@ describe("buildUpdateMenuItems", () => {
 })
 
 describe("buildTrayMenuTemplate", () => {
+  it("does not count a last known running status as current", () => {
+    expect(
+      countRunningWorkspaces([
+        { id: "offline", status: "Running", statusError: "runtime offline" },
+      ]),
+    ).toBe(0)
+  })
+
   const settings = {
     ...DEFAULT_APP_SETTINGS,
     runAtStartup: true,

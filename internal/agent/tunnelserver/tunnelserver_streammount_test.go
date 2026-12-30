@@ -55,11 +55,18 @@ func writeFiles(t *testing.T, root string, files ...string) {
 func streamMountEntries(t *testing.T, server *tunnelServer, mount *config.Mount) []string {
 	t.Helper()
 
+	return requestEntries(t, server, &tunnel.StreamMountRequest{Mount: mount.String()})
+}
+
+func requestEntries(
+	t *testing.T,
+	server *tunnelServer,
+	request *tunnel.StreamMountRequest,
+) []string {
+	t.Helper()
+
 	stream := &mockStreamMountServer{}
-	require.NoError(
-		t,
-		server.StreamMount(&tunnel.StreamMountRequest{Mount: mount.String()}, stream),
-	)
+	require.NoError(t, server.StreamMount(request, stream))
 
 	entries := []string{}
 	reader := tar.NewReader(&stream.content)
@@ -226,6 +233,22 @@ func TestStreamMount_KeepsDockerlessBuildContext(t *testing.T) {
 	assert.Contains(t, entries, config.DevsyContextFeatureFolder+"/Dockerfile-without-features")
 	assert.Contains(t, entries, config.DevsyContextFeatureFolder+"/feature/install.sh")
 	assert.NotContains(t, entries, "run.sh")
+
+	generated := requestEntries(t, server, &tunnel.StreamMountRequest{
+		Mount: workspaceMount.String(), GeneratedOnly: true,
+	})
+	assert.Equal(t, files, generated)
+}
+
+func TestStreamMount_GeneratedOnlyWithoutGeneratedFilesIsEmpty(t *testing.T) {
+	setupInfo := newSetupInfo(t)
+	server, err := newSetupServer(setupInfo)
+	require.NoError(t, err)
+
+	entries := requestEntries(t, server, &tunnel.StreamMountRequest{
+		Mount: config.GetWorkspaceMount(setupInfo).String(), GeneratedOnly: true,
+	})
+	assert.Empty(t, entries)
 }
 
 func TestStreamMount_UnknownMountIsRejected(t *testing.T) {

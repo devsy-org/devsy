@@ -69,6 +69,15 @@ describe("workspace health", () => {
     expect(get(setupFailures)).toEqual({})
   })
 
+  it("shows the listed failure until a check says otherwise", async () => {
+    const listed = workspace({ setupFailure: failure })
+    setWorkspaces([listed])
+    expect(get(setupFailures)).toEqual({ ml: failure })
+    latestHooks.mockResolvedValue({ settled: true })
+    await checkWorkspaceHealth(listed)
+    expect(get(setupFailures)).toEqual({})
+  })
+
   it("keeps the last answer when the check fails", async () => {
     recordHookFailure(workspace(), failure)
     latestHooks.mockRejectedValue(new Error("offline"))

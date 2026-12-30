@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/devsy-org/devsy/e2e/framework"
@@ -15,6 +16,10 @@ import (
 const (
 	workspaceFolder            = "--workspace-folder"
 	includeMergedConfiguration = "--include-merged-configuration"
+	configFlag                 = "--config"
+	jsonFormat                 = "json"
+	planCmd                    = "plan"
+	resultFormat               = "--result-format"
 )
 
 const (
@@ -25,6 +30,94 @@ const (
 	cmdConfig = "config"
 	cmdRead   = "read"
 )
+
+var _ = ginkgo.Describe("config plan command", ginkgo.Label("config-read"), func() {
+	ginkgo.It("accepts one local folder without running hooks", func(ctx context.Context) {
+		initialDir, err := os.Getwd()
+		framework.ExpectNoError(err)
+		f := framework.NewDefaultFramework(initialDir + "/bin")
+		dir := filepath.Join(ginkgo.GinkgoT().TempDir(), "folder with spaces")
+		framework.ExpectNoError(os.Mkdir(dir, 0o750))
+		marker := filepath.Join(dir, "hook-ran")
+		content, err := json.Marshal(
+			map[string]string{"image": "example", "initializeCommand": "touch '" + marker + "'"},
+		)
+		framework.ExpectNoError(err)
+		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, "custom.json"), content, 0o600))
+		for _, format := range []string{jsonFormat, "text"} {
+			positional, positionalErr, err := f.ExecCommandCapture(
+				ctx,
+				[]string{
+					cmdConfig,
+					planCmd,
+					dir,
+					configFlag,
+					"custom.json",
+					resultFormat,
+					format,
+				},
+			)
+			framework.ExpectNoError(err)
+			flagged, flaggedErr, err := f.ExecCommandCapture(
+				ctx,
+				[]string{
+					cmdConfig,
+					planCmd,
+					workspaceFolder,
+					dir,
+					configFlag,
+					"custom.json",
+					resultFormat,
+					format,
+				},
+			)
+			framework.ExpectNoError(err)
+			gomega.Expect(positional).To(gomega.Equal(flagged))
+			gomega.Expect(positionalErr).To(gomega.Equal(flaggedErr))
+			gomega.Expect(positional + positionalErr).
+				To(gomega.ContainSubstring("initializeCommand"))
+		}
+		_, err = os.Stat(marker)
+		gomega.Expect(os.IsNotExist(err)).To(gomega.BeTrue())
+		for _, args := range [][]string{
+			{cmdConfig, planCmd},
+			{cmdConfig, planCmd, ""},
+			{cmdConfig, planCmd, dir, workspaceFolder, dir},
+			{cmdConfig, planCmd, dir, dir},
+		} {
+			_, _, err = f.ExecCommandCapture(ctx, args)
+			gomega.Expect(err).To(gomega.HaveOccurred())
+		}
+		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, "bad.json"), []byte("{"), 0o600))
+		_, _, err = f.ExecCommandCapture(
+			ctx,
+			[]string{cmdConfig, planCmd, dir, configFlag, "bad.json"},
+		)
+		gomega.Expect(err).To(gomega.HaveOccurred())
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+	ginkgo.It("previews startup without exposing configuration values", func(ctx context.Context) {
+		initialDir, err := os.Getwd()
+		framework.ExpectNoError(err)
+		f := framework.NewDefaultFramework(initialDir + "/bin")
+		dir := framework.CopyTestdataNoChdir("tests/configread/testdata")
+		stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
+			cmdConfig,
+			planCmd,
+			workspaceFolder,
+			dir,
+			configFlag,
+			"plan.json",
+			resultFormat,
+			jsonFormat,
+		})
+		framework.ExpectNoError(err)
+		gomega.Expect(stdout).To(gomega.ContainSubstring(`"source":"image"`))
+		gomega.Expect(stdout).To(gomega.ContainSubstring(`"waitFor":"postCreateCommand"`))
+		for _, value := range []string{"private-hook", "private-value", "private-mount", "example-private-image"} {
+			gomega.Expect(stdout + stderr).NotTo(gomega.ContainSubstring(value))
+		}
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+})
 
 var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func() {
 	var initialDir string
@@ -287,7 +380,11 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 		func(ctx context.Context) {
 			f := framework.NewDefaultFramework(initialDir + "/bin")
 
-			metadataLabel := `[{"remoteUser":"testuser","customizations":{"vscode":{"extensions":["ms-python.python"]}}}]`
+			metadataLabel := `[{"containerEnv":{"BASE":"yes","MODE":"base"},` +
+				`"portsAttributes":{"8080":{"protocol":"https"}}},` +
+				`{"remoteUser":"testuser","containerEnv":{"MODE":"project"},` +
+				`"portsAttributes":{"8080":{"label":"preview"}},` +
+				`"customizations":{"vscode":{"extensions":["ms-python.python"]}}}]`
 			out, err := exec.CommandContext(ctx, "docker", "run", "-d",
 				"--label", "devcontainer.metadata="+metadataLabel,
 				"ghcr.io/devsy-org/test-images/base:ubuntu",
@@ -303,7 +400,7 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 
 			result, err := f.ExecCommandJSON(ctx, []string{
 				cmdConfig, cmdRead,
-				flagContainerID, containerID,
+				flagContainerID, containerID, includeMergedConfiguration,
 			})
 			framework.ExpectNoError(err)
 
@@ -313,6 +410,16 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 			config, ok := result["configuration"].(map[string]any)
 			gomega.Expect(ok).To(gomega.BeTrue(), "configuration should be an object")
 			gomega.Expect(config).To(gomega.HaveKeyWithValue("remoteUser", "testuser"))
+			gomega.Expect(result["mergedConfiguration"]).To(gomega.HaveKeyWithValue("containerEnv",
+				gomega.Equal(map[string]any{"BASE": "yes", "MODE": "project"})))
+			gomega.Expect(result["mergedConfiguration"]).
+				To(gomega.HaveKeyWithValue(
+					"portsAttributes",
+					gomega.HaveKeyWithValue(
+						"8080",
+						gomega.Equal(map[string]any{"label": "preview"}),
+					),
+				))
 
 			ws, ok := result["workspace"].(map[string]any)
 			gomega.Expect(ok).To(gomega.BeTrue(), "workspace should be an object")
@@ -369,7 +476,7 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 		func(ctx context.Context) {
 			f := framework.NewDefaultFramework(initialDir + "/bin")
 
-			metadataLabel := `[{"remoteUser":"dockerpathuser"}]`
+			metadataLabel := `[{"init":true},{"remoteUser":"dockerpathuser","init":false}]`
 			out, err := exec.CommandContext(ctx, "docker", "run", "-d",
 				"--label", "devcontainer.metadata="+metadataLabel,
 				"ghcr.io/devsy-org/test-images/base:ubuntu",
@@ -386,9 +493,10 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 			result, err := f.ExecCommandJSON(ctx, []string{
 				cmdConfig, cmdRead,
 				flagContainerID, containerID,
-				"--docker-path", "docker",
+				"--docker-path", "docker", includeMergedConfiguration,
 			})
 			framework.ExpectNoError(err)
+			gomega.Expect(result["mergedConfiguration"]).To(gomega.HaveKeyWithValue("init", true))
 
 			config, ok := result["configuration"].(map[string]any)
 			gomega.Expect(ok).To(gomega.BeTrue())

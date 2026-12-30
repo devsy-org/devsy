@@ -14,10 +14,11 @@ import (
 const ReplyMarker = "DEVSY-AGENT-TASK/1 "
 
 type Reply struct {
-	Error string      `json:"error,omitempty"`
-	State *State      `json:"state,omitempty"`
-	Tasks []*State    `json:"tasks,omitempty"`
-	Poll  *PollResult `json:"poll,omitempty"`
+	Error  string      `json:"error,omitempty"`
+	State  *State      `json:"state,omitempty"`
+	Tasks  []*State    `json:"tasks,omitempty"`
+	Poll   *PollResult `json:"poll,omitempty"`
+	Review *Review     `json:"review,omitempty"`
 }
 
 func WriteReply(w io.Writer, reply Reply) error {

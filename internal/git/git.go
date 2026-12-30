@@ -32,7 +32,7 @@ var (
 // recognizedSchemes are the prefixes NormalizeRepository accepts without
 // rewriting; anything else is treated as a bare host[/path] and prefixed
 // with https://.
-var recognizedSchemes = []string{"ssh://", "git@", "http://", "https://", "file://"}
+var recognizedSchemes = []string{"ssh://", "git@", "http://", "https://", "git://", "file://"}
 
 // NormalizeRepository parses a repository reference into its structured parts.
 // Accepts plain URLs, the "git:<url>" workspace-source scheme, and references
@@ -42,15 +42,15 @@ var recognizedSchemes = []string{"ssh://", "git@", "http://", "https://", "file:
 func NormalizeRepository(str string) *GitInfo {
 	str = canonicalizeURL(str)
 
-	// PR references are mutually exclusive with branch/commit/subpath.
-	if match := prReferenceRegEx.FindStringSubmatch(str); match != nil {
-		return &GitInfo{Repository: match[1], PR: match[2]}
-	}
-
 	info := &GitInfo{Repository: str}
 	if match := subPathRegEx.FindStringSubmatch(info.Repository); match != nil {
 		info.Repository = match[1]
 		info.SubPath = strings.TrimSuffix(match[2], "/")
+	}
+	if match := prReferenceRegEx.FindStringSubmatch(info.Repository); match != nil {
+		info.Repository = match[1]
+		info.PR = match[2]
+		return info
 	}
 	if match := branchRegEx.FindStringSubmatch(info.Repository); match != nil {
 		info.Repository = match[1]
@@ -68,7 +68,9 @@ func NormalizeRepository(str string) *GitInfo {
 // through workspace list -> up becomes "https://git:https://...") and upgrades
 // bare host[/path] inputs to https://.
 func canonicalizeURL(str string) string {
-	str = strings.TrimPrefix(str, "git:")
+	if !strings.HasPrefix(str, "git://") {
+		str = strings.TrimPrefix(str, "git:")
+	}
 	for _, s := range recognizedSchemes {
 		if strings.HasPrefix(str, s) {
 			return str

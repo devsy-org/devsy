@@ -54,6 +54,7 @@ type ghJob struct {
 	amxCrash          bool
 	acquisitionFailed bool
 	optional          bool
+	timedOut          bool
 }
 
 type rerunPlan struct {
@@ -136,7 +137,11 @@ func (c rerunCommand) run(ctx context.Context, opts rerunOptions) error {
 	if err != nil {
 		return err
 	}
-	c.report(run, plan)
+	action := "rerunning"
+	if opts.dryRun {
+		action = "dry run: would rerun"
+	}
+	c.report(run, plan, action)
 	if !plan.rerun || opts.dryRun {
 		return nil
 	}
@@ -167,6 +172,9 @@ func (c rerunCommand) plan(ctx context.Context, opts rerunOptions, run ghRun) (r
 	}
 	if !acquisitionOnly(run) {
 		c.markAMXCrashes(ctx, opts, jobs)
+	}
+	if err := c.markTimedOut(ctx, opts, run, jobs); err != nil {
+		return rerunPlan{}, err
 	}
 	markOptional(jobs, c.optional, run.Event)
 	return c.guardRetry(ctx, opts, run, selectRerun(run, jobs, opts.ignore))
@@ -283,7 +291,7 @@ func (s *retryableSet) add(job ghJob, acquisitionOnly bool) bool {
 		s.noRunner = true
 	case !acquisitionOnly && job.amxCrash:
 		s.amxCrash = true
-	case !acquisitionOnly && job.wedgedSetup():
+	case (!acquisitionOnly || job.timedOut) && job.wedgedSetup():
 		s.wedged = true
 	default:
 		return false
@@ -330,15 +338,16 @@ func (c rerunCommand) skipSuperseded(
 	return plan, nil
 }
 
-func (c rerunCommand) report(run ghRun, plan rerunPlan) {
+func (c rerunCommand) report(run ghRun, plan rerunPlan, action string) {
 	if !plan.rerun {
 		_, _ = fmt.Fprintf(c.stdout, "run %d: no rerun: %s\n", run.ID, plan.reason)
 		return
 	}
 	_, _ = fmt.Fprintf(
 		c.stdout,
-		"::notice::run %d: rerunning failed jobs: %s\n",
+		"::notice::run %d: %s failed jobs: %s\n",
 		run.ID,
+		action,
 		plan.reason,
 	)
 	for _, job := range plan.jobs {

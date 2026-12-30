@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 // devcontainerDirName is the conventional directory that holds devcontainer
 // configuration, per https://containers.dev/implementors/spec/#devcontainerjson.
 const devcontainerDirName = ".devcontainer"
+
+const nestedConfigGlob = devcontainerDirName + "/**/devcontainer.json"
 
 // ConfigSelector chooses a single devcontainer.json path from the candidates
 // discovered under a workspace folder. It is only consulted when a folder
@@ -82,7 +85,7 @@ func resolveDevContainerPath(
 	}
 
 	if !forceSelect {
-		if rootPath, ok := findRootConfig(folder); ok {
+		if rootPath, ok := findRootConfig(folder, os.Stat); ok {
 			return rootPath, nil
 		}
 	}
@@ -112,13 +115,13 @@ func selectMatch(matches []string, selector ConfigSelector, forceSelect bool) (s
 
 // findRootConfig returns the conventional root config path for a folder, if one
 // exists: .devcontainer/devcontainer.json takes precedence over .devcontainer.json.
-func findRootConfig(folder string) (string, bool) {
+func findRootConfig(folder string, stat func(string) (fs.FileInfo, error)) (string, bool) {
 	candidates := []string{
 		filepath.Join(folder, devcontainerDirName, "devcontainer.json"),
 		filepath.Join(folder, devcontainerDirName+".json"),
 	}
 	for _, candidate := range candidates {
-		if _, err := os.Stat(candidate); err == nil {
+		if _, err := stat(candidate); err == nil {
 			return candidate, true
 		}
 	}
@@ -129,33 +132,36 @@ func findRootConfig(folder string) (string, bool) {
 // under .devcontainer/<name>/devcontainer.json, falling back to a recursive glob
 // for deeper layouts.
 func findDevContainerConfigs(folder string) ([]string, error) {
-	var configs []string
+	configs := findImmediateConfigs(folder, os.ReadDir, os.Stat)
+	if len(configs) > 0 {
+		return configs, nil
+	}
+	return doublestar.FilepathGlob(
+		filepath.ToSlash(filepath.Clean(folder)) + "/" + nestedConfigGlob,
+	)
+}
 
+func findImmediateConfigs(
+	folder string,
+	readDir func(string) ([]fs.DirEntry, error),
+	stat func(string) (fs.FileInfo, error),
+) []string {
 	devcontainerDir := filepath.Join(folder, devcontainerDirName)
-	entries, err := os.ReadDir(devcontainerDir)
-	if err == nil {
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			configPath := filepath.Join(devcontainerDir, entry.Name(), "devcontainer.json")
-			if _, err := os.Stat(configPath); err == nil {
-				configs = append(configs, configPath)
-			}
+	entries, err := readDir(devcontainerDir)
+	if err != nil {
+		return nil
+	}
+	var configs []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		configPath := filepath.Join(devcontainerDir, entry.Name(), "devcontainer.json")
+		if _, err := stat(configPath); err == nil {
+			configs = append(configs, configPath)
 		}
 	}
-
-	if len(configs) == 0 {
-		matches, err := doublestar.FilepathGlob(
-			filepath.ToSlash(filepath.Clean(folder)) + "/.devcontainer/**/devcontainer.json",
-		)
-		if err != nil {
-			return nil, err
-		}
-		configs = matches
-	}
-
-	return configs, nil
+	return configs
 }
 
 // ListDevContainerIDs returns the available devcontainer ids in a folder (the

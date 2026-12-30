@@ -62,13 +62,16 @@ function setup() {
     sender: webContents,
     senderFrame: { ...mainFrame, url: "https://example.com/" },
   }
+  const providerJobs = new ProviderJobs()
+  const refresh = vi.fn(async () => undefined)
+  providerJobs.setRefresh(refresh)
   registerIpcHandlers({
     cli,
     state,
-    providerJobs: new ProviderJobs(),
+    providerJobs,
     getMainWindow: () => win,
   } as never)
-  return { cli, state }
+  return { cli, state, refresh }
 }
 
 function invoke(
@@ -125,6 +128,18 @@ describe("provider_icon IPC", () => {
 
     const args = cli.run.mock.calls[0][0]
     expect(args[args.indexOf("--context") + 1]).toBe("work")
+  })
+
+  it.each([
+    ["provider_rename", { name: "docker", newName: "my-docker" }],
+    ["provider_use", { name: "docker" }],
+  ])("re-reads providers after %s", async (channel, args) => {
+    const { cli, refresh } = setup()
+
+    await invoke(trustedEvent, channel, args)
+
+    expect(cli.runRaw).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   it("drops cached images when the provider is deleted", async () => {

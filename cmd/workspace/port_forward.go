@@ -40,18 +40,25 @@ func (cmd *SSHCmd) forwardPortsIfRequested(
 	if hasForward && hasReverse {
 		return true, fmt.Errorf("-L and -R cannot be combined in a single ssh invocation")
 	}
-	if hasForward {
-		return true, cmd.forwardPorts(ctx, sshClient)
+	if !hasForward && !hasReverse {
+		return false, nil
 	}
+	timeout, err := cmd.forwardTimeout()
+	if err != nil {
+		return true, err
+	}
+
+	mappings, direction := cmd.ForwardPorts, directionForward
 	if hasReverse {
-		return true, cmd.reverseForwardPorts(ctx, sshClient)
+		mappings, direction = cmd.ReverseForwardPorts, directionReverse
 	}
-	return false, nil
+	return true, runPortForwards(ctx, sshClient, portForwardRun{
+		portMappings: mappings,
+		timeout:      timeout,
+		dir:          direction,
+	})
 }
 
-// forwardDirection abstracts the one difference between forwardPorts and
-// reverseForwardPorts: which devssh function establishes each connection and
-// how log messages describe it.
 type forwardDirection struct {
 	logPrefix string // e.g. "Forwarding" or "Reverse forwarding"
 	logLabel  string // e.g. "port-forward" or "reverse port-forward"
@@ -87,37 +94,10 @@ var (
 	}
 )
 
-// portForwardRun bundles a single forwardPorts/reverseForwardPorts
-// invocation's inputs so runPortForwards stays within the linter's
-// argument-count limit.
 type portForwardRun struct {
 	portMappings []string
 	timeout      time.Duration
 	dir          forwardDirection
-}
-
-func (cmd *SSHCmd) forwardPorts(ctx context.Context, containerClient *ssh.Client) error {
-	timeout, err := cmd.forwardTimeout()
-	if err != nil {
-		return err
-	}
-	return runPortForwards(ctx, containerClient, portForwardRun{
-		portMappings: cmd.ForwardPorts,
-		timeout:      timeout,
-		dir:          directionForward,
-	})
-}
-
-func (cmd *SSHCmd) reverseForwardPorts(ctx context.Context, containerClient *ssh.Client) error {
-	timeout, err := cmd.forwardTimeout()
-	if err != nil {
-		return err
-	}
-	return runPortForwards(ctx, containerClient, portForwardRun{
-		portMappings: cmd.ReverseForwardPorts,
-		timeout:      timeout,
-		dir:          directionReverse,
-	})
 }
 
 // runPortForwards starts one forwarding goroutine per mapping and blocks
@@ -126,6 +106,8 @@ func (cmd *SSHCmd) reverseForwardPorts(ctx context.Context, containerClient *ssh
 // down the others: with multiple -L/-R mappings, an idle timeout on one
 // shouldn't end the whole session while its siblings are still useful.
 func runPortForwards(ctx context.Context, containerClient *ssh.Client, run portForwardRun) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	errChan := make(chan error, len(run.portMappings))
 	for _, portMapping := range run.portMappings {
 		mapping, err := port.ParsePortSpec(portMapping)
@@ -212,10 +194,6 @@ type managedReverseForwardRun struct {
 	doneChan chan<- error
 }
 
-// startReverseForwardsAndWait returns after every forward's listener is bound,
-// unlike reverseForwardPorts which blocks for the forward's lifetime. The
-// returned handle lets the GPG tunnel observe its first mapping's lifecycle;
-// any additional mappings retain their independent lifetime.
 func (cmd *SSHCmd) startReverseForwardsAndWait(
 	ctx context.Context,
 	containerClient *ssh.Client,

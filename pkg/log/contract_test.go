@@ -13,8 +13,8 @@ import (
 
 func restoreLogger(t *testing.T) {
 	t.Helper()
-	prev := sugar.Load()
-	t.Cleanup(func() { sugar.Store(prev) })
+	prev := current.Load()
+	t.Cleanup(func() { current.Store(prev) })
 }
 
 func TestInitFallsBackToEnvironment(t *testing.T) {

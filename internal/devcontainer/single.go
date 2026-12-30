@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	devsyagent "github.com/devsy-org/devsy/internal/agent"
 	"github.com/devsy-org/devsy/internal/agent/delivery"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/daemon/agent"
@@ -26,7 +27,23 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
-var dockerlessImage = "ghcr.io/devsy-org/dockerless:0.2.0"
+// dockerlessImage must be a debug variant of kaniko, the agent needs its shell.
+var dockerlessImage = "ghcr.io/osscontainertools/kaniko:v1.29.4-debug" +
+	"@sha256:7530b84d61662a85932d563bfc100cfa81918ec50d3ec6c779b87c30caa660df"
+
+const dockerlessShellPath = "/busybox/sh"
+
+// dockerlessEntrypoint waits until the agent has built the image, then lets the agent start it.
+var dockerlessEntrypoint = joinShellStatements(
+	startScriptTrapStatement,
+	"while [ ! -f "+devsyagent.DefaultImageConfigPath+" ]",
+	"do sleep 1",
+	"done",
+	fmt.Sprintf(
+		`exec "${%s:-/usr/local/bin/devsy}" internal agent container dockerless-start "$@"`,
+		pkgconfig.EnvAgentPath,
+	),
+)
 
 var defaultRecoveryImage = language.MapConfig[language.None].Image
 
@@ -75,6 +92,7 @@ type resolveParams struct {
 	parsedConfig        *config.SubstitutedConfig
 	substitutionContext *config.SubstitutionContext
 	options             UpOptions
+	imageHostWarnings   []string
 }
 
 func (r *runner) runSingleContainer(
@@ -186,6 +204,9 @@ func (r *runner) prepareContainerRecreation(
 	if err := r.applyDriverRecreateRequirement(ctx, details, params); err != nil {
 		return err
 	}
+	if err := r.applyBuilderRecreateRequirement(details, params); err != nil {
+		return err
+	}
 	if err := r.applyTerminalSecretRecreateRequirement(details, params); err != nil {
 		return err
 	}
@@ -196,6 +217,19 @@ func (r *runner) prepareContainerRecreation(
 		return fmt.Errorf("cannot recreate container not created by Devsy")
 	}
 	return r.provisioningPreflightForRecreate(ctx, params.options)
+}
+
+func (r *runner) applyBuilderRecreateRequirement(
+	details *config.ContainerDetails,
+	params *resolveParams,
+) error {
+	if details == nil || params.options.Recreate || !details.OutdatedBuilder {
+		return nil
+	}
+	return r.scheduleContainerRecreation(
+		params,
+		"it is stopped and was created with an outdated builder image",
+	)
 }
 
 func (r *runner) applyTerminalSecretRecreateRequirement(
@@ -385,7 +419,7 @@ func (r *runner) mergeContainerMetadata(
 		imageMetadataConfig = &config.ImageMetadataConfig{}
 	}
 	if overlay != nil {
-		config.AddConfigToImageMetadata(overlay, imageMetadataConfig)
+		prependOverlayMetadata(overlay, imageMetadataConfig)
 	}
 
 	mergedConfig, err := config.MergeConfiguration(
@@ -426,7 +460,7 @@ func (r *runner) resolveNewContainer(
 	ctx context.Context,
 	p *resolveParams,
 ) (*resolvedContainer, error) {
-	hostWarnings, err := r.newContainerHostWarnings(p)
+	hostWarnings, err := r.hostWarnings(p, p.parsedConfig.Config.HostRequirements)
 	if err != nil {
 		return nil, err
 	}
@@ -435,6 +469,7 @@ func (r *runner) resolveNewContainer(
 	if err != nil {
 		return nil, err
 	}
+	hostWarnings = append(hostWarnings, p.imageHostWarnings...)
 
 	imageEntrypoint := buildInfo.Dockerless == nil &&
 		usesImageEntrypoint(mergedConfig, buildInfo.ImageDetails)
@@ -596,12 +631,9 @@ func (r *runner) buildNewContainerConfig(
 	if err := r.validateImageRun(p, activeConfig.Config, mergedConfig, buildInfo); err != nil {
 		return nil, nil, err
 	}
-	if p.options.Recreate {
-		if err := r.deleteForRecreate(ctx); err != nil {
-			return nil, nil, err
-		}
+	if err := r.preflightNewContainer(ctx, p, mergedConfig); err != nil {
+		return nil, nil, err
 	}
-
 	return buildInfo, mergedConfig, nil
 }
 
@@ -682,16 +714,63 @@ func (r *runner) validateImageRun(
 	)
 }
 
-// newContainerHostWarnings validates host requirements for a new container,
-// returning warnings. Unmet requirements error unless SkipHostRequirements is
-// set, in which case the error is downgraded to a warning.
-func (r *runner) newContainerHostWarnings(p *resolveParams) ([]string, error) {
+func (r *runner) preflightNewContainer(
+	ctx context.Context,
+	p *resolveParams,
+	mergedConfig *config.MergedDevContainerConfig,
+) error {
+	reqs := inheritedRequirements(
+		p.parsedConfig.Config.HostRequirements,
+		mergedConfig.HostRequirements,
+	)
+	warnings, err := r.hostWarnings(p, reqs)
+	if err != nil {
+		return err
+	}
+	p.imageHostWarnings = warnings
+	if p.options.Recreate {
+		return r.deleteForRecreate(ctx)
+	}
+	return nil
+}
+
+func inheritedRequirements(project, merged *config.HostRequirements) *config.HostRequirements {
+	if project == nil || merged == nil {
+		return merged
+	}
+	extra := *merged
+	if extra.CPUs <= project.CPUs {
+		extra.CPUs = 0
+	}
+	if extra.Memory == project.Memory {
+		extra.Memory = ""
+	}
+	if extra.Storage == project.Storage {
+		extra.Storage = ""
+	}
+	if sameGPURequirement(extra.GPU, project.GPU) {
+		extra.GPU = nil
+	}
+	if extra == (config.HostRequirements{}) {
+		return nil
+	}
+	return &extra
+}
+
+func sameGPURequirement(a, b *config.GPURequirement) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func (r *runner) hostWarnings(p *resolveParams, reqs *config.HostRequirements) ([]string, error) {
+	if reqs == nil {
+		return nil, nil
+	}
 	if _, ok := r.driver.(driver.HostRequirementsScheduler); ok {
 		return nil, nil
 	}
 
 	hostWarnings, hostErr := config.ValidateHostRequirements(
-		p.parsedConfig.Config.HostRequirements,
+		reqs,
 		config.SystemHostInfo{},
 		p.substitutionContext.LocalWorkspaceFolder,
 	)
@@ -1078,6 +1157,8 @@ func (r *runner) dockerlessEnv(
 		"DOCKERLESS_CONTEXT":    buildInfo.Dockerless.Context,
 		"DOCKERLESS_DOCKERFILE": buildInfo.Dockerless.Dockerfile,
 		"GODEBUG":               "http2client=0", // https://github.com/GoogleContainerTools/kaniko/issues/875
+		// The builder image sets this, but it would also apply to the workspace.
+		"DOCKER_CONFIG": "",
 	}
 	maps.Copy(env, mergedConfig.ContainerEnv)
 	if buildInfo.Dockerless.Target != "" {
@@ -1129,14 +1210,11 @@ func (r *runner) getDockerlessRunOptions(
 		User:       containerRootUser,
 		RemoteUser: effectiveRemoteUser(mergedConfig, buildInfo.Dockerless.User),
 		Dockerless: true,
-		Entrypoint: "/.dockerless/dockerless",
+		Entrypoint: dockerlessShellPath,
 		Cmd: []string{
-			"start",
-			"--wait",
-			"--entrypoint", "/.dockerless/bin/sh",
-			"--cmd", "-c",
-			"--cmd", GetStartScript(mergedConfig),
+			"-c", dockerlessEntrypoint, "-",
 			"--user", buildInfo.Dockerless.User,
+			"--", dockerlessShellPath, "-c", GetStartScript(mergedConfig), "-",
 		},
 		Env:         env,
 		CapAdd:      mergedConfig.CapAdd,

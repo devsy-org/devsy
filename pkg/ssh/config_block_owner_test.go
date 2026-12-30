@@ -313,6 +313,39 @@ func TestRemoveFromConfigForOwnerRemovesOnlyOwnedBlock(t *testing.T) {
 	assert.Contains(t, f.read(), "Host keep")
 }
 
+func TestSSHConfigWritersRejectUnboundedBlocks(t *testing.T) {
+	const personal = "\nHost work-bastion\n  HostName bastion.example.com\n"
+	for _, ending := range []struct{ name, marker string }{
+		{name: "missing end"},
+		{name: "end after personal host", marker: MarkerEndPrefix + ownTestHost + "\n"},
+	} {
+		t.Run(ending.name, func(t *testing.T) {
+			f := newOwnerFixture(t)
+			owner := f.owner(f.homeA)
+			require.NoError(t, f.configure(owner, ""))
+			block, _, _ := strings.Cut(f.read(), MarkerEndPrefix+ownTestHost)
+			before := block + personal + ending.marker
+
+			for _, write := range []struct {
+				name string
+				run  func() error
+			}{
+				{name: "update", run: func() error { return f.configure(owner, "") }},
+				{name: "remove", run: func() error {
+					return RemoveFromConfigForOwner(owner, ownTestWorkspace, f.cfgPath, "")
+				}},
+			} {
+				t.Run(write.name, func(t *testing.T) {
+					f.write(before)
+					err := write.run()
+					assert.Equal(t, before, f.read())
+					require.Error(t, err)
+				})
+			}
+		})
+	}
+}
+
 func TestRemoveFromConfigForOwnerKeepsBlocksOfOtherWorkspaces(t *testing.T) {
 	f := newOwnerFixture(t)
 	ownerA := f.owner(f.homeA)

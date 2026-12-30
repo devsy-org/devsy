@@ -30,6 +30,73 @@ func (d *provisioningPreflightMockDriver) ProvisioningPreflight(context.Context)
 	return d.provisioningErr
 }
 
+type hostRequirementsSchedulerMockDriver struct {
+	*mockDriver
+}
+
+func (*hostRequirementsSchedulerMockDriver) SchedulesHostRequirements() {}
+
+func TestImageRequirementsPreserveExistingContainer(t *testing.T) {
+	d := &imageDetailsDriver{details: &config.ImageDetails{Config: config.ImageDetailsConfig{
+		Labels: map[string]string{
+			metadata.ImageMetadataLabel: `[{"hostRequirements":{"cpus":1000000}}]`,
+		},
+	}}}
+	r := newTestRunner(d)
+	p := recreateResolveParams()
+	p.parsedConfig.Config.Image = overlayImageField
+	p.parsedConfig.Config.HostRequirements = &config.HostRequirements{CPUs: 1}
+	p.parsedConfig.Raw = config.CloneDevContainerConfig(p.parsedConfig.Config)
+	p.substitutionContext = &config.SubstitutionContext{}
+	require.NoError(t, r.prepareImageDetails(p.parsedConfig, p.options, false))
+	_, _, err := r.buildNewContainerConfig(t.Context(), p)
+	require.ErrorIs(t, err, config.ErrHostRequirementsNotMet)
+	require.False(t, d.stopCalled)
+	require.False(t, d.deleteCalled)
+}
+
+func TestMergedContainerHostWarningsSkipAndScheduler(t *testing.T) {
+	merged := &config.MergedDevContainerConfig{}
+	merged.HostRequirements = &config.HostRequirements{CPUs: 1_000_000}
+	p := recreateResolveParams()
+	p.options.Recreate = false
+	p.options.SkipHostRequirements = true
+	p.substitutionContext = &config.SubstitutionContext{}
+	r := newTestRunner(&mockDriver{})
+	require.NoError(t, r.preflightNewContainer(t.Context(), p, merged))
+	require.Len(t, p.imageHostWarnings, 1)
+	require.Contains(t, p.imageHostWarnings[0], "host does not meet minimum requirements")
+	p.parsedConfig.Config.HostRequirements = &config.HostRequirements{CPUs: 1_000_000}
+	require.NoError(t, r.preflightNewContainer(t.Context(), p, merged))
+	require.Empty(t, p.imageHostWarnings)
+	p.parsedConfig.Config.HostRequirements = nil
+	p.options.SkipHostRequirements = false
+	scheduled := newTestRunner(&hostRequirementsSchedulerMockDriver{mockDriver: &mockDriver{}})
+	require.NoError(t, scheduled.preflightNewContainer(t.Context(), p, merged))
+	require.Empty(t, p.imageHostWarnings)
+}
+
+func TestInheritedRequirementsOnlyCheckNewMinimums(t *testing.T) {
+	project := &config.HostRequirements{
+		CPUs:    2,
+		Memory:  "2gb",
+		Storage: "10gb",
+		GPU:     &config.GPURequirement{Value: "optional"},
+	}
+	merged := &config.HostRequirements{
+		CPUs:    2,
+		Memory:  "8gb",
+		Storage: "20gb",
+		GPU:     &config.GPURequirement{Value: "optional"},
+	}
+	require.Equal(
+		t,
+		&config.HostRequirements{Memory: "8gb", Storage: "20gb"},
+		inheritedRequirements(project, merged),
+	)
+	require.Equal(t, 2, merged.CPUs)
+}
+
 func TestResolveContainerRecreateProvisioningFailurePreservesExistingContainer(t *testing.T) {
 	sentinel := errors.New("unsupported provisioning runtime")
 	existing := runningContainerDetails()
@@ -539,6 +606,13 @@ func TestRunOptionsSeparateDeveloperIdentity(t *testing.T) {
 	require.Equal(t, containerRootUser, options.User)
 	require.Equal(t, vscode, options.RemoteUser)
 	require.True(t, options.Dockerless)
+	require.Equal(t, []string{
+		"-c", dockerlessEntrypoint, "-",
+		"--user", nodeValue,
+		"--", dockerlessShellPath, "-c", GetStartScript(cfg), "-",
+	}, options.Cmd)
+	require.Contains(t, options.Env, "DOCKER_CONFIG")
+	require.Empty(t, options.Env["DOCKER_CONFIG"], "hides the builder image's value")
 }
 
 func TestMigrationUsesCurrentDeveloperIdentity(t *testing.T) {

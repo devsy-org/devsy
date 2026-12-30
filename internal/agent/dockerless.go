@@ -23,10 +23,27 @@ import (
 const (
 	DockerlessEnvVar          = "DOCKERLESS"
 	DockerlessContextEnvVar   = "DOCKERLESS_CONTEXT"
-	DefaultImageConfigPath    = "/.dockerless/image.json"
-	DockerlessCredentialsPath = "/.dockerless/.docker" // #nosec G101 -- not a credential
+	DockerlessDockerfileEnv   = "DOCKERLESS_DOCKERFILE"
+	DockerlessTargetEnvVar    = "DOCKERLESS_TARGET"
+	DockerlessBuildArgsEnvVar = "DOCKERLESS_BUILD_ARGS"
+	DefaultImageConfigPath    = "/kaniko/image.json"
+	DockerlessCredentialsPath = "/kaniko/.docker" // #nosec G101 -- not a credential
+	previousImageConfigPath   = config.PreviousDockerlessDir + "/image.json"
+	kanikoExecutor            = "/kaniko/executor"
+	kanikoImageLayout         = "/kaniko/image-layout"
+	kanikoWorkingDir          = "/workspace"
+	ldconfigPath              = "/sbin/ldconfig"
 	trueValue                 = "true"
 )
+
+// dockerlessIgnorePaths are the paths a build must neither delete nor overwrite.
+var dockerlessIgnorePaths = []string{
+	"/busybox",
+	"/workspaces",
+	"/etc/envfile.json",
+	"/etc/resolv.conf",
+	"/product_uuid",
+}
 
 type ConfigureCredentialsFunc func(context.Context) (string, error)
 
@@ -53,6 +70,12 @@ func ImageConfigExists(path string) bool {
 	return err == nil
 }
 
+// DockerlessImageBuilt reports whether this or the previous builder image has built the
+// container already.
+func DockerlessImageBuilt(imageConfigPath string) bool {
+	return ImageConfigExists(imageConfigPath) || ImageConfigExists(previousImageConfigPath)
+}
+
 func DockerlessBuild(opts DockerlessBuildOptions) error {
 	if err := validateBuildOptions(opts); err != nil {
 		return err
@@ -61,8 +84,30 @@ func DockerlessBuild(opts DockerlessBuildOptions) error {
 	if !shouldBuild(opts) {
 		return nil
 	}
+	if err := checkBuilder(kanikoExecutor); err != nil {
+		return err
+	}
 
 	return executeBuild(opts)
+}
+
+// checkBuilder fails for workspaces that were created with the previous builder image.
+func checkBuilder(executor string) error {
+	if _, err := os.Stat(executor); err != nil {
+		return fmt.Errorf(
+			"the workspace's builder image has no kaniko, recreate the workspace with "+
+				"`devsy workspace up --recreate`: %w",
+			err,
+		)
+	}
+	return nil
+}
+
+func restoreWorkingDir(path string) {
+	//nolint:gosec // every user of the container has to be able to enter it
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		log.Warnf("restore the builder's working directory %s: %v", path, err)
+	}
 }
 
 func executeBuild(opts DockerlessBuildOptions) error {
@@ -79,8 +124,17 @@ func executeBuild(opts DockerlessBuildOptions) error {
 
 	cleanup := setupDockerCredentials(opts)
 	return buildAndApplyContainerEnv(cleanup, func() error {
-		args := buildDockerlessArgs(binaryPath, opts)
-		return runDockerlessBuild(opts.Context, args, opts.Debug)
+		args, err := buildDockerlessArgs(binaryPath, opts)
+		if err != nil {
+			return err
+		}
+		err = runDockerlessBuild(opts.Context, args, opts.Debug)
+		restoreWorkingDir(kanikoWorkingDir)
+		if err != nil {
+			return err
+		}
+		refreshLinkerCache(opts.Context, ldconfigPath)
+		return saveImageConfig(kanikoImageLayout, opts.ImageConfigOutput)
 	}, func() error {
 		return applyContainerEnv(opts.ImageConfigOutput)
 	})
@@ -130,7 +184,7 @@ func shouldBuild(opts DockerlessBuildOptions) bool {
 		return false
 	}
 
-	if ImageConfigExists(opts.ImageConfigOutput) {
+	if DockerlessImageBuilt(opts.ImageConfigOutput) {
 		log.Debugf("skip dockerless build, because container was built already")
 		return false
 	}
@@ -218,8 +272,33 @@ func cleanupBuildDirectory(buildContext string) {
 	}
 }
 
-func buildDockerlessArgs(binaryPath string, opts DockerlessBuildOptions) []string {
-	args := []string{"build", "--ignore-path", binaryPath}
+func buildDockerlessArgs(binaryPath string, opts DockerlessBuildOptions) ([]string, error) {
+	args := []string{
+		"--force", // kaniko does not recognize every container runtime
+		"--dockerfile", os.Getenv(DockerlessDockerfileEnv),
+		"--context", GetDockerlessBuildContext(),
+		"--no-push",
+		"--oci-layout-path", kanikoImageLayout,
+		// The container keeps running on the result.
+		"--pre-cleanup",
+		"--materialize",
+		"--single-snapshot",
+		"--snapshot-mode", "redo",
+		"--use-new-run",
+		"--image-fs-extract-retry", "3",
+		"--ignore-path", binaryPath,
+	}
+	for _, path := range dockerlessIgnorePaths {
+		args = append(args, "--ignore-path", path)
+	}
+	if target := os.Getenv(DockerlessTargetEnvVar); target != "" {
+		args = append(args, "--target", target)
+	}
+	imageBuildArgs, err := parseDockerlessBuildArgs(os.Getenv(DockerlessBuildArgsEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, imageBuildArgs...)
 	args = append(args, parseIgnorePaths(opts.DockerlessOptions.IgnorePaths)...)
 	args = append(args, "--build-arg", "TARGETOS="+runtime.GOOS)
 	args = append(args, "--build-arg", "TARGETARCH="+runtime.GOARCH)
@@ -229,25 +308,50 @@ func buildDockerlessArgs(binaryPath string, opts DockerlessBuildOptions) []strin
 			"appending registry cache to dockerless build arguments: %v",
 			opts.DockerlessOptions.RegistryCache,
 		)
-		args = append(args, "--registry-cache", opts.DockerlessOptions.RegistryCache)
+		args = append(
+			args,
+			"--cache",
+			"--cache-copy-layers",
+			"--no-push-cache",
+			"--cache-repo", opts.DockerlessOptions.RegistryCache,
+		)
 	}
 
-	if opts.SetupInfo.SubstitutionContext.ContainerWorkspaceFolder != "" {
+	return append(args, workspaceIgnorePaths(opts.SetupInfo)...), nil
+}
+
+func workspaceIgnorePaths(setupInfo *config.Result) []string {
+	var args []string
+	if setupInfo.SubstitutionContext.ContainerWorkspaceFolder != "" {
 		args = append(
 			args,
 			"--ignore-path",
-			opts.SetupInfo.SubstitutionContext.ContainerWorkspaceFolder,
+			setupInfo.SubstitutionContext.ContainerWorkspaceFolder,
 		)
 	}
-	for _, m := range opts.SetupInfo.MergedConfig.Mounts {
+	for _, m := range setupInfo.MergedConfig.Mounts {
 		if m.Target != "" {
 			if files, err := os.ReadDir(m.Target); err == nil && len(files) > 0 {
 				args = append(args, "--ignore-path", m.Target)
 			}
 		}
 	}
-
 	return args
+}
+
+func parseDockerlessBuildArgs(raw string) ([]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var buildArgs []string
+	if err := json.Unmarshal([]byte(raw), &buildArgs); err != nil {
+		return nil, fmt.Errorf("parse build args: %w", err)
+	}
+	args := make([]string, 0, 2*len(buildArgs))
+	for _, arg := range buildArgs {
+		args = append(args, "--build-arg", arg)
+	}
+	return args, nil
 }
 
 func parseIgnorePaths(ignorePaths string) []string {
@@ -275,7 +379,7 @@ func runDockerlessBuild(ctx context.Context, args []string, debug bool) error {
 	stderrWriter := io.MultiWriter(errWriter, &stderrBuf)
 
 	//nolint:gosec // command is built from the agent configuration by design
-	cmd := exec.CommandContext(ctx, "/.dockerless/dockerless", args...)
+	cmd := exec.CommandContext(ctx, kanikoExecutor, args...)
 	if debug {
 		debugWriter := log.Writer(log.LevelDebug)
 		defer func() { _ = debugWriter.Close() }()
@@ -287,7 +391,7 @@ func runDockerlessBuild(ctx context.Context, args []string, debug bool) error {
 
 	log.Debugf(
 		"starting dockerless build: %s %s",
-		"/.dockerless/dockerless",
+		kanikoExecutor,
 		strings.Join(args, " "),
 	)
 	if err := cmd.Run(); err != nil {
@@ -299,16 +403,36 @@ func runDockerlessBuild(ctx context.Context, args []string, debug bool) error {
 	return nil
 }
 
-func applyContainerEnv(imageConfigPath string) error {
-	// #nosec G304 -- imageConfigPath is controlled by the application, not user input
+// refreshLinkerCache makes libraries loadable that the container runtime mounted before the
+// build, such as the NVIDIA driver. The build deleted their links and cache entries.
+func refreshLinkerCache(ctx context.Context, ldconfig string) {
+	if _, err := os.Stat(ldconfig); err != nil {
+		return
+	}
+	// #nosec G204 -- ldconfig is a fixed path
+	if out, err := exec.CommandContext(ctx, ldconfig).CombinedOutput(); err != nil {
+		log.Warnf("refresh linker cache: %v: %s", err, out)
+	}
+}
+
+func readImageConfig(imageConfigPath string) (*v1.ConfigFile, error) {
+	// #nosec G304 G703 -- imageConfigPath is controlled by the application, not user input
 	rawConfig, err := os.ReadFile(imageConfigPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	configFile := &v1.ConfigFile{}
 	if err := json.Unmarshal(rawConfig, configFile); err != nil {
-		return fmt.Errorf("parse container config: %w", err)
+		return nil, fmt.Errorf("parse container config: %w", err)
+	}
+	return configFile, nil
+}
+
+func applyContainerEnv(imageConfigPath string) error {
+	configFile, err := readImageConfig(imageConfigPath)
+	if err != nil {
+		return err
 	}
 
 	envfile.MergeAndApply(config.ListToObject(configFile.Config.Env))

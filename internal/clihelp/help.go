@@ -118,11 +118,34 @@ func writeCommands(b *strings.Builder, cmd *cobra.Command, width int) {
 		return
 	}
 
-	section(b, "SUBCOMMANDS")
 	sort.Slice(subs, func(i, j int) bool { return subs[i].Name() < subs[j].Name() })
 	labels, col := commandColumn(subs, width)
+	groups := helpGroups[cmd.CommandPath()]
+	rows := make([][]commandRow, len(groups)+1)
 	for i, sub := range subs {
-		writeCommandRow(b, commandRow{sub: sub, label: labels[i], col: col, width: width})
+		index := commandGroupIndex(groups, sub.Name())
+		rows[index] = append(
+			rows[index],
+			commandRow{sub: sub, label: labels[i], col: col, width: width},
+		)
+	}
+	for i, group := range groups {
+		writeCommandSection(b, group.title, rows[i])
+	}
+	remaining := "SUBCOMMANDS"
+	if len(groups) != 0 {
+		remaining = "OTHER COMMANDS"
+	}
+	writeCommandSection(b, remaining, rows[len(groups)])
+}
+
+func writeCommandSection(b *strings.Builder, title string, rows []commandRow) {
+	if len(rows) == 0 {
+		return
+	}
+	section(b, title)
+	for _, row := range rows {
+		writeCommandRow(b, row)
 	}
 	b.WriteString("\n")
 }

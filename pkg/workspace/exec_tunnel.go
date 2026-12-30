@@ -1,16 +1,19 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/tunnel"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -27,34 +30,68 @@ func NewWorkspaceRuntime(
 	override string,
 ) (ContainerRuntime, error) {
 	full, ok := workspaceClient.(client.WorkspaceClient)
-	if ok {
-		_, info, err := full.AgentInfo(provider.CLIOptions{})
-		if err != nil {
-			return nil, err
-		}
-		boundDocker := info.Machine != nil && info.Agent.IsDockerDriver() && info.Agent.Local == ""
-		switch {
-		case boundDocker,
-			info.Agent.Driver == provider.ExternalDriver,
-			info.Agent.Driver == provider.MicrosandboxDriver,
-			info.Agent.Driver == provider.DockerDriver && info.Agent.Local == "false":
-			if override != "" {
-				return nil, errors.New("--docker-path cannot override an agent-side runtime")
-			}
-			return &tunnelRuntime{client: full, config: cfg, requireExisting: boundDocker}, nil
-		case info.Agent.IsDockerDriver() && info.Agent.Local == config.BoolTrue:
-			runtime := NewDockerRuntime(workspaceClient.WorkspaceConfig(), override)
-			runtime.localAgentDataPath = &info.Agent.DataPath
-			return runtime, nil
-		}
+	if !ok {
+		return NewContainerRuntime(workspaceClient.WorkspaceConfig(), override)
 	}
-	return NewContainerRuntime(workspaceClient.WorkspaceConfig(), override)
+	_, info, err := full.AgentInfo(provider.CLIOptions{})
+	if err != nil {
+		return nil, err
+	}
+	agent := info.Agent
+	boundDocker := info.Machine != nil && agent.IsDockerDriver() && agent.Local == ""
+	if !boundDocker && !usesAgentRuntime(agent) {
+		return localWorkspaceRuntime(workspaceClient.WorkspaceConfig(), agent, override)
+	}
+	if override != "" {
+		return nil, errors.New("--docker-path cannot override an agent-side runtime")
+	}
+	return &tunnelRuntime{
+		client: full, config: cfg, requireExisting: boundDocker,
+		requireRunning: agent.Driver == provider.KubernetesDriver,
+	}, nil
+}
+
+func usesAgentRuntime(agent provider.ProviderAgentConfig) bool {
+	switch agent.Driver {
+	case provider.KubernetesDriver, provider.ExternalDriver, provider.MicrosandboxDriver:
+		return true
+	case provider.DockerDriver:
+		return agent.Local == "false"
+	default:
+		return false
+	}
+}
+
+func localWorkspaceRuntime(
+	ws *provider.Workspace,
+	agent provider.ProviderAgentConfig,
+	override string,
+) (ContainerRuntime, error) {
+	if !agent.IsDockerDriver() || agent.Local != config.BoolTrue {
+		return NewContainerRuntime(ws, override)
+	}
+	elevator, err := docker.ElevatorFromName(agent.Docker.Elevation)
+	if err != nil {
+		return nil, err
+	}
+	runtime := NewDockerRuntime(ws, cmp.Or(override, os.ExpandEnv(agent.Docker.Path)))
+	runtime.helper.Elevator = elevator
+	for key, value := range agent.Docker.Env {
+		expanded := os.ExpandEnv(value)
+		if expanded == "" && value != "" {
+			continue
+		}
+		runtime.helper.Environment = append(runtime.helper.Environment, key+"="+expanded)
+	}
+	runtime.localAgentDataPath = &agent.DataPath
+	return runtime, nil
 }
 
 type tunnelRuntime struct {
 	client          client.WorkspaceClient
 	config          *config.Config
 	requireExisting bool
+	requireRunning  bool
 }
 
 func (r *tunnelRuntime) FindRunning(
@@ -121,13 +158,12 @@ func (r *tunnelRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) 
 	if err != nil {
 		return -1, err
 	}
-	sshUser := ""
-	if tunnelExecCredentialIdentity(req.Target.User) {
-		sshUser = req.Target.User
-	}
-	containerTunnel := tunnel.NewContainerTunnel(r.client).AsUser(sshUser)
+	containerTunnel := tunnel.NewContainerTunnel(r.client).ForExec(req.Target.User)
 	if r.requireExisting {
 		containerTunnel = containerTunnel.RequireExisting()
+	}
+	if r.requireRunning {
+		containerTunnel = containerTunnel.RequireRunning()
 	}
 	err = containerTunnel.Run(ctx, func(ctx context.Context, conn *ssh.Client) error {
 		return runTunnelExec(ctx, conn, req, command)
@@ -169,20 +205,7 @@ func tunnelExecCommand(req ExecRequest) (string, error) {
 	if req.Workdir != "" {
 		command = "cd -- " + shellescape.Quote(req.Workdir) + " && " + command
 	}
-	return wrapTunnelExecUser(req.Target.User, command), nil
-}
-
-func wrapTunnelExecUser(user, command string) string {
-	if user == "" || user == "root" || tunnelExecCredentialIdentity(user) {
-		return command
-	}
-	return "exec " + shellescape.QuoteCommand(
-		[]string{"su", "-s", "/bin/sh", "-c", command, "--", user},
-	)
-}
-
-func tunnelExecCredentialIdentity(user string) bool {
-	return strings.Contains(user, ":") || (user != "" && strings.Trim(user, "0123456789") == "")
+	return command, nil
 }
 
 func (r *tunnelRuntime) ProbeEnv(

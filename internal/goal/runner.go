@@ -1,10 +1,10 @@
 package goal
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/devsy-org/devsy/internal/flags/names"
 )
 
 const (
@@ -19,7 +21,7 @@ const (
 	workspacePlanFile = toolsDir + "/plan.json"
 	hostPlanFile      = "goal-plan.json"
 	workspaceIDLength = 36
-	hashSuffixLength  = 7
+	hashSuffixLength  = 13
 	planTaskName      = "plan"
 	agentCommand      = "agent"
 	workspaceCommand  = "workspace"
@@ -30,13 +32,6 @@ type agentResult struct {
 	Exit  int
 	Said  string
 	Asked bool
-}
-
-type devsyTask struct {
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	ExitCode   int    `json:"exitCode"`
-	LastOutput string `json:"lastOutput"`
 }
 
 type agentRun struct {
@@ -59,7 +54,8 @@ func (l *loop) runAgent(ctx context.Context, run agentRun) (agentResult, error) 
 	}
 	env := slices.Concat(run.env, []string{"DEVSY_TASK=" + l.writerPrompt(run.env)})
 	res, err := runShell(ctx, command{
-		dir: run.dir, env: env, run: l.task.Agent, logPath: run.logPath, timeout: l.agentTime(),
+		dir: filepath.Join(run.dir, l.task.subpath), env: env, run: l.task.Agent,
+		logPath: run.logPath, timeout: l.agentTime(),
 	})
 	if err != nil {
 		return agentResult{}, err
@@ -72,30 +68,10 @@ func (l *loop) agentsOnHost() bool {
 }
 
 func (l *loop) projectState(ctx context.Context) (string, error) {
-	return treeState(ctx, l.baseDir)
-}
-
-func treeState(ctx context.Context, dir string) (string, error) {
-	head, err := git(ctx, dir, "rev-parse", "HEAD")
-	if err != nil {
+	if err := l.stageCheckout(ctx, l.baseDir, l.record.BaseCommit, "-A"); err != nil {
 		return "", err
 	}
-	index, err := os.CreateTemp("", "goal-state-index-")
-	if err != nil {
-		return "", err
-	}
-	_ = index.Close()
-	_ = os.Remove(index.Name())
-	defer func() { _ = os.Remove(index.Name()) }()
-	env := []string{"GIT_INDEX_FILE=" + index.Name()}
-	if _, err := gitEnv(ctx, dir, env, "read-tree", "HEAD"); err != nil {
-		return "", err
-	}
-	if _, err := gitEnv(ctx, dir, env, "add", "-A", "."); err != nil {
-		return "", err
-	}
-	tree, err := gitEnv(ctx, dir, env, "write-tree")
-	return head + " " + tree, err
+	return l.captureGit(ctx, l.baseDir, "write-tree")
 }
 
 func (l *loop) untouched(ctx context.Context, before string) (string, error) {
@@ -104,8 +80,7 @@ func (l *loop) untouched(ctx context.Context, before string) (string, error) {
 		return "", err
 	}
 	if after != before {
-		status, _ := git(ctx, l.baseDir, "status", "--porcelain")
-		return "the planner changed or committed project files, which it may not do: " + status, nil
+		return "the planner changed project files, which it may not do", nil
 	}
 	return "", nil
 }
@@ -163,12 +138,17 @@ func (l *loop) planOnHost(ctx context.Context, env []string, logPath string) (re
 }
 
 func (l *loop) prepareTools(dir string, env []string) error {
-	tools := filepath.Join(dir, filepath.FromSlash(toolsDir))
-	if err := os.MkdirAll(tools, 0o750); err != nil {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	tools := filepath.FromSlash(toolsDir)
+	if err := root.MkdirAll(tools, 0o750); err != nil {
 		return err
 	}
 	//nolint:gosec // the workspace's own user must be able to write the plan here
-	if err := os.Chmod(tools, 0o777); err != nil {
+	if err := root.Chmod(tools, 0o777); err != nil {
 		return err
 	}
 	var lines []string
@@ -176,9 +156,10 @@ func (l *loop) prepareTools(dir string, env []string) error {
 		name, value, _ := strings.Cut(entry, "=")
 		lines = append(lines, "export "+name+"="+quote(value))
 	}
-	if err := writeEvidence(
+	if err := root.WriteFile(
 		filepath.Join(tools, "task.env"),
 		[]byte(strings.Join(lines, "\n")+"\n"),
+		0o644,
 	); err != nil {
 		return err
 	}
@@ -188,7 +169,11 @@ func (l *loop) prepareTools(dir string, env []string) error {
 			return err
 		}
 		//nolint:gosec // the workspace's own user must be able to run it
-		if err := os.WriteFile(filepath.Join(tools, filepath.Base(tool)), raw, 0o755); err != nil {
+		if err := root.WriteFile(
+			filepath.Join(tools, filepath.Base(tool)),
+			raw,
+			0o755,
+		); err != nil {
 			return err
 		}
 	}
@@ -220,8 +205,8 @@ func (l *loop) upArgs(dir, workspace string) []string {
 	if l.task.Workspace.FallbackImage != "" {
 		up = append(up, "--fallback-image", l.task.Workspace.FallbackImage)
 	}
-	if l.task.Workspace.Provider != "" {
-		up = append(up, "--provider", l.task.Workspace.Provider)
+	if l.origin != "" {
+		up = append(up, names.Flag(names.RestrictHostAccess))
 	}
 	return up
 }
@@ -246,6 +231,9 @@ func (l *loop) runInWorkspace(ctx context.Context, run agentRun) (agentResult, e
 	if res.Exit != 0 {
 		return agentResult{}, fmt.Errorf("the agent's workspace did not start: %s", res.lastLine())
 	}
+	if err := s.limit(ctx); err != nil {
+		return agentResult{}, err
+	}
 	start := l.agentStart(s.workspace, agentSpec{
 		name: name, command: l.task.Agent, agent: l.writerName(), prompt: l.writerPrompt(run.env),
 	})
@@ -256,55 +244,11 @@ func (l *loop) runInWorkspace(ctx context.Context, run agentRun) (agentResult, e
 	if res.Exit != 0 {
 		return agentResult{Exit: res.Exit, Said: "the agent did not start: " + res.lastLine()}, nil
 	}
-	if _, err := s.follow(ctx, name, run.logPath); err != nil {
-		return agentResult{}, err
-	}
-	status, err := s.step(ctx, "status", commandTimeout,
-		agentCommand, "status", s.workspace, "--result-format", "json")
+	observed, err := s.follow(ctx, name, run.logPath)
 	if err != nil {
 		return agentResult{}, err
 	}
-	return l.readStatus(status, name), nil
-}
-
-func (s session) follow(ctx context.Context, name, logPath string) (result, error) {
-	waited, err := s.step(
-		ctx,
-		"wait",
-		s.l.agentTime()+time.Minute,
-		agentCommand,
-		"wait",
-		s.workspace,
-		name,
-	)
-	if err != nil {
-		return result{}, err
-	}
-	logs, err := s.step(ctx, "logs", commandTimeout, agentCommand, "logs", s.workspace, name)
-	if err != nil {
-		return result{}, err
-	}
-	if waited.Exit != 0 {
-		logs.Exit = waited.Exit
-	}
-	return logs, writeEvidence(logPath, []byte(logs.Output))
-}
-
-func (l *loop) readStatus(status result, name string) agentResult {
-	var tasks []devsyTask
-	start := strings.Index(status.Output, "[")
-	if start < 0 || json.Unmarshal([]byte(status.Output[start:]), &tasks) != nil {
-		return agentResult{
-			Exit: 1,
-			Said: "the agent's state could not be read: " + status.lastLine(),
-		}
-	}
-	for _, task := range tasks {
-		if task.Name == name {
-			return l.taskResult(task)
-		}
-	}
-	return agentResult{Exit: 1, Said: "the agent task is missing from the workspace"}
+	return l.taskResult(observed.task), nil
 }
 
 func (l *loop) taskResult(task devsyTask) agentResult {
@@ -312,7 +256,11 @@ func (l *loop) taskResult(task devsyTask) agentResult {
 	case "done":
 		return agentResult{Said: task.LastOutput}
 	case "waiting":
-		return agentResult{Exit: agentAskExit, Said: task.LastOutput, Asked: true}
+		return agentResult{
+			Exit:  agentAskExit,
+			Said:  cmp.Or(task.Question, task.LastOutput),
+			Asked: true,
+		}
 	case "no_login":
 		return agentResult{
 			Exit: agentAskExit, Asked: true,
@@ -329,11 +277,10 @@ func (l *loop) taskResult(task devsyTask) agentResult {
 
 func (l *loop) workspaceName(suffix string) string {
 	id := strings.NewReplacer(".", "-", "_", "-").Replace(l.task.ID)
-	if id != l.task.ID || len(id) > workspaceIDLength {
-		sum := sha256.Sum256([]byte(l.task.ID))
-		kept := min(len(id), workspaceIDLength-hashSuffixLength)
-		id = strings.Trim(id[:kept], "-") + "-" + hex.EncodeToString(sum[:3])
-	}
+	scope := l.stateDir + "\x00" + l.task.ID
+	sum := sha256.Sum256([]byte(scope))
+	kept := min(len(id), workspaceIDLength-hashSuffixLength)
+	id = strings.Trim(id[:kept], "-") + "-" + hex.EncodeToString(sum[:6])
 	return "goal-" + id + "-" + suffix
 }
 
@@ -362,8 +309,12 @@ func (l *loop) agentStart(workspace string, spec agentSpec) []string {
 	if spec.command == "" {
 		args = append(args, "--agent", spec.agent)
 	} else {
+		command := ". " + toolsDir + "/task.env; "
+		if l.task.subpath != "" && spec.name != planTaskName {
+			command += "cd " + quote(l.task.subpath) + " || exit; "
+		}
 		args = append(args,
-			"--agent", spec.agent+"=. "+toolsDir+"/task.env; "+spec.command,
+			"--agent", spec.agent+"="+command+spec.command,
 			"--waiting-exit", fmt.Sprint(agentAskExit))
 	}
 	for _, variable := range l.task.PassEnv {
@@ -382,21 +333,27 @@ func (l *loop) planInWorkspace(ctx context.Context, logPath string) (result, err
 	if err := l.prepareTools(l.baseDir, env); err != nil {
 		return result{}, err
 	}
-	res, err := l.projectShell(ctx, command{
-		dir:     l.baseDir,
-		run:     "true",
-		logPath: filepath.Join(logDir, "planner-workspace.log"),
-		timeout: commandTimeout,
-	})
-	if err != nil || res.Exit != 0 {
-		return res, err
-	}
-	s := session{
-		l:         l,
-		dir:       l.baseDir,
-		logDir:    logDir,
-		prefix:    "planner-",
-		workspace: l.workspaces[l.baseDir],
+	s := session{l: l, dir: l.baseDir, logDir: logDir, prefix: "planner-"}
+	if l.task.Workspace.limited() || l.task.Workspace.CheckProvider != "" {
+		s.workspace = l.workspaceName("p")
+		defer func() {
+			_, _ = s.step(context.WithoutCancel(ctx), "delete", commandTimeout,
+				workspaceCommand, "delete", s.workspace, forceFlag)
+		}()
+		if err := s.startPlannerWorkspace(ctx); err != nil {
+			return result{}, err
+		}
+	} else {
+		res, err := l.projectShell(ctx, command{
+			dir:     l.baseDir,
+			run:     "true",
+			logPath: filepath.Join(logDir, "planner-workspace.log"),
+			timeout: commandTimeout,
+		})
+		if err != nil || res.Exit != 0 {
+			return res, err
+		}
+		s.workspace = l.workspaces[l.baseDir]
 	}
 	start := l.agentStart(s.workspace, agentSpec{
 		name: planTaskName, command: l.task.Planner, agent: l.task.PlannerName,
@@ -405,11 +362,11 @@ func (l *loop) planInWorkspace(ctx context.Context, logPath string) (result, err
 	if res, err := s.step(ctx, "start", commandTimeout, start...); err != nil || res.Exit != 0 {
 		return res, err
 	}
-	logs, err := s.follow(ctx, planTaskName, logPath)
+	observed, err := s.follow(ctx, planTaskName, logPath)
 	if err != nil {
 		return result{}, err
 	}
-	return l.workspacePlan(ctx, before, logs)
+	return l.workspacePlan(ctx, before, observed.logs)
 }
 
 func (l *loop) workspacePlan(ctx context.Context, before string, logs result) (result, error) {
@@ -420,7 +377,12 @@ func (l *loop) workspacePlan(ctx context.Context, before string, logs result) (r
 	if problem != "" {
 		return result{Exit: 1, Output: problem}, nil
 	}
-	raw, readErr := os.ReadFile(filepath.Join(l.baseDir, filepath.FromSlash(workspacePlanFile)))
+	root, err := os.OpenRoot(l.baseDir)
+	if err != nil {
+		return result{}, err
+	}
+	defer func() { _ = root.Close() }()
+	raw, readErr := root.ReadFile(filepath.FromSlash(workspacePlanFile))
 	if errors.Is(readErr, os.ErrNotExist) {
 		return result{Exit: 1, Output: "the planner wrote no plan: " + logs.lastLine()}, nil
 	}
@@ -428,9 +390,21 @@ func (l *loop) workspacePlan(ctx context.Context, before string, logs result) (r
 }
 
 func (l *loop) devsyCommand(args ...string) string {
-	quoted := []string{quote(l.devsyBinary())}
+	return l.providerCommand(l.task.Workspace.Provider, args...)
+}
+
+func (l *loop) checkCommand(args ...string) string {
+	w := l.task.Workspace
+	return l.providerCommand(cmp.Or(w.CheckProvider, w.Provider), args...)
+}
+
+func (l *loop) providerCommand(provider string, args ...string) string {
+	quoted := []string{"DEVSY_CONTEXT=", "DEVSY_PROVIDER=", quote(l.devsyBinary())}
 	if l.task.Workspace.Context != "" {
 		quoted = append(quoted, "--context", quote(l.task.Workspace.Context))
+	}
+	if provider != "" {
+		quoted = append(quoted, "--provider", quote(provider))
 	}
 	for _, arg := range args {
 		quoted = append(quoted, quote(arg))
@@ -441,7 +415,7 @@ func (l *loop) devsyCommand(args ...string) string {
 func (l *loop) deleteWorkspace(ctx context.Context, dir, workspace string) {
 	_, _ = runShell(ctx, command{
 		dir:     dir,
-		run:     l.devsyCommand(workspaceCommand, "delete", workspace, forceFlag),
+		run:     l.checkCommand(workspaceCommand, "delete", workspace, forceFlag),
 		timeout: commandTimeout,
 	})
 	delete(l.workspaces, dir)
@@ -455,7 +429,7 @@ func (l *loop) checkWorkspace(ctx context.Context, c command) (string, error) {
 	l.workspaces[c.dir] = workspace
 	res, err := runShell(ctx, command{
 		dir: c.dir,
-		run: l.devsyCommand(l.upArgs(c.dir, workspace)...),
+		run: l.checkCommand(l.upArgs(c.dir, workspace)...),
 		logPath: filepath.Join(
 			filepath.Dir(c.logPath),
 			"workspace-check-up.log",
@@ -480,7 +454,7 @@ func (l *loop) projectShell(ctx context.Context, c command) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	c.run = l.devsyCommand(
+	c.run = l.checkCommand(
 		workspaceCommand,
 		"exec",
 		workspace,

@@ -299,6 +299,9 @@ func (cmd *SSHCmd) withholdFromLimited(
 			return err
 		}
 	}
+	if err := setSSHAgentForwarding(client, "no"); err != nil {
+		log.Warnf("turn off SSH agent forwarding for this limited workspace: %v", err)
+	}
 	restricted.WithholdCredentials(devsyConfig)
 	cmd.AgentForwarding, cmd.GPGAgentForwarding, cmd.ReuseSSHAuthSock = false, false, ""
 	cmd.NoStart, cmd.limited = true, true
@@ -622,18 +625,6 @@ type sshKeepAliveOptions struct {
 	probeTimeout time.Duration
 	maxFailures  int
 	onLost       func()
-}
-
-func startSSHKeepAlive(
-	ctx context.Context,
-	client sshKeepAliveClient,
-	interval time.Duration,
-) {
-	startSSHKeepAliveWithOptions(ctx, client, sshKeepAliveOptions{
-		interval:     interval,
-		probeTimeout: sshKeepAliveProbeTimeout,
-		maxFailures:  sshKeepAliveMaxFailures,
-	})
 }
 
 func startSSHKeepAliveWithOptions(

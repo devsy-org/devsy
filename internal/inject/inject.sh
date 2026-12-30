@@ -8,7 +8,8 @@ PREFER_DOWNLOAD={{ .PreferDownload }}
 CHMOD_PATH={{ .ChmodPath }}
 INSTALLER_MODE=direct
 INSTALLER_SHELL=/bin/sh
-DOCKERLESS_SHELL=/.dockerless/bin/sh
+DOCKERLESS_SHELL=/busybox/sh
+PREVIOUS_DOCKERLESS_SHELL=/.dockerless/bin/sh
 temp_file=
 
 command_exists() {
@@ -192,8 +193,13 @@ download_binary() {
 
 setup_sudo() {
     # Dockerless injects before the image filesystem supplies /bin/sh.
-    if [ "${DOCKERLESS:-}" = "true" ] && [ ! -x "$INSTALLER_SHELL" ] && [ -x "$DOCKERLESS_SHELL" ]; then
-        INSTALLER_SHELL=$DOCKERLESS_SHELL
+    if [ "${DOCKERLESS:-}" = "true" ] && [ ! -x "$INSTALLER_SHELL" ]; then
+        for candidate in "$DOCKERLESS_SHELL" "$PREVIOUS_DOCKERLESS_SHELL"; do
+            if [ -x "$candidate" ]; then
+                INSTALLER_SHELL=$candidate
+                break
+            fi
+        done
     fi
     if [ ! -x "$INSTALLER_SHELL" ]; then
         >&2 echo "Error: Agent installation requires executable /bin/sh (or the bundled Dockerless shell in Dockerless containers)"

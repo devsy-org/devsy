@@ -16,7 +16,8 @@ import (
 
 const (
 	homebrewBuildID    = "devsy-homebrew"
-	homebrewJobID      = "publish-homebrew"
+	homebrewBuildJob   = "build-homebrew"
+	homebrewPublishJob = "publish-homebrew"
 	goreleaserFile     = ".goreleaser.yml"
 	releaseWorkflow    = ".github/workflows/release.yml"
 	nonHomebrewBinary  = "devsy-linux-amd64"
@@ -63,7 +64,7 @@ func homebrewBuild(t *testing.T) goreleaserBuild {
 	return goreleaserBuild{}
 }
 
-func homebrewSteps(t *testing.T) []releaseStep {
+func homebrewSteps(t *testing.T, jobID string) []releaseStep {
 	t.Helper()
 	var workflow struct {
 		Jobs map[string]struct {
@@ -71,8 +72,8 @@ func homebrewSteps(t *testing.T) []releaseStep {
 		} `yaml:"jobs"`
 	}
 	readRepoYAML(t, releaseWorkflow, &workflow)
-	job, ok := workflow.Jobs[homebrewJobID]
-	require.True(t, ok, "release workflow has no %s job", homebrewJobID)
+	job, ok := workflow.Jobs[jobID]
+	require.True(t, ok, "release workflow has no %s job", jobID)
 	return job.Steps
 }
 
@@ -135,7 +136,7 @@ func TestFormulaGlobSelectsOnlyHomebrewAssets(t *testing.T) {
 }
 
 func TestReleaseWorkflowBuildsStagesAndUploadsTheFormulaAssets(t *testing.T) {
-	steps := homebrewSteps(t)
+	steps := homebrewSteps(t, homebrewBuildJob)
 	glob := formulaAssetGlob(t)
 
 	build := findStep(t, steps, func(s releaseStep) bool {
@@ -150,14 +151,14 @@ func TestReleaseWorkflowBuildsStagesAndUploadsTheFormulaAssets(t *testing.T) {
 	)
 	require.Contains(t, stage.Run, "-name '"+glob+"'")
 
-	upload := findStep(t, steps, func(s releaseStep) bool {
+	upload := findStep(t, homebrewSteps(t, homebrewPublishJob), func(s releaseStep) bool {
 		return strings.Contains(s.Uses, "action-gh-release")
 	})
 	require.True(t, strings.HasSuffix(fmt.Sprint(upload.With["files"]), "/"+glob+"*"))
 }
 
 func TestReleaseWorkflowChecksAnAssetTheFormulaServes(t *testing.T) {
-	verify := findStep(t, homebrewSteps(t), func(s releaseStep) bool {
+	verify := findStep(t, homebrewSteps(t, homebrewBuildJob), func(s releaseStep) bool {
 		return strings.Contains(s.Run, "brew upgrade devsy")
 	})
 

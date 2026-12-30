@@ -30,6 +30,7 @@ import {
   providerSetVersion,
 } from "$lib/ipc/commands.js"
 import { onCommandProgress } from "$lib/ipc/events.js"
+import { goto } from "$lib/router.js"
 import { providers, providerJobs } from "$lib/stores/providers.js"
 import {
   providerVersions,
@@ -302,6 +303,18 @@ $effect(() => {
   }
 })
 
+function createWorkspace() {
+  goto(`/workspaces?create=true&provider=${encodeURIComponent(provider.name)}`)
+}
+
+function saveOnShortcut(event: KeyboardEvent) {
+  if (!open || !isDirty) return
+  if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s")
+    return
+  event.preventDefault()
+  void handleSaveOptions()
+}
+
 async function handleSetDefault() {
   const name = provider.name
   try {
@@ -556,6 +569,8 @@ async function handleSaveOptions() {
 }
 </script>
 
+<svelte:window onkeydown={saveOnShortcut} />
+
 {#if provider}
 <Sheet.Root bind:open>
   <Sheet.ResizableContent>
@@ -657,8 +672,11 @@ async function handleSaveOptions() {
 
     <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
     <section aria-label="Provider actions" class="flex flex-wrap items-center gap-2">
+      {#if status.kind === "ready"}
+        <Button size="sm" onclick={createWorkspace}>Create a workspace</Button>
+      {/if}
       {#if status.kind !== "ready" && status.kind !== "busy"}
-        <Button variant="outline" size="sm" onclick={handleInitialize} disabled={initializing}>
+        <Button size="sm" onclick={handleInitialize} disabled={initializing}>
           {#if initializing}
             <Spinner class="mr-2 size-3" />
           {/if}
@@ -668,7 +686,7 @@ async function handleSaveOptions() {
       <ButtonGroup.Root>
         <Button variant="outline" size="sm" onclick={startRename}>Rename</Button>
         {#if !provider.isDefault}
-          <Button variant="outline" size="sm" onclick={handleSetDefault}>Set Default</Button>
+          <Button variant="outline" size="sm" onclick={handleSetDefault}>Set default</Button>
         {/if}
         <Button variant="outline" size="sm" onclick={handleUpdate}>Update</Button>
       </ButtonGroup.Root>

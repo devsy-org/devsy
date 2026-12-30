@@ -1,0 +1,148 @@
+---
+title: "MCP server"
+sidebar_label: "MCP server"
+---
+
+Connect an [MCP](https://modelcontextprotocol.io) client to Devsy to create workspaces and run commands in them. The client starts `devsy mcp serve` over stdio.
+
+## Connect a client
+
+First set up a provider. See [Manage providers](../where-workspaces-run/manage-providers.mdx).
+
+Connect only clients you trust. The server has the same authority as your local Devsy CLI. A client can run commands in workspaces, delete them and change providers.
+
+In Claude Code, add the server for the current project:
+
+```sh
+claude mcp add devsy -- devsy mcp serve
+```
+
+Add `--scope user` for all projects. Other clients, such as Cursor and Claude Desktop, read a JSON config like this one:
+
+```json
+{
+  "mcpServers": {
+    "devsy": {
+      "command": "devsy",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+If the client cannot find `devsy`, use its full path as the command.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `workspace_list` | List workspaces with provider, IDE, and source. |
+| `workspace_startup_plan` | Preview a local `workspace_folder` before creation. Optionally choose a relative `config` file. Returns declared access, resources, lifecycle phases and `waitFor`, without command bodies, environment values or mount paths. It does not start a workspace, fetch images or resolve remote inheritance. Image metadata, Compose and features can add other behavior. |
+| `workspace_status` | Get the saved workspace configuration and its live `state`. |
+| `workspace_create` | Create and start a workspace. |
+| `workspace_start` | Start an existing workspace. |
+| `workspace_stop` | Stop a running workspace. |
+| `workspace_delete` | Delete a workspace. Accepts `force=true`. |
+| `workspace_exec` | Run a one-shot command in a running workspace. `command` is a list of arguments, not a shell string. `stdin` is passed to the command. |
+| `operation_status` | Get the progress of a background create or start. |
+| `operation_logs` | Read the newest output of a background task. |
+| `operation_cancel` | Cancel a running background task. |
+| `goal_verify` | Read a local `repository` and `goal_id` from `refs/devsy/goals/<goal_id>/evidence` without checkout or fetch. `matches` checks the stored evidence. To require delivery, set `require_delivered: true` or pass `require_commit` with a full Git ID and check `accepted`. Intact evidence of a rejected goal can match. No project commands run. |
+| `workspace_setup_runs` | List retained setup runs in the current context, newest first. Pass `name` for one existing workspace. |
+| `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
+| `workspace_setup_status` | Check one startup with `name` and `run_id`, without returning log text. Optionally wait up to `timeout_seconds` (0–300). Require `passed: true`. |
+| `reproduce` | Run the steps of a bug report in a clean dev container and return the record. Devsy 1.33.0 or later. See [Reproduce a Bug](./reproduce-a-bug). |
+| `compare_start`, `compare_status`, `compare_diff` | Experimental. Give one task to several agents and read the results. `compare_diff` returns plain text and a structured result with `diff` and `truncated`. See [Compare coding agents](../coding-agents/compare-coding-agents). There is no tool to keep a result. |
+| `compare_matrix` | Experimental. Run a test command on one reviewed tree in fresh workspaces on the providers you name, then clean up the check workspaces. Does not keep the candidate. |
+| `agent_start`, `agent_status`, `agent_answer` | Experimental. Leave a coding agent working in a running workspace, check on it and answer its question. See [Background agents](../coding-agents/background-agents). Devsy 1.35.0 or later. |
+| `agent_inbox` | Find [agent tasks that need attention](./use-from-other-tools#find-agent-tasks). Both `workspace` and `group` (`waiting`, `review`, `working`) are optional. Check `unreachable` as well as `items`. |
+| `agent_logs` | Read recent `logs` from a running workspace by `workspace` and task `name`. This returns the observed `turn` and `status` without waiting for the task to finish. `max_bytes` defaults to 16 KiB and is capped at 256 KiB. If `truncated` is true, use `devsy agent logs WORKSPACE TASK` for the full log. |
+| `agent_review`, `agent_keep` | Experimental. `agent_review` returns `task`, `diff` and `truncated`. Both review tools limit diffs to 200 KiB. When `truncated` is true, read the full change with `devsy agent diff` or `devsy agent compare diff` before deciding. `agent_keep` records the change as a local branch if you pass `branch`. |
+| `branch_merge` | Experimental. Add finished work to a shared branch if the project's checks pass with it. See [Merge agent results](../coding-agents/land-agent-results). |
+| `provider_list` | List configured providers. |
+| `provider_profiles` | List the machine profiles of a provider. Devsy 1.32.0 or later. |
+| `provider_add` | Add a provider from a registry name, GitHub URL, or local path. |
+| `provider_delete` | Remove a provider. |
+| `provider_use` | Set the default provider. |
+
+These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default` (5m), `--exec-timeout-max` (30m), and `--exec-output-cap` (100 KiB per stream). `--mcp-max-concurrent-ops` (8) limits concurrent exec, create, start, reproduce, and matrix calls. Each matrix call takes one slot and has its own target parallelism limit.
+
+## Find a previous setup run
+
+Call `workspace_setup_runs` with `{"name":"api","limit":5}` to find recent
+starts of the locally saved `api` workspace. This reads the saved workspace
+ID and setup history without contacting the provider or machine. Omit `name`
+to include removed workspaces in this context. A server with an owner filter
+requires `name`. With `--owner self`, Devsy cannot confirm ownership of a
+platform workspace from local history, so it refuses that lookup.
+The default page size is 20 and the maximum is 100. When `has_more` is true,
+pass `next_cursor` as `after` and keep the same workspace selection.
+
+Each entry in `runs` includes `run_id`, `created_at`, `command`, `command_state`
+and `capture_state`. The original workspace name and background operation ID
+appear as `workspace_at_start` and `operation_id` when available. An old name
+can belong to a different workspace today. Use the run ID to inspect the
+[retained output](../troubleshooting/setup-history.mdx), and check the hooks
+before treating setup as complete.
+
+## Long builds
+
+Background tasks, `workspace_setup_logs`, and `stdin` for `workspace_exec` need Devsy 1.31.0 or later.
+
+Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get an `operation_id` back at once. Poll `operation_status` until `done` is true, and read `operation_logs` to see what the build is doing. These are the same tasks that `devsy workspace operation list` shows.
+
+`operation_status` includes `run_id` when the setup run is known. Pass it with `name` to `workspace_setup_logs` to read that operation's history even after a restart. Without `run_id`, the tool selects the latest run at the start of each call. All pages in one response come from the same run.
+
+To start an agent only after a specific setup passes, pass that exact `run_id` as `require_setup` to `agent_start`. The optional `setup_timeout_seconds` waits up to 300 seconds before submission. Zero checks once. This is separate from the agent's time limit. A failed or incomplete setup prevents submission. On a timeout, use `workspace_setup_status` to check that same run. Never retry without the guard. Older servers do not support it: check the tool schema first.
+
+## Hooks that finish later
+
+`postCreateCommand` and later hooks can still be running after create returns, so a successful create does not mean they passed. Call `workspace_setup_logs` until `done` is true and check `failed`, which also covers canceled steps and steps left in `completion_unknown` because nothing can report their result anymore. If `incomplete` is true, some logs were not captured, so do not treat a result without failures as proof of success. Each step reports its state, exit code, and newest output. The MCP tool reports `incomplete` if it reaches its page limit before the read finishes.
+
+## Machine size and expiry
+
+With Devsy 1.32.0 or later, `workspace_create` accepts `machine_profile`, a name from `provider_profiles`, and `expires_after`, a duration such as `8h`. `on_expiry` is `stop` by default. With `delete`, the workspace is removed after it expires, including work that was not pushed. The server checks for [expired workspaces](../workspaces/stop-and-delete-a-workspace.mdx#expire-a-workspace) every minute while it runs.
+
+## Compare agents on different providers
+
+Pass `candidate_providers` to `compare_start` to choose where each candidate runs. For example, with `agents: ["codex"]` and `tries: 2`, set `candidate_providers` to `{"codex-1":"docker","codex-2":"incus"}`. Install both providers in the current context first. Unmapped candidates use the default. If the server was started with `--provider`, it rejects other providers. Check `candidates[].provider` in `compare_status` before reviewing the results.
+
+## Test a reviewed candidate on named providers
+
+Call `compare_matrix` with `name`, `candidate`, `require_tree` (the full tree ID from a complete single-candidate `compare_diff`), `target_providers` (1–16 distinct, initialized provider names), and `test_command` (a shell command). A server started with `--provider` rejects other targets. `timeout_seconds` defaults to 3600 and accepts 1–3600 seconds for each target's startup and check. `parallel` defaults to 2 and accepts 1–16.
+
+The tool starts fresh workspaces, runs the command, and attempts to delete those workspaces even on failure or cancellation. It does not rerun the writing agent or keep the change. A stale tree or invalid provider list is rejected before workspace startup.
+
+The report includes the checked `tree`, an overall `passed` verdict, and `targets` in the requested order, with `ran` and `passed` for each target. If a test or workspace operation fails, the tool sets `isError: true`. When a matrix report is available, it is still returned with `passed: false`, so check the individual targets before interpreting the result.
+
+## Keep only the change you reviewed
+
+For comparisons, show the person the single candidate's `compare_diff` result. If the structured response includes `tree` and `devsy agent compare keep --help` lists `--require-tree`, the person can use `devsy agent compare keep <name> <candidate> --require-tree=<tree>`. Otherwise, update the CLI and review again. Never retry without the guard. A truncated, filtered, binary or two-candidate view is not an approval. The MCP server cannot keep comparison candidates.
+
+Call `agent_review` with `workspace`, `name` and `for_keep: true` after the
+agent stops working. Review the diff and ask the person responsible for the
+change to decide. If they want to keep it, pass the returned `review_id` to
+`agent_keep` with the same workspace and task name. Add `branch` if needed.
+
+Devsy refuses the keep if the task was replaced, another turn started or the
+Git tree changed. Review again and get a new decision. The ID identifies the
+reviewed change. It is not an approval or proof that the change passed tests.
+
+A truncated review has no `review_id`. Inspect the full change with
+`devsy agent diff <workspace> <name>`. If a workspace helper is too old,
+update it with `devsy workspace up <workspace>`. Do not retry a refused keep
+without the ID: omitting it keeps the current files without this check.
+
+## Agent skill
+
+Devsy also publishes an agent skill that teaches an agent to pick workspaces and providers, run commands, and recover from timeouts. Install it separately from Devsy and the MCP configuration. It needs Node.js for `npx`.
+
+```sh
+npx skills add devsy-org/devsy --skill devsy
+```
+
+Add `-g` to install it for all projects. Add `--agent` to pick one agent.
+
+## Security
+
+The MCP server has the same authority as your local Devsy CLI. A connected client can create and delete workspaces, run any command in them, and add or remove providers. Connect only clients you trust. With Devsy 1.33.0 or later, the server does not start a workspace from a source you have not [trusted](../workspaces/workspace-trust.mdx) if its dev container asks for access to your computer.

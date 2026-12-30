@@ -18,7 +18,6 @@ import (
 	"github.com/devsy-org/devsy/internal/workspacelogs"
 	clientpkg "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -187,8 +186,7 @@ type setupTarget struct {
 	context     string
 	workspaceID string
 	uid         string
-	// client is nil when no supported connection exists.
-	client clientpkg.WorkspaceClient
+	cfg         *config.Config
 	// named is true when the caller passed a workspace argument.
 	named bool
 }
@@ -206,8 +204,7 @@ func (cmd *LogsCmd) runSetup(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("open workspace logs: %w", err)
 	}
-	explicit := cmd.RunID != "" && cmd.RunID != runLatest
-	target, err := cmd.resolveTarget(ctx, devsyConfig, args, explicit)
+	target, err := cmd.resolveTarget(devsyConfig, args)
 	if err != nil {
 		return err
 	}
@@ -217,35 +214,6 @@ func (cmd *LogsCmd) runSetup(ctx context.Context, args []string) error {
 	}
 
 	return r.run(ctx, target)
-}
-
-// resolveTarget finds the workspace identity. A retained explicit run stays
-// readable when the workspace itself is gone.
-func (cmd *LogsCmd) resolveTarget(
-	ctx context.Context, devsyConfig *config.Config, args []string, explicit bool,
-) (setupTarget, error) {
-	target := setupTarget{context: devsyConfig.DefaultContext}
-	if len(args) == 0 {
-		return target, nil
-	}
-	target.named, target.workspaceID = true, args[0]
-	base, err := workspace.Get(ctx, workspace.GetOptions{
-		DevsyConfig: devsyConfig, Args: args, Owner: cmd.Owner,
-	})
-	if err != nil {
-		if explicit {
-			return target, nil
-		}
-
-		return target, fmt.Errorf("get workspace for setup logs: %w", err)
-	}
-	target.context, target.workspaceID = base.Context(), base.Workspace()
-	if wc := base.WorkspaceConfig(); wc != nil {
-		target.uid = wc.UID
-	}
-	target.client, _ = base.(clientpkg.WorkspaceClient)
-
-	return target, nil
 }
 
 // refresher imports missing records from the workspace. It returns an
@@ -258,17 +226,6 @@ type noRefresher struct{ reason string }
 
 func (n noRefresher) refresh(context.Context, *workspacelogs.Store, string) string {
 	return n.reason
-}
-
-func newRefresher(t setupTarget) refresher {
-	switch {
-	case t.client == nil && t.named:
-		return noRefresher{reason: workspacelogs.ReasonRefreshUnsupported}
-	case t.client == nil:
-		return noRefresher{reason: reasonNoWorkspace}
-	default:
-		return &agentRefresher{client: t.client, context: t.context, uid: t.uid}
-	}
 }
 
 // setupReader reads local history, refreshes it, and prints it.

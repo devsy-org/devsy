@@ -129,6 +129,13 @@ func (k *KubernetesDriver) DeleteDevContainer(ctx context.Context, workspaceId s
 	if err != nil {
 		return err
 	}
+	replacement, err := k.getPod(ctx, workspaceId)
+	if err != nil {
+		return err
+	}
+	if replacement != nil {
+		return errPodChanged
+	}
 
 	if err := k.deletePersistentVolumeClaim(ctx, workspaceId); err != nil {
 		return err

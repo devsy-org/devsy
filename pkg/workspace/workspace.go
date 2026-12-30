@@ -52,6 +52,7 @@ type ResolveParams struct {
 	IDEOptions           []string
 	Args                 []string
 	DesiredID            string
+	CreateOnly           bool
 	DesiredMachine       string
 	ProviderUserOptions  []string
 	ReconfigureProvider  bool
@@ -271,17 +272,25 @@ func Get(ctx context.Context, opts GetOptions) (client.BaseWorkspaceClient, erro
 		return nil, fmt.Errorf("%w for args: %v", ErrWorkspaceNotFound, opts.Args)
 	}
 
-	resolved, err := loadExistingWorkspace(
-		opts.DevsyConfig,
-		workspace.ID,
-		opts.ChangeLastUsed,
-	)
+	return openExisting(opts.DevsyConfig, workspace.ID, opts.ChangeLastUsed)
+}
+
+func OpenLocal(devsyConfig *config.Config, id string) (client.BaseWorkspaceClient, error) {
+	return openExisting(devsyConfig, id, false)
+}
+
+func openExisting(
+	devsyConfig *config.Config,
+	id string,
+	changeLastUsed bool,
+) (client.BaseWorkspaceClient, error) {
+	resolved, err := loadExistingWorkspace(devsyConfig, id, changeLastUsed)
 	if err != nil {
 		return nil, err
 	}
 
 	return getWorkspaceClient(
-		opts.DevsyConfig,
+		devsyConfig,
 		resolved.provider,
 		resolved.workspace,
 		resolved.machine,
@@ -320,49 +329,37 @@ func resolveWorkspace(
 	devsyConfig *config.Config,
 	params ResolveParams,
 ) (resolvedWorkspace, error) {
+	if params.CreateOnly && (params.DesiredID == "" || len(params.Args) == 0) {
+		return resolvedWorkspace{}, errors.New(
+			"creating a new workspace requires an explicit ID and source",
+		)
+	}
+	if err := resolveWorkspaceSSHPaths(&params); err != nil {
+		return resolvedWorkspace{}, err
+	}
 	if len(params.Args) == 0 {
 		return resolveWorkspaceWithoutArgs(ctx, devsyConfig, params)
 	}
 
 	isLocalPath, name := file.IsLocalDir(params.Args[0])
-	workspaceID := ToID(name)
+	workspaceID := cmp.Or(params.DesiredID, ToID(name))
 
-	unlock, err := lockWorkspaceCreation(
-		ctx, devsyConfig.DefaultContext, cmp.Or(params.DesiredID, workspaceID),
-	)
+	unlock, err := lockWorkspaceCreation(ctx, devsyConfig.DefaultContext, workspaceID)
 	if err != nil {
 		return resolvedWorkspace{}, err
 	}
 	defer unlock()
 
-	if params.DesiredID != "" {
-		if Exists(
-			ctx,
-			devsyConfig,
-			LookupOptions{ID: params.DesiredID, Owner: params.Owner},
-		) != "" {
-			log.Debugf("workspace id already exists: desiredID=%s", params.DesiredID)
-			return reuseWorkspace(devsyConfig, params.DesiredID, params)
+	lookup := LookupOptions{ID: workspaceID, Owner: params.Owner}
+	if params.CreateOnly {
+		if err := requireUnusedID(ctx, devsyConfig, lookup); err != nil {
+			return resolvedWorkspace{}, err
 		}
-		workspaceID = params.DesiredID
-	} else if Exists(ctx, devsyConfig, LookupOptions{ID: workspaceID, Owner: params.Owner}) != "" {
-		log.Debugf("workspace already exists: workspaceID=%s", workspaceID)
+	} else if Exists(ctx, devsyConfig, lookup) != "" {
 		return reuseWorkspace(devsyConfig, workspaceID, params)
 	}
 
-	if hasWorkspaceRecord(devsyConfig.DefaultContext, workspaceID) {
-		return resolvedWorkspace{}, fmt.Errorf(
-			"workspace %s exists but could not be loaded, so it was left untouched. "+
-				"Run 'devsy workspace delete %s --force' to remove it",
-			workspaceID, workspaceID,
-		)
-	}
-
-	if params.Source == nil && !isLocalPath && looksLikeLocalPath(params.Args[0]) {
-		return resolvedWorkspace{}, localFolderError(params.Args[0])
-	}
-
-	resolved, err := createWorkspace(ctx, devsyConfig, createWorkspaceParams{
+	return resolveNewWorkspace(ctx, devsyConfig, createWorkspaceParams{
 		workspaceID:          workspaceID,
 		name:                 name,
 		desiredMachine:       params.DesiredMachine,
@@ -374,20 +371,58 @@ func resolveWorkspace(
 		uid:                  params.UID,
 		machineProfile:       params.MachineProfile,
 		expiry:               params.Expiry,
-	})
+	}, params.Args[0])
+}
+
+func resolveNewWorkspace(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	params createWorkspaceParams,
+	sourceArg string,
+) (resolvedWorkspace, error) {
+	workspaceID := params.workspaceID
+	if hasWorkspaceRecord(devsyConfig.DefaultContext, workspaceID) {
+		return resolvedWorkspace{}, fmt.Errorf(
+			"workspace %s exists but could not be loaded, so it was left untouched. "+
+				"Run 'devsy workspace delete %s --force' to remove it",
+			workspaceID, workspaceID,
+		)
+	}
+
+	if params.source == nil && !params.isLocalPath && looksLikeLocalPath(sourceArg) {
+		return resolvedWorkspace{}, localFolderError(sourceArg)
+	}
+
+	resolved, err := createWorkspace(ctx, devsyConfig, params)
 	if err != nil {
 		_ = clientimplementation.DeleteWorkspaceFolder(
 			clientimplementation.DeleteWorkspaceFolderParams{
 				Context:              devsyConfig.DefaultContext,
 				WorkspaceID:          workspaceID,
-				SSHConfigPath:        params.SSHConfigPath,
-				SSHConfigIncludePath: params.SSHConfigIncludePath,
+				SSHConfigPath:        params.sshConfigPath,
+				SSHConfigIncludePath: params.sshConfigIncludePath,
 			},
 		)
 		return resolvedWorkspace{}, err
 	}
 
 	return resolved, nil
+}
+
+func resolveWorkspaceSSHPaths(params *ResolveParams) error {
+	if params.SSHConfigPath == "" && params.SSHConfigIncludePath == "" {
+		return nil
+	}
+
+	paths, err := resolveSSHPaths(params.SSHConfigPath, params.SSHConfigIncludePath)
+	if err != nil {
+		return fmt.Errorf("resolve workspace ssh config paths: %w", err)
+	}
+	if params.SSHConfigPath != "" {
+		params.SSHConfigPath = paths.config
+	}
+	params.SSHConfigIncludePath = paths.include
+	return nil
 }
 
 func reuseWorkspace(

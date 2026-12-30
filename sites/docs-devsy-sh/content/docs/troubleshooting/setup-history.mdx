@@ -1,6 +1,6 @@
 ---
-title: Setup history
-sidebar_label: Setup history
+title: "Setup history"
+sidebar_label: "Setup history"
 ---
 
 Read the latest build and lifecycle output for a workspace:
@@ -9,7 +9,7 @@ Read the latest build and lifecycle output for a workspace:
 devsy workspace logs WORKSPACE_NAME --source setup --result-format=plain
 ```
 
-You can also open the workspace in Devsy Desktop and choose **Logs**. Devsy saves this history on your machine with known secrets masked.
+In Devsy 1.36.0 and later, you can also open the workspace in Desktop and choose **Output**. Devsy saves this history on your machine with known secrets masked.
 
 ## Read setup output
 
@@ -22,11 +22,25 @@ devsy workspace logs WORKSPACE_NAME --source setup --run RUN_ID --result-format=
 
 The run ID appears in the result of `devsy workspace up` and in the output of a detached creation task. Use `--list` to find IDs for earlier runs. See [Troubleshooting](./troubleshooting.mdx#read-setup-history) for more ways to read history.
 
+Listing runs and opening a complete run use local records. They work even
+if the provider or machine is no longer configured. An incomplete run can
+still refresh from the same workspace. After deletion, omit the workspace
+name and use `--run RUN_ID`. A new workspace with the same name does not
+inherit the old workspace's history.
+
 Runs made with a Devsy version that did not record history have none.
 
 For a detached creation, Devsy waits up to 30 seconds for the background worker to register. Workspace setup continues after the command returns. If the worker cannot register within that time, the launch fails and Devsy cleans it up.
 
 Hooks after `waitFor` can finish after `up` returns. The default `waitFor` is `updateContentCommand`. Their output joins the same run. Add `--follow` to watch them. `postAttachCommand` runs on every attach, and Devsy records each run.
+
+## Check setup before handing off a workspace
+
+```sh
+devsy workspace setup-status WORKSPACE_NAME --run RUN_ID --timeout 5m
+```
+
+Use the exact run ID from `workspace up`. Without `--timeout`, Devsy checks once. A successful result requires a successful command, complete history and no failed, canceled or unresolved steps. A skipped hook counts as skipped, not failed. The check does not rerun setup or start a stopped workspace. Use `workspace logs --source setup --run RUN_ID` to investigate. A later start or another workspace with the same name cannot replace the selected run.
 
 ## Retention and limits
 
@@ -72,7 +86,11 @@ That live output is not redacted. A secret the hook prints is visible on screen.
 
 ## Desktop
 
-Open the workspace and choose **Logs**.
+To find a run after a workspace was deleted or failed to start, open **Workspaces > Setup history**. This lists retained runs in the active context, newest first. Search the loaded runs by workspace name, command or run ID. Select **Load older runs** to search further back, including when no loaded runs match. **Failed commands** checks the command result. A hook that ran later can fail even when the command succeeded. **Incomplete output** shows runs with partial or unavailable capture; it excludes runs still recording. The filters work together and apply only to loaded runs.
+
+Open a run to read the saved output without starting a workspace. **Back to runs** keeps your search and filters and returns focus to the run. A run can be missing if Devsy never recorded it or its retention period ended.
+
+Open the workspace and select **Output**. Under **Setup and build history**, use **Run** to pick a run. You can also select **Activity** and use **View output** on a run under **History**.
 
 The run selector opens the latest run. If you pick an older one, it stays selected when a new operation starts. Each build and lifecycle step shows its name, duration, and outcome:
 
@@ -80,9 +98,11 @@ The run selector opens the latest run. If you pick an older one, it stays select
 
 You also see the reason and exit code when Devsy knows them. A step with no output looks different from a step whose output was not captured. A workspace can be Running while a hook has failed, so check the steps.
 
-- **View logs** on a failure notification or the workspace operation view opens the failed run, at the failing step when Devsy can identify it. The creation wizard has **View setup output**.
+- **View logs** on a failure notification or the workspace operation opens the failed run, at the failing step when Devsy can identify it. During workspace creation, use **View setup output** when it appears.
 - **View output** on a step shows that step.
 - Output is plain text with whitespace, blank lines, and stream labels kept. Scroll up to pause auto-scroll.
+- **Search output** keeps lines that contain your text and highlights the first match on each line. Matching ignores case. Characters such as `.` or `*` match only themselves. Use **Stream** to show one stream and **Clear** to reset both filters. Picking another run also resets them.
+- Search covers the output of the selected run or step that Desktop has loaded. **Copy** and **Export** ignore the filters.
 - A link to a run still works after a failed creation or a deletion removes the workspace. The view is read-only.
 - **Export** saves the run, or only the step you selected.
 

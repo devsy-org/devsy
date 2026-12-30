@@ -189,3 +189,34 @@ func TestStartInProgressFollowsTheWorkspaceLock(t *testing.T) {
 	unlock()
 	assert.False(t, StartInProgress(config.DefaultContext, "ws"))
 }
+
+func TestApplyExpiryExtendAddsToThePendingTime(t *testing.T) {
+	pending := deadline(expiryNow, time.Hour)
+	workspace := &providerpkg.Workspace{ExpiresAt: &pending, OnExpiry: OnExpiryDelete}
+
+	changed, err := applyExpiry(workspace, ExpiryRequest{Extend: 24 * time.Hour}, expiryNow)
+
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, deadline(expiryNow, 25*time.Hour), *workspace.ExpiresAt)
+	assert.Equal(t, OnExpiryDelete, workspace.OnExpiry)
+}
+
+func TestApplyExpiryExtendStartsFromNowAfterExpiry(t *testing.T) {
+	past := deadline(expiryNow, -time.Hour)
+	workspace := &providerpkg.Workspace{ExpiresAt: &past, OnExpiry: OnExpiryStop}
+
+	_, err := applyExpiry(workspace, ExpiryRequest{Extend: time.Hour}, expiryNow)
+
+	require.NoError(t, err)
+	assert.Equal(t, deadline(expiryNow, time.Hour), *workspace.ExpiresAt)
+}
+
+func TestApplyExpiryExtendNeedsAnExpiry(t *testing.T) {
+	workspace := &providerpkg.Workspace{}
+
+	_, err := applyExpiry(workspace, ExpiryRequest{Extend: time.Hour}, expiryNow)
+
+	require.ErrorIs(t, err, errNoExpiryToExtend)
+	assert.Nil(t, workspace.ExpiresAt)
+}

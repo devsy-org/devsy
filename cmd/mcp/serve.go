@@ -64,8 +64,8 @@ func NewServeCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			&cmd.MaxConcurrentOps,
 			names.MaxConcurrentOps,
 			8,
-			"Maximum number of concurrent workspace_exec/workspace_create/workspace_start "+
-				"operations; excess calls wait for a free slot",
+			"Maximum number of concurrent workspace exec, create, start, reproduce and "+
+				"comparison matrix operations; excess calls wait for a free slot",
 		),
 		cliflags.Bool(
 			&cmd.AllowTrustRepository,
@@ -143,9 +143,14 @@ func (cmd *ServeCmd) registerTools(s *sdkmcp.Server, sem *opSemaphore) {
 	registerExecTool(s, cmd, sem)
 	registerProviderTools(s, cmd.GlobalFlags)
 	registerTaskTools(s)
+	registerStartupPlan(s)
+	registerSetupRunsTool(s, cmd.GlobalFlags)
 	registerSetupLogsTool(s, cmd.GlobalFlags)
+	registerSetupStatus(s, cmd.GlobalFlags)
 	registerReproTool(s, cmd, sem)
 	registerCompareTools(s, cmd)
+	registerCompareMatrix(s, cmd, sem)
 	registerLandTool(s, cmd)
 	registerAgentTools(s, cmd)
+	registerGoalVerification(s)
 }

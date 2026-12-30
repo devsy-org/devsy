@@ -7,14 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
 const (
 	cmdAgent   = "agent"
+	cmdPool    = "pool"
 	cmdCompare = "compare"
 	cmdStatus  = "status"
+	cmdKeep    = "keep"
 )
 
 type CompareOptions struct {
@@ -34,6 +39,7 @@ type CompareOptions struct {
 	IncludeUncommitted bool
 	TrustSource        bool
 	Provider           string
+	CandidateProviders map[string]string
 	Log                io.Writer
 }
 
@@ -46,6 +52,7 @@ type Comparison struct {
 type Candidate struct {
 	ID         string `json:"id"`
 	Agent      string `json:"agent"`
+	Provider   string `json:"provider,omitempty"`
 	State      string `json:"state"`
 	Tests      string `json:"tests"`
 	Error      string `json:"error"`
@@ -79,14 +86,18 @@ func (c *Client) Compare(ctx context.Context, opts CompareOptions) (*Comparison,
 	if opts.Source == "" || opts.Task == "" || len(opts.Agents) == 0 {
 		return nil, errors.New("a source folder, a task and at least one agent are required")
 	}
+	flags, err := opts.flags()
+	if err != nil {
+		return nil, err
+	}
 	return c.comparison(ctx, invocation{
 		provider: opts.Provider,
-		args:     append([]string{cmdAgent, cmdCompare, "run", opts.Name}, opts.flags()...),
+		args:     append([]string{cmdAgent, cmdCompare, "run", opts.Name}, flags...),
 		stderr:   opts.Log,
 	})
 }
 
-func (opts CompareOptions) flags() []string {
+func (opts CompareOptions) flags() ([]string, error) {
 	args := []string{"--source=" + opts.Source, "--task=" + opts.Task}
 	repeated := []struct {
 		flag   string
@@ -97,7 +108,17 @@ func (opts CompareOptions) flags() []string {
 			args = append(args, list.flag+value)
 		}
 	}
-	return append(args, opts.optionalFlags()...)
+	args = append(args, opts.optionalFlags()...)
+	for _, candidate := range slices.Sorted(maps.Keys(opts.CandidateProviders)) {
+		provider := opts.CandidateProviders[candidate]
+		if strings.TrimSpace(candidate) == "" || strings.TrimSpace(provider) == "" {
+			return nil, errors.New(
+				"candidate provider mappings require a nonempty selector and provider",
+			)
+		}
+		args = append(args, "--candidate-provider="+candidate+"="+provider)
+	}
+	return args, nil
 }
 
 func (opts CompareOptions) optionalFlags() []string {
@@ -190,7 +211,7 @@ func (c *Client) CompareKeep(ctx context.Context, name, candidate, branch string
 	if err := checkNames(name, candidate); err != nil {
 		return err
 	}
-	args := []string{cmdAgent, cmdCompare, "keep", name, candidate}
+	args := []string{cmdAgent, cmdCompare, cmdKeep, name, candidate}
 	if branch != "" {
 		args = append(args, "--branch="+branch)
 	}

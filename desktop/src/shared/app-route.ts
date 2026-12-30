@@ -34,7 +34,7 @@ export const settingsRoute = (): AppRoute => "/settings"
 
 export const workspacesRoute = (): AppRoute => "/workspaces"
 
-export const newWorkspaceRoute = (): AppRoute => "/workspace/new"
+export const newWorkspaceRoute = (): AppRoute => "/workspaces?create=true"
 
 export function workspaceRoute(
   workspaceId: string,

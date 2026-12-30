@@ -29,14 +29,12 @@ func (s *WSLgSuite) TestLoaderRequiredInterpolationAndEmptyValues() {
       ABSENT: ${DEVSY_WSLG_WAYLAND_DISPLAY-default}
 `,
 	)
-	_, err := LoadDockerComposeProjectWithEnv(context.Background(), []string{path}, nil, nil)
+	_, err := LoadProject(s.T().Context(), ProjectLoadOptions{Files: []string{path}})
 	s.Error(err)
-	project, err := LoadDockerComposeProjectWithEnv(
-		context.Background(),
-		[]string{path},
-		nil,
-		map[string]string{wslg.Display: ":0$literal", wslg.RuntimeDir: ""},
-	)
+	project, err := LoadProject(s.T().Context(), ProjectLoadOptions{
+		Files:   []string{path},
+		WSLgEnv: map[string]string{wslg.Display: ":0$literal", wslg.RuntimeDir: ""},
+	})
 	s.Require().NoError(err)
 	s.Equal(":0$literal", *project.Services["dev"].Environment["DISPLAY"])
 	s.Equal("", *project.Services["dev"].Environment["EMPTY"])
@@ -55,23 +53,20 @@ func (s *WSLgSuite) TestDotenvCollisionsIncludingEmptyAndShadowed() {
 	} {
 		s.Require().NoError(os.WriteFile(file, []byte(line), 0o600))
 		for _, files := range [][]string{nil, {file}} {
-			_, err := LoadDockerComposeProjectWithEnv(
-				context.Background(),
-				[]string{path},
-				files,
-				map[string]string{wslg.Display: ":0"},
-			)
+			_, err := LoadProject(s.T().Context(), ProjectLoadOptions{
+				Files:    []string{path},
+				EnvFiles: files,
+				WSLgEnv:  map[string]string{wslg.Display: ":0"},
+			})
 			s.ErrorIs(err, wslg.ErrCollision)
 			if err != nil {
 				s.NotContains(err.Error(), "hidden")
 			}
 		}
-		_, err := LoadDockerComposeProjectWithEnv(
-			context.Background(),
-			[]string{path},
-			[]string{file},
-			nil,
-		)
+		_, err := LoadProject(s.T().Context(), ProjectLoadOptions{
+			Files:    []string{path},
+			EnvFiles: []string{file},
+		})
 		s.NoError(err, "disabled path preserves normal dotenv precedence")
 	}
 }
@@ -90,12 +85,10 @@ func (s *WSLgSuite) TestServiceEnvFileIsNotInterpolationSource() {
 		filepath.Join(filepath.Dir(path), "service.env"),
 		[]byte("DEVSY_WSLG_DISPLAY=service-only"), 0o600,
 	))
-	project, err := LoadDockerComposeProjectWithEnv(
-		context.Background(),
-		[]string{path},
-		nil,
-		map[string]string{wslg.Display: ":0"},
-	)
+	project, err := LoadProject(s.T().Context(), ProjectLoadOptions{
+		Files:   []string{path},
+		WSLgEnv: map[string]string{wslg.Display: ":0"},
+	})
 	s.Require().NoError(err)
 	s.Equal("service-only", *project.Services["dev"].Environment[wslg.Display])
 	s.Equal(":0", *project.Services["dev"].Environment["DISPLAY"])
@@ -141,12 +134,10 @@ services:
 `,
 	)
 	candidates := map[string]string{wslg.Display: ":0$literal", wslg.RuntimeDir: ""}
-	project, err := LoadDockerComposeProjectWithEnv(
-		context.Background(),
-		[]string{file},
-		nil,
-		candidates,
-	)
+	project, err := LoadProject(s.T().Context(), ProjectLoadOptions{
+		Files:   []string{file},
+		WSLgEnv: candidates,
+	})
 	s.Require().NoError(err)
 	helper := (&ComposeHelper{Command: path, Args: []string{"compose"}}).WithInvocationEnvironment(
 		candidates,
@@ -162,12 +153,7 @@ services:
 	// that document once to compare runtime values, not its serialized escaping.
 	rendered := filepath.Join(s.T().TempDir(), "rendered.json")
 	s.Require().NoError(os.WriteFile(rendered, stdout.Bytes(), 0o600))
-	actual, err := LoadDockerComposeProjectWithEnv(
-		context.Background(),
-		[]string{rendered},
-		nil,
-		nil,
-	)
+	actual, err := LoadProject(s.T().Context(), ProjectLoadOptions{Files: []string{rendered}})
 	s.Require().NoError(err)
 	for _, key := range []string{"DISPLAY", "EMPTY"} {
 		s.Equal(*project.Services["dev"].Environment[key], *actual.Services["dev"].Environment[key])

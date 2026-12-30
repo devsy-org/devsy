@@ -20,7 +20,7 @@ test("main-process tray navigation reaches the renderer route", async () => {
   await expect(page).toHaveURL(/#\/settings$/)
   await expect(
     page.locator('[data-slot="sidebar-inset"] h1').first(),
-  ).toContainText(/settings/i)
+  ).toContainText(/general/i)
 
   await page.evaluate(() =>
     window.electronAPI?.invoke("test_app_navigation", {
@@ -40,8 +40,8 @@ test("main-process tray navigation reaches the renderer route", async () => {
   await page.keyboard.press(
     process.platform === "darwin" ? "Meta+n" : "Control+n",
   )
-  await expect(page).toHaveURL(/#\/workspace\/new$/)
+  await expect(page).toHaveURL(/#\/workspaces$/)
   await expect(
-    page.locator('[data-slot="sidebar-inset"] h1').first(),
-  ).toContainText(/workspaces/i)
+    page.getByRole("dialog", { name: "Create workspace" }),
+  ).toBeVisible()
 })

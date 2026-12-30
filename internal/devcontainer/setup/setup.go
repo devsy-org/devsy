@@ -32,6 +32,7 @@ const chownWorkspaceMarker = "chownWorkspace"
 type DotfilesConfig struct {
 	Repository    string
 	InstallScript string
+	TargetPath    string
 	Submodules    bool
 	RemoteUser    string
 }

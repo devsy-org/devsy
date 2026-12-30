@@ -2,12 +2,16 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
 )
 
 type Tasks struct {
@@ -20,6 +24,13 @@ type TaskRef struct {
 	Name      string
 }
 
+type AnswerRequest struct {
+	TaskRef
+	Answer     string
+	QuestionID string
+	PassEnv    []string
+}
+
 type StartRequest struct {
 	Workspace   string
 	Task        string
@@ -30,12 +41,14 @@ type StartRequest struct {
 	Replace     bool
 	WaitingExit int
 	LoginExit   int
+	Setup       cliflags.SetupGate
 }
 
 type KeepRequest struct {
 	TaskRef
-	Branch string
-	Source string
+	Branch   string
+	Source   string
+	ReviewID string
 }
 
 func Open(globalFlags *flags.GlobalFlags) (*Tasks, error) {
@@ -61,7 +74,9 @@ func (t *Tasks) Start(ctx context.Context, in StartRequest) (View, error) {
 	if err != nil {
 		return view, err
 	}
-	view.State, err = t.client.request(ctx, in.Workspace, "start", request)
+	caller := *t.client
+	caller.setup = in.Setup
+	view.State, err = caller.request(ctx, in.Workspace, "start", request)
 	if err != nil {
 		return view, err
 	}
@@ -80,29 +95,76 @@ func (t *Tasks) Status(ctx context.Context, ref TaskRef) ([]View, error) {
 	return t.client.views(ctx, args)
 }
 
-func (t *Tasks) Answer(
-	ctx context.Context,
-	ref TaskRef,
-	answer string,
-	passEnv []string,
-) (View, error) {
-	view := View{Workspace: ref.Workspace}
-	if _, err := t.client.heldKeys(ref.Workspace, passEnv); err != nil {
+func (t *Tasks) Answer(ctx context.Context, in AnswerRequest) (View, error) {
+	view := View{Workspace: in.Workspace}
+	if err := checkAnswer(in.Answer); err != nil {
 		return view, err
 	}
-	env, err := batch.PassedEnv(passEnv)
+	if _, err := t.client.heldKeys(in.Workspace, in.PassEnv); err != nil {
+		return view, err
+	}
+	env, err := batch.PassedEnv(in.PassEnv)
 	if err != nil {
 		return view, err
 	}
-	view.State, err = t.client.request(ctx, ref.Workspace, "continue",
-		agenttask.Request{Name: ref.Name, Env: env, Answer: answer})
+	view.State, err = t.client.request(ctx, in.Workspace, "continue", agenttask.Request{
+		Name: in.Name, Env: env, Answer: in.Answer, QuestionID: in.QuestionID,
+	})
 	return view, err
+}
+
+func (t *Tasks) RecentOutput(
+	ctx context.Context,
+	ref TaskRef,
+	limit int,
+) (*agenttask.PollResult, error) {
+	if limit <= 0 || ref.Name == "" {
+		return nil, errors.New("recent output requires a task name and positive byte limit")
+	}
+	reply, err := t.client.call(
+		ctx,
+		ref.Workspace,
+		"",
+		"poll",
+		"--offset",
+		strconv.Itoa(-limit),
+		ref.Name,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if reply.Poll == nil || reply.Poll.State == nil || reply.Poll.State.Name != ref.Name {
+		return nil, errors.New("workspace did not return output for the requested task")
+	}
+	return reply.Poll, nil
 }
 
 func (t *Tasks) Diff(ctx context.Context, ref TaskRef, out io.Writer) error {
 	return t.client.diff(ctx, [2]string{ref.Workspace, ref.Name}, out)
 }
 
+func (t *Tasks) Review(ctx context.Context, ref TaskRef) (*agenttask.Review, error) {
+	if err := agenttask.ValidName(ref.Name); err != nil {
+		return nil, err
+	}
+	reply, err := t.client.call(ctx, ref.Workspace, "", "review", ref.Name)
+	if errors.Is(err, agenttask.ErrNoReply) {
+		return nil, fmt.Errorf(
+			"%w; run 'devsy workspace up %s' to update it",
+			errOldHelper,
+			ref.Workspace,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	r := reply.Review
+	if r == nil || r.State == nil || r.State.Name != ref.Name {
+		return nil, errors.New("workspace did not return a review for the requested task")
+	}
+	return r, nil
+}
+
 func (t *Tasks) Keep(ctx context.Context, in KeepRequest) (View, error) {
-	return t.client.kept(ctx, [2]string{in.Workspace, in.Name}, in.Branch, in.Source)
+	return t.client.kept(ctx, in)
 }

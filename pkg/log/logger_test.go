@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/logging"
 )
 
 func TestColorEnabledHonorsNoColor(t *testing.T) {
@@ -78,7 +79,7 @@ func TestResolveLevelPrecedence(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := resolveLevel(tt.cfg).String(); got != tt.want {
+			if got := logging.LevelName(resolveLevel(tt.cfg)); got != tt.want {
 				t.Fatalf("resolveLevel() = %q, want %q", got, tt.want)
 			}
 		})
@@ -112,7 +113,7 @@ func TestResolveLevelExplicitFalseValues(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := resolveLevel(tt.cfg).String(); got != tt.want {
+			if got := logging.LevelName(resolveLevel(tt.cfg)); got != tt.want {
 				t.Fatalf("resolveLevel() = %q, want %q", got, tt.want)
 			}
 		})
@@ -120,13 +121,17 @@ func TestResolveLevelExplicitFalseValues(t *testing.T) {
 }
 
 func TestResolveLevelDefaultsToWarn(t *testing.T) {
-	if got := resolveLevel(Config{DefaultLevel: DefaultLevel}).String(); got != LevelWarnName {
+	if got := logging.LevelName(
+		resolveLevel(Config{DefaultLevel: DefaultLevel}),
+	); got != LevelWarnName {
 		t.Fatalf("resolveLevel() = %q, want %q", got, LevelWarnName)
 	}
 }
 
 func TestResolveLevelInvalidPersistedDefaultFallsBackToWarn(t *testing.T) {
-	if got := resolveLevel(Config{DefaultLevel: "verbose"}).String(); got != LevelWarnName {
+	if got := logging.LevelName(
+		resolveLevel(Config{DefaultLevel: "verbose"}),
+	); got != LevelWarnName {
 		t.Fatalf("resolveLevel() = %q, want %q", got, LevelWarnName)
 	}
 }
@@ -295,14 +300,16 @@ func (s *syncBuffer) String() string {
 }
 
 func TestSuppressConsoleOutput(t *testing.T) {
-	previous := sugar.Load()
+	previous := current.Load()
 	oldStderr := os.Stderr
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	os.Stderr = w
-	t.Cleanup(func() { os.Stderr = oldStderr; sugar.Store(previous); _ = r.Close(); _ = w.Close() })
+	t.Cleanup(
+		func() { os.Stderr = oldStderr; current.Store(previous); _ = r.Close(); _ = w.Close() },
+	)
 	Init(Config{})
 	var sink syncBuffer
 	remove := AddSink(&sink)

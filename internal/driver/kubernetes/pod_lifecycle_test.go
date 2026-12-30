@@ -919,6 +919,86 @@ func TestExplicitStopWaitsForPodToBeGone(t *testing.T) {
 	assert.False(t, c.podExists(t))
 }
 
+func TestWorkspaceTeardownRejectsUnrelatedPod(t *testing.T) {
+	for _, action := range []string{"stop", "delete"} {
+		t.Run(action, func(t *testing.T) {
+			c := newFakeCluster(t, workspacePVC(t))
+			pod := c.pod(t, podSpec{uid: "other-pod", phase: corev1.PodRunning, foreign: true})
+			c.putPod(t, pod)
+
+			teardown := c.k.StopDevContainer
+			if action == "delete" {
+				teardown = c.k.DeleteDevContainer
+			}
+			err := teardown(t.Context(), "ws")
+
+			require.ErrorContains(t, err, "not created by Devsy")
+			assert.True(t, c.podExists(t))
+			_, err = c.cs.CoreV1().PersistentVolumeClaims(testNamespace).
+				Get(t.Context(), testPodID, metav1.GetOptions{})
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestWorkspaceStopDoesNotDeleteReplacementPod(t *testing.T) {
+	c := newFakeCluster(t, workspacePVC(t))
+	c.putPod(t, c.pod(t, podSpec{uid: "original-pod", phase: corev1.PodRunning}))
+	replacement := c.pod(t, podSpec{
+		uid: "replacement-pod", phase: corev1.PodRunning, foreign: true,
+	})
+	c.cs.PrependReactor(
+		"delete", podResourceName, func(a clienttesting.Action) (bool, runtime.Object, error) {
+			require.NoError(t, c.cs.Tracker().Update(
+				corev1.SchemeGroupVersion.WithResource(podResourceName), replacement, testNamespace,
+			))
+			preconditions := a.(clienttesting.DeleteAction).GetDeleteOptions().Preconditions
+			if preconditions != nil && preconditions.UID != nil &&
+				*preconditions.UID != replacement.UID {
+				return true, nil, kerrors.NewConflict(
+					podsResource,
+					testPodID,
+					errors.New("UID changed"),
+				)
+			}
+			return false, nil, nil
+		},
+	)
+
+	err := c.k.StopDevContainer(t.Context(), "ws")
+
+	require.ErrorIs(t, err, errPodChanged)
+	assert.True(t, c.podExists(t))
+}
+
+func TestDeleteKeepsResourcesWhenThePodIsReplaced(t *testing.T) {
+	c := newFakeCluster(t)
+	c.putPod(t, c.pod(t, podSpec{uid: "old", phase: corev1.PodRunning}))
+	replacement := c.pod(t, podSpec{uid: "new", phase: corev1.PodRunning})
+	c.cs.PrependReactor(
+		"delete",
+		podResourceName,
+		func(clienttesting.Action) (bool, runtime.Object, error) {
+			return true, nil, c.cs.Tracker().
+				Update(podsResource.WithVersion("v1"), replacement, replacement.Namespace)
+		},
+	)
+	var cleaned atomic.Bool
+	c.cs.PrependReactor(
+		"delete",
+		"persistentvolumeclaims",
+		func(clienttesting.Action) (bool, runtime.Object, error) {
+			cleaned.Store(true)
+			return false, nil, nil
+		},
+	)
+
+	err := c.k.DeleteDevContainer(t.Context(), "ws")
+
+	require.ErrorIs(t, err, errPodChanged)
+	assert.False(t, cleaned.Load())
+}
+
 func TestWaitPodDeletedIgnoresAlreadyAbsentPod(t *testing.T) {
 	c := newFakeCluster(t)
 
@@ -1206,8 +1286,8 @@ func topologyRunOptions(t *testing.T, dockerless bool) *driver.RunOptions {
 	options.Dockerless = dockerless
 	if dockerless {
 		options.Image = "example/dockerless:1"
-		options.Entrypoint = "/.dockerless/dockerless"
-		options.Cmd = []string{"start", "--wait"}
+		options.Entrypoint = "/busybox/sh"
+		options.Cmd = []string{"-c", "sleep 1"}
 		options.Env = daemonOptions(t, agentd.DaemonConfig{
 			ShutdownAction: config.ShutdownActionStopContainer,
 		}).Env
@@ -1327,4 +1407,45 @@ func TestImageConfigPreservesClusterPullCredentials(t *testing.T) {
 	assert.Equal(t, account.ImagePullSecrets, saved.ImagePullSecrets)
 	assert.Zero(t, reads)
 	assert.NoFileExists(t, marker)
+}
+
+func TestOutdatedBuilderOnlyWhenPodIsGone(t *testing.T) {
+	c := newFakeCluster(t)
+	previous := &driver.RunOptions{Dockerless: true, Entrypoint: "/.dockerless/dockerless"}
+
+	assert.True(t, outdatedBuilder(nil, previous))
+	assert.True(t, outdatedBuilder(c.pod(t, podSpec{phase: corev1.PodFailed}), previous))
+	assert.True(t, outdatedBuilder(
+		c.pod(t, podSpec{phase: corev1.PodRunning, deleting: true}), previous,
+	))
+	assert.False(t, outdatedBuilder(c.pod(t, podSpec{phase: corev1.PodRunning}), previous))
+	assert.False(t, outdatedBuilder(c.pod(t, podSpec{phase: corev1.PodPending}), previous))
+
+	assert.False(t, outdatedBuilder(nil, nil))
+	assert.False(t, outdatedBuilder(
+		nil,
+		&driver.RunOptions{Dockerless: true, Entrypoint: "/busybox/sh"},
+	))
+	assert.False(t, outdatedBuilder(nil, &driver.RunOptions{Entrypoint: "/.dockerless/sh"}))
+}
+
+func TestOutdatedBuilderIgnoresPodsNotOwnedByDevsy(t *testing.T) {
+	for _, foreign := range []bool{false, true} {
+		pvc := workspacePVC(t)
+		raw, err := json.Marshal(&DevContainerInfo{WorkspaceID: "ws", Options: &driver.RunOptions{
+			UID: testWorkspace, Dockerless: true, Entrypoint: "/.dockerless/dockerless",
+		}})
+		require.NoError(t, err)
+		pvc.Annotations[DevsyInfoAnnotation] = string(raw)
+		c := newFakeCluster(t, pvc)
+		pod := c.pod(t, podSpec{uid: "u1", phase: corev1.PodFailed, foreign: foreign})
+		pod.Annotations[DevsyDockerlessAnnotation] = pkgconfig.BoolTrue
+		pod.Annotations[DevsyImageEntrypointAnnotation] = pkgconfig.BoolFalse
+		c.putPod(t, pod)
+
+		details, err := c.k.FindDevContainer(t.Context(), "ws")
+
+		require.NoError(t, err)
+		assert.Equal(t, !foreign, details.OutdatedBuilder)
+	}
 }

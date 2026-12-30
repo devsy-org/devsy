@@ -327,30 +327,27 @@ export class CliRunner {
     this.policy.diagnosticLogLevel = level
   }
 
-  private argsWithLogLevel(args: string[]): string[] {
-    const explicit = args.some(
-      (arg) => arg === "--log-level" || arg.startsWith("--log-level="),
-    )
-    return [
-      ...this.prefixArgs,
-      ...args,
-      ...(explicit ? [] : ["--log-level", this.policy.diagnosticLogLevel]),
-    ]
-  }
-
   private argsWithProtocol(
     args: string[],
     includeResultFormat = false,
   ): string[] {
-    const fullArgs = this.argsWithLogLevel(args)
+    const separator = args.indexOf("--")
+    const fullArgs = [
+      ...this.prefixArgs,
+      ...(separator === -1 ? args : args.slice(0, separator)),
+    ]
     const hasFlag = (flag: string) =>
       fullArgs.some((arg) => arg === flag || arg.startsWith(`${flag}=`))
+    if (!hasFlag("--log-level")) {
+      fullArgs.push("--log-level", this.policy.diagnosticLogLevel)
+    }
     if (includeResultFormat && !hasFlag("--result-format")) {
       fullArgs.push("--result-format", this.policy.resultFormat)
     }
     if (!hasFlag("--log-format")) {
       fullArgs.push("--log-format", this.policy.logFormat)
     }
+    if (separator !== -1) fullArgs.push(...args.slice(separator))
     return fullArgs
   }
 
@@ -747,6 +744,18 @@ export class CliRunner {
     }
     child.unref()
     return child.pid ?? 0
+  }
+
+  stream(args: string[]): ChildProcess {
+    const child = spawn(this.execPath, this.argsWithProtocol(args, true), {
+      env: this.invocationEnv(args, {}),
+      windowsHide: true,
+    })
+    this.activeChildren.add(child)
+    const forget = () => this.activeChildren.delete(child)
+    child.once("error", forget)
+    child.once("close", forget)
+    return child
   }
 
   killAll(): void {

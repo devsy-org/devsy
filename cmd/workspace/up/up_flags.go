@@ -192,6 +192,12 @@ func (cmd *UpCmd) registerWorkspaceIdentityFlags(upCmd *cobra.Command) {
 	flags.Add(
 		upCmd,
 		flags.String(&cmd.ID, names.ID, "", "ID for the workspace"),
+		flags.Bool(
+			&cmd.createOnly,
+			"create-only",
+			false,
+			"Require a new workspace with an unused explicit ID",
+		),
 		flags.String(
 			&cmd.DisplayName,
 			names.DisplayName,
@@ -311,7 +317,7 @@ func (cmd *UpCmd) registerWorkspaceRuntimeFlags(upCmd *cobra.Command) {
 		),
 		flags.Bool(&cmd.Detach, names.Detach, false,
 			"Submit the workspace for provisioning and return immediately; "+
-				"poll progress with 'workspace task get <id>' or 'workspace task logs <id> -f'").
+				"use 'workspace operation wait <id>' or 'workspace operation logs <id> -f'").
 			Shorthand("d"),
 		flags.String(&cmd.WaitFor, names.WaitFor, "",
 			"Lifecycle command to finish before returning, so that its failure fails up: "+

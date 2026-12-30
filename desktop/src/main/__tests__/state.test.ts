@@ -29,13 +29,15 @@ describe("DaemonState", () => {
     state.updateWorkspaces([makeWorkspace("ws1", "2024-01-01")])
     listener.mockClear()
 
-    expect(state.updateWorkspaceStatus("ws1", "running")).toBe(true)
+    expect(state.updateWorkspaceStatus({ id: "ws1" }, "running")).toBe(true)
     expect(listener).toHaveBeenCalledTimes(1)
-    expect(state.updateWorkspaceStatus("ws1", "running")).toBe(false)
+    expect(state.updateWorkspaceStatus({ id: "ws1" }, "running")).toBe(false)
     expect(listener).toHaveBeenCalledTimes(1)
-    expect(state.updateWorkspaceStatus("missing", "running")).toBe(false)
+    expect(state.updateWorkspaceStatus({ id: "missing" }, "running")).toBe(
+      false,
+    )
     unsubscribe()
-    expect(state.updateWorkspaceStatus("ws1", "stopped")).toBe(true)
+    expect(state.updateWorkspaceStatus({ id: "ws1" }, "stopped")).toBe(true)
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
@@ -64,6 +66,13 @@ describe("DaemonState", () => {
       state.updateWorkspaces([{ id: "ws1", lastUsed: "2024-01-02" }]),
     ).toBe(true)
     expect(state.workspaceList()[0].status).toBe("Running")
+  })
+
+  it("does not keep another context's status for a workspace with the same ID", () => {
+    const state = new DaemonState()
+    state.updateWorkspaces([{ id: "app", context: "a", status: "Running" }])
+    state.updateWorkspaces([{ id: "app", context: "b" }])
+    expect(state.workspaceList()).toEqual([{ id: "app", context: "b" }])
   })
 
   it("detects provider changes", () => {

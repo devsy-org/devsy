@@ -273,6 +273,12 @@ func (k *KubernetesDriver) assemblePodSpec(pod *corev1.Pod, id string, in *podSp
 	pod.Spec.NodeSelector = in.meta.nodeSelector
 	pod.Spec.InitContainers = in.initContainers
 
+	workingDir := ""
+	if in.options.Dockerless {
+		// A build deletes the builder image's own working directory, and Kubernetes
+		// can't run commands in a container whose working directory is gone.
+		workingDir = "/"
+	}
 	containers, err := getContainers(pod, devsyContainerInputs{
 		ImageName:    in.options.Image,
 		Entrypoint:   in.options.Entrypoint,
@@ -288,6 +294,7 @@ func (k *KubernetesDriver) assemblePodSpec(pod *corev1.Pod, id string, in *podSp
 			SecurityOpt:          in.options.SecurityOpt,
 		},
 		DaemonConfigSecretName: in.daemonConfigSecretName,
+		WorkingDir:             workingDir,
 	})
 	if err != nil {
 		return err
@@ -500,11 +507,16 @@ func (k *KubernetesDriver) buildPodMetadata(
 	}
 
 	resources := corev1.ResourceRequirements{}
-	if len(pod.Spec.Containers) > 0 {
-		resources = pod.Spec.Containers[0].Resources
-	}
 	if k.options.Resources != "" {
 		resources = parseResources(k.options.Resources)
+	} else {
+		for i := range pod.Spec.Containers {
+			container := &pod.Spec.Containers[i]
+			if container.Name == DevContainerName {
+				resources = container.Resources
+				break
+			}
+		}
 	}
 
 	return &podMetadata{
@@ -625,6 +637,7 @@ type devsyContainerInputs struct {
 	Resources              corev1.ResourceRequirements
 	Security               securityContextOptions
 	DaemonConfigSecretName string
+	WorkingDir             string
 }
 
 func getContainers(pod *corev1.Pod, in devsyContainerInputs) ([]corev1.Container, error) {
@@ -647,6 +660,7 @@ func getContainers(pod *corev1.Pod, in devsyContainerInputs) ([]corev1.Container
 		Image:           in.ImageName,
 		Command:         []string{in.Entrypoint},
 		Args:            in.Args,
+		WorkingDir:      in.WorkingDir,
 		Env:             in.EnvVars,
 		Resources:       in.Resources,
 		VolumeMounts:    volumeMounts,

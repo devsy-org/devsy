@@ -1,0 +1,4 @@
+{
+  "name": "SSH Signing Without Sudo Test",
+  "build": { "dockerfile": "Dockerfile" }
+}

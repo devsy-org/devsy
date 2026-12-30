@@ -2,6 +2,7 @@
 import "./app.css"
 import Router, { push } from "svelte-spa-router"
 import { onMount, onDestroy } from "svelte"
+import { MediaQuery } from "svelte/reactivity"
 import AppImageIntegrationPrompt from "$lib/components/layout/AppImageIntegrationPrompt.svelte"
 import SecretUnlockDialog from "$lib/components/layout/SecretUnlockDialog.svelte"
 import ExpiryDialog from "$lib/components/layout/ExpiryDialog.svelte"
@@ -32,11 +33,12 @@ import {
   autoUpdate,
 } from "$lib/stores/settings.js"
 import { terminalCount } from "$lib/stores/terminals.js"
-import { togglePalette } from "$lib/stores/command-palette.js"
+import { paletteOpen, togglePalette } from "$lib/stores/command-palette.js"
+import { appShortcut } from "$lib/utils/app-shortcuts.js"
+import { newWorkspaceRoute } from "$shared/app-route.js"
 import { appReady, analyticsTrack } from "$lib/ipc/commands.js"
 import { onAppNavigationRequest } from "$lib/ipc/events.js"
 import { applyAppNavigationRequest } from "$lib/app-navigation.js"
-import { newWorkspaceRoute } from "$shared/app-route.js"
 import type { UnlistenFn } from "$lib/ipc/types.js"
 import { initSessionTracking } from "$lib/analytics.js"
 import { location } from "$lib/router.js"
@@ -52,6 +54,8 @@ import {
 } from "$lib/components/update/update-toasts.js"
 
 import InboxPage from "./pages/InboxPage.svelte"
+import { showPools } from "$lib/utils/pools.js"
+import PoolsPage from "./pages/PoolsPage.svelte"
 import WorkspacesPage from "./pages/WorkspacesPage.svelte"
 import WorkspaceDetailPage from "./pages/WorkspaceDetailPage.svelte"
 import ProvidersPage from "./pages/ProvidersPage.svelte"
@@ -66,13 +70,13 @@ import SettingsPage from "./pages/SettingsPage.svelte"
 import SshKeysPage from "./pages/SshKeysPage.svelte"
 import TerminalsPage from "./pages/TerminalsPage.svelte"
 import ComparePage from "./pages/ComparePage.svelte"
+import EvidencePage from "./pages/EvidencePage.svelte"
 import CompareDetailPage from "./pages/CompareDetailPage.svelte"
 import NotFoundPage from "./pages/NotFoundPage.svelte"
 
 const routes = {
   "/": InboxPage,
   "/workspaces": WorkspacesPage,
-  "/workspace/new": WorkspacesPage,
   "/workspaces/:id": WorkspaceDetailPage,
   "/providers": ProvidersPage,
   "/providers/add": ProviderAddPage,
@@ -86,7 +90,9 @@ const routes = {
   "/settings": SettingsPage,
   "/ssh-keys": SshKeysPage,
   "/terminals": TerminalsPage,
+  ...(showPools ? { "/pools": PoolsPage } : {}),
   "/compare": ComparePage,
+  "/evidence": EvidencePage,
   "/compare/:name": CompareDetailPage,
   "*": NotFoundPage,
 }
@@ -94,31 +100,39 @@ const routes = {
 let destroySettings: (() => void) | undefined
 let unsubDesktopSettings: (() => void) | undefined
 
+const compactWindow = new MediaQuery("max-width: 1023px")
+let sidebarPreference = true
+let sidebarOpen = $state(true)
+
+$effect(() => {
+  sidebarOpen = compactWindow.current ? false : sidebarPreference
+})
+
+function rememberSidebar(open: boolean) {
+  if (!compactWindow.current) sidebarPreference = open
+}
+
 let updateDialogOpen = $state(false)
 let unsubscribeToasts: (() => void) | null = null
 
-const NAV_KEYS: Record<string, string> = {
-  1: "/",
-  2: "/workspaces",
-  3: "/terminals",
-  0: "/settings",
+function dialogOpen(): boolean {
+  return !!document.querySelector(
+    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+  )
 }
 
 function handleKeydown(e: KeyboardEvent) {
-  if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-    e.preventDefault()
+  const shortcut = appShortcut(e)
+  if (!shortcut) return
+  e.preventDefault()
+  if (shortcut.type === "palette") {
     togglePalette()
     return
   }
-  if ((e.metaKey || e.ctrlKey) && e.key === "n") {
-    e.preventDefault()
-    push(newWorkspaceRoute())
+  if (shortcut.route === newWorkspaceRoute() && !$paletteOpen && dialogOpen())
     return
-  }
-  if ((e.metaKey || e.ctrlKey) && NAV_KEYS[e.key]) {
-    e.preventDefault()
-    push(NAV_KEYS[e.key])
-  }
+  paletteOpen.set(false)
+  push(shortcut.route)
 }
 
 let unsubLocation: (() => void) | undefined
@@ -139,7 +153,6 @@ function screenName(path: string): string {
   const names: Record<string, string> = {
     "/": "dashboard",
     "/workspaces": "workspaces",
-    "/workspace/new": "workspace_new",
     "/workspaces/:id": "workspace_detail",
     "/providers": "providers",
     "/providers/add": "provider_add",
@@ -153,6 +166,7 @@ function screenName(path: string): string {
     "/settings": "settings",
     "/ssh-keys": "ssh_keys",
     "/terminals": "terminals",
+    "/pools": "pools",
     "/compare": "compare",
     "/compare/:name": "compare_detail",
   }
@@ -222,16 +236,24 @@ onDestroy(() => {
   destroyContexts()
   destroySettings?.()
 })
+let mainContent: HTMLElement | undefined = $state()
 </script>
 
 <svelte:window onkeydown={handleKeydown} onpointerdown={() => window.focus()} />
 
-<SidebarUI.Provider>
+<SidebarUI.Provider class="h-svh overflow-hidden" bind:open={sidebarOpen} onOpenChange={rememberSidebar}>
+  <button
+    type="button"
+    class="sr-only rounded-lg border bg-popover text-sm font-medium text-popover-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus-visible:ring-3 focus-visible:ring-ring"
+    onclick={() => mainContent?.focus()}
+  >
+    Skip to content
+  </button>
   <Sidebar terminalCount={$terminalCount} />
 
-  <SidebarUI.Inset class="min-h-0 overflow-hidden">
-    <header class="flex h-12 items-center justify-between border-b px-4">
-      <div class="flex items-center gap-2">
+  <SidebarUI.Inset class="min-h-0 min-w-0 overflow-hidden">
+    <header class="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
+      <div class="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap">
         <SidebarUI.Trigger class="-ml-1" />
         <Breadcrumbs />
       </div>
@@ -242,12 +264,12 @@ onDestroy(() => {
       </div>
     </header>
 
-    <main class="flex min-h-0 flex-1 flex-col overflow-hidden p-6">
-      <div class="flex min-h-0 flex-1 gap-8">
+    <main bind:this={mainContent} tabindex="-1" class="flex min-h-0 flex-1 flex-col overflow-hidden p-4 outline-none md:p-6">
+      <div class="flex min-h-0 flex-1 gap-4 md:gap-8">
         {#if isSettingsPath($location)}
           <SettingsNav />
         {/if}
-        <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
           <Router {routes} />
         </div>
       </div>

@@ -66,11 +66,14 @@ func ParseKeys(values []string) ([]Key, error) {
 	var keys []Key
 	used := map[string]string{}
 	for _, value := range values {
-		name, secret, _ := strings.Cut(value, "=")
+		name, secret, named := strings.Cut(value, "=")
 		p, ok := presets[name]
 		if !ok {
 			return nil, fmt.Errorf("unknown key %q: use one of %s",
 				name, strings.Join(Providers(), ", "))
+		}
+		if named && strings.TrimSpace(secret) == "" {
+			return nil, fmt.Errorf("%s key: provide a secret name after '='", name)
 		}
 		if other, taken := used[p.baseURL]; taken {
 			return nil, fmt.Errorf("use only one of the %s and %s keys", other, name)

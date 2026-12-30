@@ -44,6 +44,16 @@ func TestGetUser_ReturnsConfiguredUser(t *testing.T) {
 	assert.Equal(t, "vscode", user)
 }
 
+func TestGetUser_PreservesConfiguredUsernameCase(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config")
+	const username = "BuildUser"
+	writeUserConfig(t, configPath, "myws", username)
+
+	user, err := GetUser("myws", configPath, "")
+	require.NoError(t, err)
+	assert.Equal(t, username, user)
+}
+
 func TestGetUser_ReturnsRootWhenNoUserDirective(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

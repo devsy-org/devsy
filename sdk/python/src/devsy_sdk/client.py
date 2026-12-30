@@ -9,9 +9,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
-from typing import IO, Any, Literal
+from typing import IO, Any, Literal, NoReturn
 
+from ._inbox import AgentInboxGroup, AgentInboxResult, inbox_args, parse_agent_inbox
 from ._process import Input, Invocation, Outcome, Sink, Stdout, last_envelope, run
+from ._setup import SetupVerdict, parse_setup_verdict, setup_status_args
 from ._tar import Received, pack
 from .errors import DevsyError, ErrorCode, ExitError
 
@@ -24,6 +26,24 @@ class Workspace:
     container_id: str
     user: str
     folder: str
+    run_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ForkOptions:
+    source: str
+    id: str
+    provider: str
+    folder: str | os.PathLike[str]
+    commit: str
+
+
+@dataclass(frozen=True)
+class ForkResult:
+    id: str
+    provider: str
+    folder: str
+    commit: str
 
 
 @dataclass(frozen=True)
@@ -32,6 +52,38 @@ class Summary:
     provider: str
     created: datetime
     last_used: datetime
+
+
+@dataclass(frozen=True)
+class GoalVerification:
+    id: str
+    outcome: str
+    matches: bool
+    problems: list[str]
+
+
+@dataclass(frozen=True)
+class GoalRefVerification(GoalVerification):
+    requirements_met: bool
+
+
+@dataclass(frozen=True)
+class PoolSession:
+    id: str
+    pool: str
+    state: str
+    created: datetime
+    updated: datetime
+    reason: str | None = None
+    end_reason: str | None = None
+    ended_at: datetime | None = None
+    exit_code: int | None = None
+
+
+@dataclass(frozen=True)
+class PoolSessionList:
+    sessions: list[PoolSession]
+    truncated: bool
 
 
 @dataclass(frozen=True)
@@ -52,6 +104,38 @@ class AgentTask:
     kept_commit: str = ""
     delivered_to: str = ""
     unreachable: str = ""
+    question_id: str = ""
+    options: tuple[str, ...] = ()
+    turn: int | None = None
+    exit_code: int | None = None
+
+
+@dataclass(frozen=True)
+class AgentSetupOptions:
+    run_id: str
+    timeout_ms: int = 0
+
+
+@dataclass(frozen=True)
+class AgentDiscardReceipt:
+    workspace: str
+    name: str
+    discarded: bool
+
+
+@dataclass(frozen=True)
+class AgentReviewState:
+    name: str
+    status: str
+    turn: int | None = None
+    exit_code: int | None = None
+
+
+@dataclass(frozen=True)
+class AgentReview:
+    state: AgentReviewState
+    diff: str
+    id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +151,7 @@ class Candidate:
     insertions: int | None = None
     deletions: int | None = None
     unsaved: bool | None = None
+    provider: str | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +179,31 @@ class Comparison:
 
 
 @dataclass(frozen=True)
+class CompareCheckResult:
+    comparison: str
+    candidate: str
+    tree: str
+    provider: str
+    passed: bool
+
+
+@dataclass(frozen=True)
+class CompareMatrixTarget:
+    provider: str
+    ran: bool
+    passed: bool
+
+
+@dataclass(frozen=True)
+class CompareMatrixResult:
+    comparison: str
+    candidate: str
+    tree: str
+    passed: bool
+    targets: list[CompareMatrixTarget]
+
+
+@dataclass(frozen=True)
 class TerminalCommand:
     command: str
     args: list[str]
@@ -104,7 +214,12 @@ _Summaries = list[Summary]
 _AgentTasks = list[AgentTask]
 _Args = list[str]
 
+_EVIDENCE_MISMATCH = 2
+_GOAL_NOT_DELIVERED = 3
+_NON_DONE_WAIT_STATES = ("waiting", "failed", "no_login", "stopped", "interrupted")
 _WORKSPACE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+_CHECK_PROVIDER = re.compile(r"[a-z0-9-]{1,32}")
+_CHECK_TREE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TYPED_SOURCE = re.compile(r"(git|image|local|container|snapshot):")
 
@@ -180,6 +295,23 @@ class Client:
                     self.delete(name, force=True)
             raise
 
+    def fork(self, options: ForkOptions, *, timeout: float | None = None) -> ForkResult:
+        expected = _fork_destination(options)
+        args = [
+            "workspace",
+            "fork",
+            f"--id={expected.id}",
+            f"--to={expected.provider}",
+            f"--workspace-folder={expected.folder}",
+            f"--require-commit={expected.commit}",
+            "--",
+            options.source,
+        ]
+        got = json.loads(self._call(args, timeout))
+        if not _matches_fork(got, expected):
+            raise RuntimeError("devsy: workspace fork returned an unexpected result")
+        return expected
+
     def start(
         self,
         name: str,
@@ -197,6 +329,28 @@ class Client:
         out = self._call(["workspace", "status", name], timeout)
         state: State = json.loads(out)["state"]
         return state
+
+    def setup_status(
+        self,
+        name: str,
+        run_id: str,
+        *,
+        wait_timeout_ms: int = 0,
+        timeout: float | None = None,
+    ) -> SetupVerdict:
+        _check_name(name)
+        args = setup_status_args(name, run_id, wait_timeout_ms)
+        outcome = self._invoke(Invocation(args, timeout))
+        error = outcome.error
+        not_passing = isinstance(error, DevsyError) and error.exit_code == 1
+        if error and not not_passing:
+            raise error
+        verdict = parse_setup_verdict(outcome.stdout, run_id)
+        if verdict and verdict.passed != not_passing:
+            return verdict
+        if error:
+            raise error
+        raise RuntimeError("devsy: invalid setup verdict for the requested run")
 
     def list(self, *, timeout: float | None = None) -> _Summaries:
         out = self._call(["workspace", "list", "--skip-platform"], timeout)
@@ -221,6 +375,110 @@ class Client:
         flags = ["--force"] if force else []
         self._call(["workspace", "delete", name, *flags], timeout)
 
+    def verify_goal(
+        self,
+        evidence_dir: str | os.PathLike[str],
+        *,
+        timeout: float | None = None,
+    ) -> GoalVerification:
+        path = os.fspath(evidence_dir)
+        if not path:
+            raise ValueError("an evidence folder is required")
+        args = ["agent", "verify", "--", path]
+        outcome = self._invoke(Invocation(args, timeout))
+        error = outcome.error
+        mismatch = (
+            isinstance(error, DevsyError) and error.exit_code == _EVIDENCE_MISMATCH
+        )
+        if error and not mismatch:
+            raise error
+        verdict = _parse_verification(outcome.stdout)
+        if verdict and verdict.matches != mismatch:
+            return verdict
+        if error:
+            raise error
+        raise RuntimeError(
+            "devsy: read the verification (needs devsy 1.39.0 or later): "
+            f"unexpected output {outcome.stdout!r}"
+        )
+
+    def verify_goal_ref(
+        self,
+        repository: str | os.PathLike[str],
+        goal_id: str,
+        *,
+        require_commit: str = "",
+        require_delivered: bool = False,
+        timeout: float | None = None,
+    ) -> GoalRefVerification:
+        path = os.fspath(repository)
+        if not path or not goal_id:
+            raise ValueError("a local repository and a goal ID are required")
+        args = ["agent", "verify", f"--from-git={goal_id}"]
+        if require_commit:
+            args.append(f"--require-commit={require_commit}")
+        if require_delivered:
+            args.append("--require-delivered")
+        outcome = self._invoke(Invocation([*args, "--", path], timeout))
+        return _goal_ref_result(outcome, goal_id, require_commit, require_delivered)
+
+    def pool_list(self, pool: str, *, timeout: float | None = None) -> PoolSessionList:
+        result = json.loads(self._call(["pool", "list", "--", pool], timeout))
+        return PoolSessionList(
+            sessions=[_pool_session(item) for item in result["sessions"]],
+            truncated=result["truncated"],
+        )
+
+    def pool_status(
+        self, pool: str, session: str, *, timeout: float | None = None
+    ) -> PoolSession:
+        return self._read_pool_session(["status", "--", pool, session], timeout)
+
+    def pool_status_by_request(
+        self, pool: str, request_id: str, *, timeout: float | None = None
+    ) -> PoolSession:
+        if not request_id:
+            raise ValueError("a request ID is required")
+        args = ["status", f"--request-id={request_id}", "--", pool]
+        return self._read_pool_session(args, timeout)
+
+    def pool_wait(
+        self,
+        pool: str,
+        session: str,
+        *,
+        wait_timeout_ms: int = 0,
+        timeout: float | None = None,
+    ) -> PoolSession:
+        if not pool or not session:
+            raise ValueError("a pool name and session ID are required")
+        args = [*_pool_wait_args(wait_timeout_ms), "--", pool, session]
+        return self._read_pool_session(args, timeout)
+
+    def pool_wait_by_request(
+        self,
+        pool: str,
+        request_id: str,
+        *,
+        wait_timeout_ms: int = 0,
+        timeout: float | None = None,
+    ) -> PoolSession:
+        if not pool or not request_id:
+            raise ValueError("a pool name and request ID are required")
+        args = [
+            *_pool_wait_args(wait_timeout_ms),
+            f"--request-id={request_id}",
+            "--",
+            pool,
+        ]
+        return self._read_pool_session(args, timeout)
+
+    def _read_pool_session(
+        self, args: Sequence[str], timeout: float | None
+    ) -> PoolSession:
+        out = self._call(["pool", *args], timeout)
+        return _pool_session(json.loads(out))
+
     def agent_start(
         self,
         workspace: str,
@@ -235,6 +493,7 @@ class Client:
         login_exit: int | None = None,
         log: Sink | None = None,
         timeout: float | None = None,
+        setup: AgentSetupOptions | None = None,
     ) -> AgentTask:
         _check_task(workspace, name)
         if not task or not agent:
@@ -248,6 +507,7 @@ class Client:
             *_flag("--login-exit", str(login_exit) if login_exit else None),
             *_flag("--timeout", _duration(timeout_after)),
             *(["--replace"] if replace else []),
+            *_agent_setup_flags(setup),
         ]
         args = ["agent", "start", *flags, "--", workspace]
         return self._agent_task(Invocation(args, timeout, stderr=log))
@@ -266,19 +526,54 @@ class Client:
         out = self._call(["agent", "status", *target], timeout)
         return [_agent_task(item) for item in json.loads(out)]
 
+    def agent_inbox(
+        self,
+        *,
+        workspace: str | None = None,
+        group: AgentInboxGroup | None = None,
+        timeout: float | None = None,
+    ) -> AgentInboxResult:
+        out = self._call(inbox_args(workspace, group), timeout)
+        return parse_agent_inbox(out)
+
+    def agent_wait(
+        self, workspace: str, name: str, *, timeout: float | None = None
+    ) -> AgentTask:
+        _check_name(workspace)
+        _check_name(name)
+        args = ["agent", "wait", "--", workspace, name]
+        outcome = self._invoke(Invocation(args, timeout))
+        error = outcome.error
+        if error and not (isinstance(error, DevsyError) and error.exit_code == 1):
+            raise error
+        task = _read_wait_task(outcome.stdout, workspace, name, error is not None)
+        if task is not None:
+            return task
+        if error:
+            raise error
+        raise RuntimeError(
+            "devsy: agent wait returned no matching final task; "
+            "use a CLI that supports JSON agent wait"
+        )
+
     def agent_answer(
         self,
         workspace: str,
         answer: str,
         *,
         name: str | None = None,
+        question_id: str | None = None,
         pass_env: Sequence[str] = (),
         timeout: float | None = None,
     ) -> AgentTask:
         _check_task(workspace, name)
         if not answer:
             raise ValueError("an answer is required")
-        flags = [*(f"--pass-env={each}" for each in pass_env), *_flag("--name", name)]
+        flags = [
+            *(f"--pass-env={each}" for each in pass_env),
+            *_flag("--question-id", question_id),
+            *_flag("--name", name),
+        ]
         args = ["agent", "answer", *flags, "--", workspace, answer]
         return self._agent_task(Invocation(args, timeout))
 
@@ -288,6 +583,14 @@ class Client:
         _check_task(workspace, name)
         args = ["agent", "diff", *_task_target(workspace, name)]
         return self._call(args, timeout).decode()
+
+    def agent_review(
+        self, workspace: str, name: str, *, timeout: float | None = None
+    ) -> AgentReview:
+        _check_name(workspace)
+        _check_name(name)
+        args = ["agent", "review", "--", workspace, name]
+        return _agent_review(json.loads(self._call(args, timeout)), name)
 
     def agent_keep(
         self,
@@ -299,9 +602,52 @@ class Client:
         timeout: float | None = None,
     ) -> AgentTask:
         _check_task(workspace, name)
-        flags = [*_flag("--branch", branch), *_flag("--source", source)]
-        args = ["agent", "keep", *flags, *_task_target(workspace, name)]
+        args = ["agent", "keep", *_keep_target(workspace, name, branch, source)]
         return self._agent_task(Invocation(args, timeout))
+
+    def agent_keep_reviewed(
+        self,
+        workspace: str,
+        name: str,
+        *,
+        review_id: str,
+        branch: str | None = None,
+        source: str | None = None,
+        timeout: float | None = None,
+    ) -> AgentTask:
+        _check_name(workspace)
+        _check_name(name)
+        if not isinstance(review_id, str) or not review_id:
+            raise ValueError("a review ID is required")
+        args = [
+            "agent",
+            "keep",
+            f"--review-id={review_id}",
+            *_keep_target(workspace, name, branch, source),
+        ]
+        return self._agent_task(Invocation(args, timeout))
+
+    def agent_discard_reviewed(
+        self, workspace: str, name: str, *, review_id: str, timeout: float | None = None
+    ) -> AgentDiscardReceipt:
+        _check_name(workspace)
+        _check_name(name)
+        if not isinstance(review_id, str) or not review_id.strip():
+            raise ValueError("a review ID is required")
+        args = ["agent", "discard", f"--review-id={review_id}", "--", workspace, name]
+        reply = json.loads(self._call(args, timeout))
+        if (
+            not isinstance(reply, list)
+            or len(reply) != 1
+            or not isinstance(reply[0], dict)
+            or reply[0].get("workspace") != workspace
+            or reply[0].get("name") != name
+            or reply[0].get("discarded") is not True
+        ):
+            raise ValueError(
+                "devsy: invalid discard receipt for the requested agent task"
+            )
+        return AgentDiscardReceipt(workspace=workspace, name=name, discarded=True)
 
     def _agent_task(self, invocation: Invocation) -> AgentTask:
         outcome = self._invoke(invocation)
@@ -328,6 +674,7 @@ class Client:
         include_uncommitted: bool = False,
         trust_source: bool = False,
         provider: str | None = None,
+        candidate_providers: Mapping[str, str] | None = None,
         log: Sink | None = None,
         timeout: float | None = None,
     ) -> Comparison:
@@ -358,6 +705,7 @@ class Client:
             *(f"{flag}={value}" for flag, value in optional if value),
             *(["--include-uncommitted"] if include_uncommitted else []),
             *(["--trust-repository"] if trust_source else []),
+            *_candidate_provider_flags(candidate_providers),
         ]
         return self._comparison(Invocation(args, timeout, stderr=log), provider)
 
@@ -392,6 +740,80 @@ class Client:
         for each in names:
             _check_name(each)
         return self._call(["agent", "compare", "diff", *names], timeout).decode()
+
+    def compare_check(
+        self,
+        name: str,
+        candidate: str,
+        *,
+        provider: str,
+        test_command: str,
+        check_timeout_ms: int = 0,
+        log: Sink | None = None,
+        timeout: float | None = None,
+    ) -> CompareCheckResult:
+        _check_name(name)
+        _check_name(candidate)
+        if not _CHECK_PROVIDER.fullmatch(provider):
+            raise ValueError("a valid provider is required for the comparison check")
+        if not test_command.strip():
+            raise ValueError("a test command is required for the comparison check")
+        if type(check_timeout_ms) is not int or check_timeout_ms < 0:
+            raise ValueError(
+                "check timeout must be a nonnegative number of milliseconds"
+            )
+        test_flag = f"--test-cmd={test_command}"
+        args = ["agent", "compare", "check", name, candidate, test_flag]
+        if check_timeout_ms:
+            args.append(f"--timeout={check_timeout_ms}ms")
+        outcome = self._invoke(Invocation(args, timeout, stderr=log), provider)
+        result = _parse_compare_check(outcome.stdout, name, candidate, provider)
+        if outcome.error:
+            if result and not result.passed:
+                outcome.error.check_result = result
+            raise outcome.error
+        if not result or not result.passed:
+            raise RuntimeError("devsy: invalid comparison check result")
+        return result
+
+    def compare_matrix(
+        self,
+        name: str,
+        candidate: str,
+        *,
+        require_tree: str,
+        providers: Sequence[str],
+        test_command: str,
+        parallel: int = 0,
+        check_timeout_ms: int = 0,
+        timeout: float | None = None,
+    ) -> CompareMatrixResult:
+        _check_name(name)
+        _check_name(candidate)
+        if not _CHECK_TREE.fullmatch(require_tree) or not test_command.strip():
+            raise ValueError("a full reviewed tree and test command are required")
+        if isinstance(providers, str) or not 1 <= len(providers) <= 16:
+            raise ValueError("specify between 1 and 16 target providers")
+        targets = tuple(providers)
+        if type(parallel) is not int or not 0 <= parallel <= 16:
+            raise ValueError("parallelism must be between 1 and 16, or zero")
+        ms = check_timeout_ms
+        if type(ms) is not int or not 0 <= ms <= 9_223_372_036_854:
+            raise ValueError("invalid per-target timeout in milliseconds")
+        args = ["agent", "compare", "matrix", name, candidate]
+        args += [f"--require-tree={require_tree}", f"--test-cmd={test_command}"]
+        args.extend(f"--target-provider={p}" for p in targets)
+        args += _flag("--parallel", str(parallel) if parallel else None)
+        args += _flag("--timeout", f"{ms}ms" if ms else None)
+        outcome = self._invoke(Invocation(args, timeout))
+        result = _parse_matrix(outcome.stdout, (name, candidate, require_tree), targets)
+        if outcome.error:
+            if result and not result.passed:
+                outcome.error.matrix_result = result
+            raise outcome.error
+        if not result or not result.passed:
+            raise RuntimeError("devsy: invalid comparison matrix result")
+        return result
 
     def compare_keep(
         self,
@@ -569,6 +991,7 @@ class Client:
             container_id=result.get("containerId", ""),
             user=result.get("remoteUser", ""),
             folder=result.get("remoteWorkspaceFolder", ""),
+            run_id=result.get("runId") or None,
         )
 
     def _comparison(
@@ -612,11 +1035,64 @@ def _ignore(_: bytes) -> None:
     return None
 
 
+def _fork_destination(options: ForkOptions) -> ForkResult:
+    _check_fork_name(options.source, 48, "source workspace ID")
+    _check_fork_name(options.id, 48, "new workspace ID")
+    _check_fork_name(options.provider, 32, "target provider")
+    if options.id == options.source:
+        raise ValueError("a different workspace ID is required")
+    if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", options.commit):
+        raise ValueError("a full lowercase Git commit ID is required")
+    folder = os.fspath(options.folder)
+    if not folder.strip() or "\0" in folder:
+        raise ValueError("a new checkout folder is required")
+    absolute = os.path.abspath(folder)
+    if os.name == "posix" and absolute.startswith("//"):
+        absolute = "/" + absolute.lstrip("/")
+    return ForkResult(options.id, options.provider, absolute, options.commit)
+
+
+def _matches_fork(got: object, expected: ForkResult) -> bool:
+    if not isinstance(got, dict):
+        return False
+    return (
+        got.get("id") == expected.id
+        and got.get("provider") == expected.provider
+        and got.get("folder") == expected.folder
+        and got.get("commit") == expected.commit
+    )
+
+
+def _check_fork_name(value: str, max_length: int, label: str) -> None:
+    if len(value) > max_length or not re.fullmatch(r"[a-z0-9-]+", value):
+        raise ValueError(f"a valid {label} is required")
+
+
 def _check_name(name: str) -> None:
     if not _WORKSPACE_NAME.fullmatch(name):
         raise ValueError(
             f'invalid workspace name "{name}": use lowercase letters, digits and dashes'
         )
+
+
+def _agent_setup_flags(setup: AgentSetupOptions | None) -> list[str]:
+    if setup is None:
+        return []
+    if (
+        not isinstance(setup.run_id, str)
+        or not setup.run_id.strip()
+        or setup.run_id.strip() == "latest"
+        or isinstance(setup.timeout_ms, bool)
+        or not isinstance(setup.timeout_ms, int)
+        or not 0 <= setup.timeout_ms <= 9223372036854
+    ):
+        raise ValueError(
+            "an exact setup run ID and nonnegative bounded timeout are required"
+        )
+    flags = [f"--require-setup={setup.run_id}"]
+    if setup.timeout_ms:
+        flags.append(f"--setup-timeout={setup.timeout_ms}ms")
+    return flags
 
 
 def _check_task(workspace: str, name: str | None) -> None:
@@ -629,6 +1105,55 @@ def _task_target(workspace: str, name: str | None) -> list[str]:
     return ["--", workspace, *([name] if name else [])]
 
 
+def _keep_target(
+    workspace: str, name: str | None, branch: str | None, source: str | None
+) -> list[str]:
+    return [
+        *_flag("--branch", branch),
+        *_flag("--source", source),
+        *_task_target(workspace, name),
+    ]
+
+
+def _pool_wait_args(millis: int) -> list[str]:
+    if isinstance(millis, bool) or not isinstance(millis, int) or millis < 0:
+        raise ValueError("wait timeout must be a nonnegative number of milliseconds")
+    return ["wait", f"--timeout={millis}ms"] if millis else ["wait"]
+
+
+def _pool_session(item: Mapping[str, Any]) -> PoolSession:
+    return PoolSession(
+        id=item["id"],
+        pool=item["pool"],
+        state=item["state"],
+        created=_time(item["created"]),
+        updated=_time(item["updated"]),
+        reason=item.get("reason"),
+        end_reason=item.get("end_reason"),
+        ended_at=_time(item["ended_at"]) if item.get("ended_at") else None,
+        exit_code=item.get("exit_code"),
+    )
+
+
+def _agent_review(item: object, name: str) -> AgentReview:
+    invalid = "devsy: invalid review for the requested agent task"
+    if not isinstance(item, dict):
+        raise RuntimeError(invalid)
+    state, diff, review_id = item.get("state"), item.get("diff"), item.get("id")
+    if not isinstance(state, dict) or state.get("name") != name:
+        raise RuntimeError(invalid)
+    status = state.get("status")
+    if not isinstance(status, str) or not status or not isinstance(diff, str):
+        raise RuntimeError(invalid)
+    if "id" in item and (not isinstance(review_id, str) or not review_id):
+        raise RuntimeError(invalid)
+    return AgentReview(
+        state=AgentReviewState(name, status, state.get("turn"), state.get("exitCode")),
+        diff=diff,
+        id=review_id,
+    )
+
+
 def _agent_task(item: Mapping[str, Any]) -> AgentTask:
     return AgentTask(
         workspace=item["workspace"],
@@ -637,6 +1162,8 @@ def _agent_task(item: Mapping[str, Any]) -> AgentTask:
         agent=item.get("agent", ""),
         task=item.get("task", ""),
         question=item.get("question", ""),
+        question_id=item.get("questionId", ""),
+        options=tuple(item.get("options") or ()),
         last_output=item.get("lastOutput", ""),
         error=item.get("error", ""),
         files=item.get("files", 0),
@@ -647,6 +1174,51 @@ def _agent_task(item: Mapping[str, Any]) -> AgentTask:
         kept_commit=item.get("keptCommit", ""),
         delivered_to=item.get("deliveredTo", ""),
         unreachable=item.get("unreachable", ""),
+        turn=item.get("turn"),
+        exit_code=item.get("exitCode"),
+    )
+
+
+def _read_wait_task(
+    out: bytes, workspace: str, name: str, not_done: bool
+) -> AgentTask | None:
+    try:
+        item = json.loads(out, parse_constant=_invalid_json_constant)
+    except ValueError:
+        return None
+    if not isinstance(item, dict) or not _valid_wait_fields(item):
+        return None
+    if item.get("workspace") != workspace or item.get("name") != name:
+        return None
+    status = item.get("status")
+    matches = status in _NON_DONE_WAIT_STATES if not_done else status == "done"
+    return _agent_task(item) if matches and not item.get("unreachable") else None
+
+
+def _invalid_json_constant(value: str) -> NoReturn:
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
+def _valid_wait_fields(item: Mapping[str, object]) -> bool:
+    strings = (
+        "agent",
+        "task",
+        "question",
+        "questionId",
+        "lastOutput",
+        "error",
+        "keptBranch",
+        "keptCommit",
+        "deliveredTo",
+        "unreachable",
+    )
+    options = item.get("options", [])
+    return (
+        all(isinstance(item.get(key, ""), str) for key in strings)
+        and all(type(item.get(key, 0)) is int for key in ("files", "added", "removed"))
+        and isinstance(item.get("kept", False), bool)
+        and isinstance(options, list)
+        and all(isinstance(option, str) for option in options)
     )
 
 
@@ -714,6 +1286,76 @@ def _time(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
 
+def _parse_verification(out: bytes) -> GoalVerification | None:
+    try:
+        parsed = json.loads(out)
+        verdict = GoalVerification(
+            id=parsed["id"],
+            outcome=parsed["outcome"],
+            matches=parsed["matches"],
+            problems=parsed["problems"],
+        )
+    except (ValueError, KeyError, TypeError):
+        return None
+    valid = (
+        isinstance(verdict.id, str)
+        and verdict.id != ""
+        and isinstance(verdict.outcome, str)
+        and isinstance(verdict.matches, bool)
+        and isinstance(verdict.problems, list)
+        and all(isinstance(problem, str) for problem in verdict.problems)
+    )
+    return verdict if valid else None
+
+
+def _goal_ref_result(
+    outcome: Outcome, goal_id: str, require_commit: str, require_delivered: bool
+) -> GoalRefVerification:
+    error = outcome.error
+    code = error.exit_code if isinstance(error, DevsyError) else 0
+    if error and code not in (_EVIDENCE_MISMATCH, _GOAL_NOT_DELIVERED):
+        raise error
+    verdict = _parse_verification(outcome.stdout)
+    if (
+        verdict
+        and verdict.id == goal_id
+        and _valid_goal_ref_verdict(
+            verdict, code, bool(require_commit), require_delivered
+        )
+    ):
+        return GoalRefVerification(
+            verdict.id, verdict.outcome, verdict.matches, verdict.problems, code == 0
+        )
+    if error:
+        raise error
+    raise RuntimeError(
+        "devsy: local Git evidence verification returned an invalid verdict"
+    )
+
+
+def _valid_goal_ref_verdict(
+    verdict: GoalVerification, code: int, commit_required: bool, delivery_required: bool
+) -> bool:
+    if not verdict.outcome or verdict.matches == bool(verdict.problems):
+        return False
+    if not verdict.matches:
+        return code == _EVIDENCE_MISMATCH
+    if verdict.outcome != "delivered" and (delivery_required or commit_required):
+        return code == _GOAL_NOT_DELIVERED
+    return code == 0 or (code == _GOAL_NOT_DELIVERED and commit_required)
+
+
+def _candidate_provider_flags(providers: Mapping[str, str] | None) -> list[str]:
+    flags = []
+    for candidate, provider in sorted((providers or {}).items()):
+        if not candidate.strip() or not provider.strip():
+            raise ValueError(
+                "candidate provider mappings require a nonempty selector and provider"
+            )
+        flags.append(f"--candidate-provider={candidate}={provider}")
+    return flags
+
+
 def _parse_comparison(out: bytes) -> Comparison | None:
     try:
         parsed = json.loads(out)
@@ -734,6 +1376,7 @@ def _parse_comparison(out: bytes) -> Comparison | None:
                     insertions=item.get("insertions"),
                     deletions=item.get("deletions"),
                     unsaved=item.get("unsaved"),
+                    provider=item.get("provider"),
                 )
                 for item in parsed.get("candidates") or []
             ],
@@ -746,6 +1389,58 @@ def _parse_comparison(out: bytes) -> Comparison | None:
                 for item in parsed.get("review") or []
             ],
         )
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def _parse_compare_check(
+    out: bytes, name: str, candidate: str, provider: str
+) -> CompareCheckResult | None:
+    try:
+        reply = json.loads(out, parse_constant=_invalid_json_constant)
+    except ValueError:
+        return None
+    if not isinstance(reply, dict):
+        return None
+    if (
+        reply.get("comparison") != name
+        or reply.get("candidate") != candidate
+        or reply.get("provider") != provider
+    ):
+        return None
+    tree, passed = reply.get("tree"), reply.get("passed")
+    if (
+        isinstance(tree, str)
+        and _CHECK_TREE.fullmatch(tree)
+        and isinstance(passed, bool)
+    ):
+        return CompareCheckResult(name, candidate, tree, provider, passed)
+    return None
+
+
+def _parse_matrix(
+    out: bytes, identity: tuple[str, str, str], providers: tuple[str, ...]
+) -> CompareMatrixResult | None:
+    try:
+        reply = json.loads(out, parse_constant=_invalid_json_constant)
+        if (reply["comparison"], reply["candidate"], reply["tree"]) != identity:
+            return None
+        passed, targets = reply["passed"], reply["targets"]
+        if not isinstance(passed, bool) or not isinstance(targets, list):
+            return None
+        result = []
+        for provider, target in zip(providers, targets, strict=True):
+            ran, ok = target["ran"], target["passed"]
+            if type(ran) is not bool or type(ok) is not bool:
+                return None
+            if (
+                target["provider"] != provider
+                or (ok and not ran)
+                or (passed and not ok)
+            ):
+                return None
+            result.append(CompareMatrixTarget(provider, ran, ok))
+        return CompareMatrixResult(*identity, passed, result)
     except (ValueError, KeyError, TypeError):
         return None
 

@@ -1,0 +1,11 @@
+{
+  "title": "Start here",
+  "pages": [
+    "what-is-devsy",
+    "install",
+    "quickstart",
+    "where-workspaces-run",
+    "update",
+    "migrate-from-devpod"
+  ]
+}

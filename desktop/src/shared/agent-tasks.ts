@@ -12,6 +12,30 @@ export type AgentTaskStatus =
 
 export const OWN_WAITING_EXIT = 3
 
+export interface AgentTaskReview {
+  state: Pick<AgentTask, "name" | "started" | "turn" | "status">
+  id?: string
+  diff: string
+}
+
+export function completeAgentReview(
+  review: AgentTaskReview,
+  task: AgentTask,
+): boolean {
+  return (
+    !!review &&
+    typeof review.id === "string" &&
+    review.id.length > 0 &&
+    typeof review.diff === "string" &&
+    new TextEncoder().encode(review.diff).length <= 200 * 1024 &&
+    !!review.state &&
+    review.state.name === task.name &&
+    review.state.started === task.started &&
+    review.state.turn === task.turn &&
+    review.state.status === task.status
+  )
+}
+
 export interface AgentTask {
   workspace: string
   name: string
@@ -20,6 +44,8 @@ export interface AgentTask {
   status: AgentTaskStatus
   turn: number
   question?: string
+  questionId?: string
+  options?: string[]
   lastOutput?: string
   error?: string
   started: string
@@ -33,7 +59,15 @@ export interface AgentTask {
 }
 
 export interface AgentTaskList {
+  context?: string
   tasks: AgentTask[]
+  refreshFailed?: boolean
+}
+
+export interface AgentTaskSetupGuard {
+  context: string
+  workspaceUid: string
+  runId: string
 }
 
 export interface AgentTaskStartRequest {
@@ -41,6 +75,7 @@ export interface AgentTaskStartRequest {
   task: string
   agent: string
   name: string
+  setup?: AgentTaskSetupGuard
 }
 
 const STATES: Record<AgentTaskStatus, { label: string; tone: CompareTone }> = {
@@ -58,6 +93,15 @@ export function presentAgentTask(task: Pick<AgentTask, "status">): {
   tone: CompareTone
 } {
   return STATES[task.status] ?? { label: task.status, tone: "idle" }
+}
+
+export function agentOptionLabel(option: string): string {
+  const label = option.trim().replace(/\s+/gu, " ")
+  if (label.length <= 300) return label
+  const characters = [...label]
+  return characters.length <= 300
+    ? label
+    : `${characters.slice(0, 300).join("")}...`
 }
 
 export function needsReview(task: AgentTask): boolean {

@@ -12,8 +12,9 @@ vi.mock("$lib/router.js", () => ({
   },
 }))
 
-function show(section = "") {
+function show(section = "", focus = "") {
   route.query = section ? `section=${section}` : ""
+  if (focus) route.query += `&focus=${focus}`
   return render(SettingsPage)
 }
 
@@ -51,27 +52,43 @@ describe("SettingsPage layout", () => {
     })
   })
 
+  it("highlights the setting that search pointed at", () => {
+    show("network", "setting-no-proxy")
+
+    const marked = document.querySelectorAll("[data-setting-highlight]")
+    expect(marked).toHaveLength(1)
+    expect(marked[0].querySelector("#setting-no-proxy")).not.toBeNull()
+  })
+
   it("renders the notification level select", () => {
     show("notifications")
 
-    expect(screen.getByText("Workspace Notifications")).toBeTruthy()
+    expect(screen.getByText("Workspace notifications")).toBeTruthy()
     expect(screen.getByText("Failures only")).toBeTruthy()
   })
 
   it.each([
-    ["", ["General", "Keyboard Shortcuts", "Startup"]],
-    ["appearance", ["Appearance", "Theme", "UI Scale"]],
+    [
+      "",
+      [
+        "General",
+        "Workspaces and Git",
+        "Keyboard shortcuts",
+        "App",
+        "In a terminal",
+        "Startup",
+      ],
+    ],
+    ["appearance", ["Appearance", "Theme", "UI scale"]],
     ["updates", ["Updates"]],
     ["network", ["Network and proxy"]],
     ["diagnostics", ["Diagnostics"]],
-    ["privacy", ["Secret security", "Privacy"]],
+    ["privacy", ["Privacy", "Secret security", "Usage data"]],
   ])("shows one group of settings for %s", (section, headings) => {
     show(section)
 
     expect(
-      screen
-        .getAllByRole("heading", { level: 2 })
-        .map((heading) => heading.textContent),
+      screen.getAllByRole("heading").map((heading) => heading.textContent),
     ).toEqual(headings)
   })
 
@@ -79,7 +96,7 @@ describe("SettingsPage layout", () => {
     show("remote-access")
 
     expect(
-      screen.getByRole("heading", { name: "Remote access", level: 2 }),
+      screen.getByRole("heading", { name: "Remote access", level: 1 }),
     ).toBeTruthy()
     const badge = await screen.findByTestId("gateway-worker-state")
     expect(badge.textContent).toBe("Disabled")

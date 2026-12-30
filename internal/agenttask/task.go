@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	Protocol = 1
+	Protocol        = 1
+	GuardedContinue = "continue-guarded"
 
 	TaskVariable   = "DEVSY_TASK"
 	AnswerVariable = "DEVSY_ANSWER"
@@ -57,12 +58,15 @@ type Request struct {
 	Agent          string   `json:"agent,omitempty"`
 	Task           string   `json:"task,omitempty"`
 	Command        string   `json:"command,omitempty"`
+	ResumeCommand  string   `json:"resumeCommand,omitempty"`
+	SessionFormat  string   `json:"sessionFormat,omitempty"`
 	Env            []string `json:"env,omitempty"`
 	WaitingExit    int      `json:"waitingExit,omitempty"`
 	LoginExit      int      `json:"loginExit,omitempty"`
 	LoginText      []string `json:"loginText,omitempty"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
 	Answer         string   `json:"answer,omitempty"`
+	QuestionID     string   `json:"questionId,omitempty"`
 	Replace        bool     `json:"replace,omitempty"`
 }
 
@@ -72,11 +76,19 @@ type State struct {
 	Agent          string     `json:"agent,omitempty"`
 	Task           string     `json:"task"`
 	Command        string     `json:"command"`
+	ResumeCommand  string     `json:"resumeCommand,omitempty"`
+	SessionFormat  string     `json:"sessionFormat,omitempty"`
+	SessionID      string     `json:"sessionId,omitempty"`
+	SessionOffset  int64      `json:"sessionOffset,omitempty"`
 	Dir            string     `json:"dir"`
 	Status         Status     `json:"status"`
 	Turn           int        `json:"turn"`
 	Answer         string     `json:"answer,omitempty"`
 	Question       string     `json:"question,omitempty"`
+	QuestionID     string     `json:"questionId,omitempty"`
+	Options        []string   `json:"options,omitempty"`
+	Asked          string     `json:"asked,omitempty"`
+	Message        string     `json:"message,omitempty"`
 	LastOutput     string     `json:"lastOutput,omitempty"`
 	Error          string     `json:"error,omitempty"`
 	ExitCode       *int       `json:"exitCode,omitempty"`
@@ -137,6 +149,9 @@ func (s Store) Load(name string) (*State, error) {
 	state := &State{}
 	if err := json.Unmarshal(raw, state); err != nil {
 		return nil, fmt.Errorf("read task %s: %w", name, err)
+	}
+	if state.Status == StatusWaiting && state.QuestionID == "" {
+		state.QuestionID = questionID(state)
 	}
 	return state, nil
 }
@@ -199,6 +214,9 @@ func (s Store) observe(state *State) {
 	}
 	state.LastOutput = lastLine(s.OutputPath(state.Name))
 	if state.Status != StatusRunning {
+		if state.Message != "" {
+			state.LastOutput = state.Message
+		}
 		return
 	}
 	if state.SupervisorPID == 0 {

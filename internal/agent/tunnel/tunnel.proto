@@ -34,6 +34,8 @@ service Tunnel {
 
 message StreamMountRequest {
   string mount = 1;
+  // Only send the files Devsy generated for the image build.
+  bool generatedOnly = 2;
 }
 
 message StopForwardPortRequest {

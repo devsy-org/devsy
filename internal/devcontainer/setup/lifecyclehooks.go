@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
@@ -207,7 +206,7 @@ func resolveLifecycleEnv(
 		)
 	}
 
-	env := mergeRemoteEnv(mergedConfig.RemoteEnv, probedEnv, remoteUser)
+	env := config.RemoteEnvironment(setupInfo, probedEnv)
 
 	// Resolve declared secrets from the host environment.
 	for name := range mergedConfig.Secrets {
@@ -462,18 +461,11 @@ func runWithWaitFor(
 	all []phaseHook,
 	waitFor LifecyclePhase,
 ) ([]phaseHook, error) {
-	if waitFor == PhaseInitializeCommand {
-		for _, ph := range all {
-			ph.params.recordAll(workspacelogs.InvocationDeferred, "")
-		}
-		return append([]phaseHook(nil), all...), nil
-	}
-
-	pastWaitFor := false
+	waitIndex := phaseIndex(waitFor)
 	var deferred []phaseHook
 
 	for i, ph := range all {
-		if pastWaitFor {
+		if phaseIndex(ph.phase) > waitIndex {
 			ph.params.recordAll(workspacelogs.InvocationDeferred, "")
 			deferred = append(deferred, ph)
 			continue
@@ -481,9 +473,6 @@ func runWithWaitFor(
 		if err := runPhaseHook(ph); err != nil {
 			recordNotReached(all[i+1:])
 			return nil, err
-		}
-		if ph.phase == waitFor {
-			pastWaitFor = true
 		}
 	}
 
@@ -681,7 +670,7 @@ func runSingleHookCommand(
 		name: p.env.remoteUser, current: currentUser.Username, path: p.env.remoteEnv["PATH"],
 	})
 
-	resolvedPath, err := exec.LookPath(args[0])
+	resolvedPath, err := p.env.commandPath(args, c, currentUser.Username)
 	if err != nil {
 		inv.record(workspacelogs.InvocationFailed, reasonCommandNotFound)
 		return fmt.Errorf("command not found: %s: %w", args[0], err)
@@ -746,28 +735,6 @@ func executeAndCapture(ctx context.Context, options executeCaptureOptions) error
 		options.key, result.Duration.Round(time.Millisecond), len(result.Stdout)+len(result.Stderr),
 	)
 	return nil
-}
-
-func mergeRemoteEnv(
-	remoteEnv map[string]*string,
-	probedEnv map[string]string,
-	remoteUser string,
-) map[string]string {
-	retEnv := map[string]string{}
-	maps.Copy(retEnv, probedEnv)
-
-	// Apply remoteEnv: nil means unset, non-nil means override.
-	for k, v := range remoteEnv {
-		if v == nil {
-			delete(retEnv, k)
-		} else {
-			retEnv[k] = *v
-		}
-	}
-
-	config.MergePATH(retEnv, remoteEnv, probedEnv, remoteUser)
-
-	return retEnv
 }
 
 type commandUser struct {

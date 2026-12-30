@@ -3,8 +3,10 @@ package kubernetes
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
 	corev1 "k8s.io/api/core/v1"
 )
@@ -50,6 +52,7 @@ func (k *KubernetesDriver) FindDevContainer(
 		Dockerless:             topology.dockerless,
 		ImageEntrypoint:        topology.imageEntrypoint,
 		LifecycleTopologyError: topology.err,
+		OutdatedBuilder:        topology.err == "" && outdatedBuilder(pod, containerInfo.Options),
 		State: config.ContainerDetailsState{
 			Status:    status,
 			StartedAt: startedAt,
@@ -58,6 +61,20 @@ func (k *KubernetesDriver) FindDevContainer(
 			Labels: topology.labels,
 		},
 	}, nil
+}
+
+// outdatedBuilder reports whether the pod is gone or going, and with it everything outside
+// the volumes, and would start again from the previous builder image.
+func outdatedBuilder(pod *corev1.Pod, options *driver.RunOptions) bool {
+	if options == nil || !options.Dockerless ||
+		!strings.HasPrefix(options.Entrypoint, config.PreviousDockerlessDir+"/") {
+		return false
+	}
+	if pod == nil {
+		return true
+	}
+	state := classifyPod(pod)
+	return state == podTerminal || state == podTerminating
 }
 
 type topologyDescription struct {

@@ -1,0 +1,181 @@
+---
+title: "Background agents"
+sidebar_label: "Background agents"
+---
+
+Start a coding agent in a running workspace and return later to check its
+progress. The agent keeps working after you close the terminal or lose the
+connection.
+
+<Callout type="warn" title="Experimental">
+These commands are experimental. Other tools can depend on `start`, `status`,
+`answer`, `diff` and `keep` as listed in
+[Use Devsy from another tool](../automate-and-build/use-from-other-tools). The rest can change between releases.
+</Callout>
+
+## Start a task
+
+```sh
+devsy agent start my-workspace --name fix --task "Fix the login redirect" \
+  --agent claude --pass-env ANTHROPIC_API_KEY
+```
+
+`--agent` takes a built-in name (`claude`, `codex`, `copilot`, `gemini`,
+`opencode`) or `name=command` for any other command. The agent must be installed
+in the workspace. `--pass-env` hands a variable from your machine to the agent;
+its value is not saved and is masked in the output.
+
+To keep the key out of the workspace and restrict what the agent can reach, see
+[Limit what an agent can reach](./limit-a-workspace).
+
+The work happens on the machine that hosts the workspace. Your computer must
+stay awake for a local workspace. A remote workspace can keep working when you
+close your laptop.
+
+While an agent works, the workspace's inactivity timeout does not stop it, and
+`devsy workspace prune --expired` skips it. A cloud machine that shuts itself
+down when idle also waits for a working agent, for at most 12 hours.
+
+## Check on it
+
+Run `devsy inbox` to see questions and problems first, then changes to review
+and work in progress. Limit the list to one workspace with `devsy inbox my-workspace`
+or to one group with `--group waiting`, `--group review` or `--group working`.
+An earlier question stays visible even after a newer task starts. An older edit
+doesn't: the folder may have changed since that task finished. Check any workspace
+listed under **Not checked** separately. [JSON and MCP results](../automate-and-build/use-from-other-tools#find-agent-tasks).
+
+```sh
+devsy agent status                       # every running workspace
+devsy agent logs my-workspace --follow   # output, through lost connections
+devsy agent logs my-workspace --tail 50  # last 50 lines (1.38.0 or later)
+devsy agent wait my-workspace            # returns when the agent stops
+```
+
+| State | Meaning |
+| --- | --- |
+| `running` | The agent is working |
+| `done` | The agent finished |
+| `waiting` | The agent asked a question |
+| `no_login` | The agent is not signed in |
+| `failed` | The agent ended with an error or ran out of time |
+| `stopped` | You stopped it |
+| `interrupted` | The workspace stopped or restarted while the agent worked |
+
+## Questions
+
+Questions need Devsy 1.38.0 or later, which is in beta until it is released.
+
+A built-in agent is told that nobody can answer while it works, and that it may
+stop and ask when it cannot continue without your decision. When it does, the
+task reads `waiting`, with the question and sometimes a few choices. Reply with
+one of them or in your own words. The app shows them in the **Inbox**.
+
+This depends on the model following that instruction. An agent that asks in
+ordinary words instead shows as `done`, and your reply still continues its
+session. Your own command asks by exiting with the status you give as
+`--waiting-exit`, and its last output line is the question.
+
+## Answer, continue, stop
+
+```sh
+devsy agent answer my-workspace "Use the second approach"
+devsy agent resume my-workspace
+devsy agent stop my-workspace
+```
+
+To drop a question without answering it, use `devsy agent stop`, or
+**Dismiss** in the app. `discard` also drops it. Only one task in a folder can
+work at a time, so wait for the running task before you answer another.
+
+`answer` also gives a finished agent a follow-up instruction. `resume` runs an
+interrupted, stopped or failed task again in the same folder. Edits made before
+the interruption are still there. If an answer turn fails, sign in or pass the
+missing environment variables and run `resume`. It retries the saved answer.
+If the agent stopped before finishing, it may already have seen that answer.
+
+A task started by an earlier version of Devsy has no session to continue, so a
+reply runs its agent from the start again.
+
+A built-in agent continues its own session, so it remembers the task and what it
+did. Agents keep sessions in the workspace's home folder. If that folder was
+erased, for example by a rebuild, or the first run stopped at sign-in, the agent
+starts a new session with the task, your reply and the edits still in the folder. Your own command runs again with
+your reply in `DEVSY_ANSWER`.
+
+## Review the change
+
+The agent works in the workspace's own folder, so its changes are already where
+you would expect them.
+
+```sh
+devsy agent diff my-workspace fix --stat
+devsy agent review my-workspace fix --result-format text
+```
+
+Read the diff, then set `review_id` to the printed Review ID. If someone edits the files or the task runs again, review it again. Diffs over 200 KiB have no review ID. Plain `keep` without the flag still takes the current files.
+
+```sh
+devsy agent keep my-workspace fix --review-id="$review_id" --branch agent/login-fix
+```
+
+`keep` marks the result as kept and records it as one commit. With `--branch` it
+also makes a branch from that commit, without checking it out, so your folder
+stays as it is.
+
+For a workspace on a remote machine or created from a Git address, `keep`
+brings the branch back to your computer. Run `keep` in a repository that
+holds the commit the task started from, or use `--source` to name a local
+repository. Devsy does not check out the branch or overwrite an existing one.
+
+In Devsy 1.36.0 and later, if you omit `--source` and the current folder
+does not have the task's starting commit, Devsy saves the branch in its
+own repository for the workspace's origin. It prints a `devsy branch merge`
+command that uses that repository.
+
+To add the branch to a shared branch only when the project's checks pass, hand
+it to [`devsy branch merge`](./land-agent-results):
+
+```sh
+devsy branch merge agent/login-fix --into team/release
+```
+
+`discard` returns the folder to how it was when the task started, including
+your own uncommitted work from that moment. The discarded result stays
+recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`.
+
+To discard only the change you reviewed, use the ID from `agent review`:
+
+```sh
+devsy agent discard my-workspace fix --review-id=<review-id>
+```
+
+If the task runs again or the files change, review the change again. If the
+workspace helper is too old to check the ID, run `devsy workspace up my-workspace`
+to update it. Do not drop the flag to get past either error. Plain `discard`
+without the flag still discards the current changes.
+
+## In the desktop app
+
+In Devsy 1.36.0 and later, open a running workspace and select **Activity**. Under **Background agents**, select **New task**, choose an agent that is already signed in inside the workspace, enter the task and select **Start task**.
+
+To check setup before starting, turn on **Require a successful setup run** and choose a retained run for this workspace. The picker shows the run ID, when it started, the start command result and whether its output was captured. Devsy checks the exact run, including deferred hooks. A running workspace or a successful start command alone does not mean setup passed. If Devsy refuses the start, your draft and selection stay in the form. You can choose a different run or turn off the requirement yourself. Devsy never switches runs or tries again without the requirement.
+
+**Inbox** lists active tasks under **Working**, all outstanding questions under **Waiting on you**, and changes you can review under **Ready to review**. You can use **Watch output** for a running task. To reply to a question, select one of its choices, or enter your answer and select **Send**. If another task is running in the workspace, wait for it to finish or stop it before replying.
+
+If a workspace cannot be reached, **Inbox** keeps its cached tasks visible as **Last known state**. Select **Refresh** to try again. Answers and task decisions stay unavailable until the task is current again. Review its latest question or changes before acting.
+
+If the app cannot refresh the task list, **Inbox** shows a warning instead of treating an empty list as current. Select **Retry** to check again. A workspace update can make that workspace's tasks current while the warning remains; a successful full refresh clears it.
+
+To narrow **Inbox**, type part of a workspace name, question, error or task in the search box, or select one group: **Waiting on you**, **Ready to review**, **Working** or **Coming up**. The numbers on the group buttons and in the sidebar still count everything, and a filtered group shows how many of its items match. Select **All** to see every group again, or **Clear filters** when nothing matches. Filters reset when you switch context or leave **Inbox**.
+
+Select **Review changes** in **Inbox**. Focus moves to the task, workspace and turn you are reviewing. Read the diff before choosing **Keep** or **Discard**. **Back to queue** returns to the row without acting. Filtering the row out closes its review. On **Activity**, use **Keep changes** or **Discard** after reviewing.
+
+If the changes have moved on or the action fails, review them again. Desktop cannot keep or discard a change if the review is incomplete, too large, or the workspace helper does not support reviewed decisions. Update Devsy or review the full change outside Desktop. Discarding also undoes edits you made in the workspace folder after the task started.
+
+On **Activity**, a task marked **last known state** stays visible, but its actions are disabled. Select **Refresh** to check the workspace. If the task changes while you are reviewing it, check its new question or diff before acting. Devsy clears outdated replies and closes old discard confirmations.
+
+On systems that support notifications, the app can notify you when a task finishes or needs an answer while the app is in the background. To turn these off, set **Workspace Notifications** to **Off** under **Settings > Notifications**. When you quit the app, notifications stop. The agent keeps working, and the app shows the result next time you open it.
+
+To run several agents on the same task and pick the best result, use
+[`devsy agent compare`](./compare-coding-agents).

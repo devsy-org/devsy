@@ -23,6 +23,7 @@ func NewContainerCmd(flags *flags.GlobalFlags) *cobra.Command {
 	containerCmd.AddCommand(NewPostAttachCmd(flags))
 	containerCmd.AddCommand(NewSetupLogsCmd(flags))
 	containerCmd.AddCommand(NewDaemonCmd())
+	containerCmd.AddCommand(NewDockerlessStartCmd())
 	containerCmd.AddCommand(NewVSCodeAsyncCmd())
 	for _, b := range browserIDEs {
 		containerCmd.AddCommand(newBrowserAsyncCmd(b))

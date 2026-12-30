@@ -13,6 +13,7 @@ from devsy_sdk import Client, DevsyError, ErrorCode, ExitError
 BINARY = os.environ.get("DEVSY_SDK_E2E_BINARY")
 NAME = "sdk-py-e2e"
 OTHER = f"{NAME}-untrusted"
+ASKING = f"{NAME}-question"
 IMAGE = '"image":"mcr.microsoft.com/devcontainers/base:ubuntu"'
 
 
@@ -21,7 +22,7 @@ def client() -> Iterator[Client]:
     assert BINARY
     client = Client(binary=BINARY)
     yield client
-    for name in (NAME, OTHER):
+    for name in (NAME, OTHER, ASKING):
         with contextlib.suppress(DevsyError):
             client.delete(name, force=True)
 
@@ -101,3 +102,42 @@ def test_workspace_lifecycle(client: Client, tmp_path: Path) -> None:
         client.exec(NAME, ["sleep", "60"], timeout=2)
     client.delete(NAME)
     shutil.rmtree(back)
+
+
+@pytest.mark.skipif(not BINARY, reason="DEVSY_SDK_E2E_BINARY is not set")
+def test_agent_question(client: Client, tmp_path: Path) -> None:
+    task = "asker"
+    client.create(ASKING, project(tmp_path / "project"))
+    client.exec(
+        ASKING,
+        [
+            "sh",
+            "-c",
+            "git init -q && git add -A && "
+            "git -c user.name=e2e -c user.email=e2e@example.com commit -qm start",
+        ],
+    )
+
+    client.agent_start(
+        ASKING,
+        "write the answer",
+        f"{task}=if [ \"$DEVSY_TURN\" = 1 ]; then echo 'Which?'; exit 9; fi; "
+        'test "$DEVSY_ANSWER" = b && echo "$DEVSY_ANSWER" > answer.txt',
+        name=task,
+        waiting_exit=9,
+    )
+    asked = client.agent_wait(ASKING, task)
+    assert (asked.status, asked.turn, asked.exit_code) == ("waiting", 1, 9)
+    assert asked.question == "Which?"
+    assert asked.question_id
+
+    with pytest.raises(DevsyError, match="no longer asking question"):
+        client.agent_answer(
+            ASKING, "b", name=task, question_id=f"{asked.question_id}-stale"
+        )
+    assert client.agent_wait(ASKING, task).turn == 1
+    client.agent_answer(ASKING, "b", name=task, question_id=asked.question_id)
+    done = client.agent_wait(ASKING, task)
+    assert (done.status, done.turn, done.exit_code) == ("done", 2, 0)
+    with pytest.raises(DevsyError, match="no longer asking question"):
+        client.agent_answer(ASKING, "b", name=task, question_id=asked.question_id)

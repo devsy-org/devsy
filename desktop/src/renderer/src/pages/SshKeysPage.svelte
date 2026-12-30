@@ -1,10 +1,10 @@
 <script lang="ts">
+import PageLayout from "$lib/components/layout/PageLayout.svelte"
 import { KeyRound, Copy, Plus, ShieldCheck, ShieldAlert } from "@lucide/svelte"
-import { onMount } from "svelte"
+import { onMount, tick } from "svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import { Label } from "$lib/components/ui/label/index.js"
-import { Separator } from "$lib/components/ui/separator/index.js"
 import * as Select from "$lib/components/ui/select/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import { ScrollArea } from "$lib/components/ui/scroll-area/index.js"
@@ -15,6 +15,9 @@ import type { SshKeyInfo } from "$lib/types/index.js"
 
 let keys = $state<SshKeyInfo[]>([])
 let loading = $state(true)
+let loadError = $state("")
+let nameInput: HTMLInputElement | null = $state(null)
+let opener: HTMLElement | null = null
 
 let showGenerate = $state(false)
 let newKeyName = $state("")
@@ -31,16 +34,33 @@ onMount(async () => {
 
 async function loadKeys() {
   loading = true
+  loadError = ""
   try {
     keys = await sshKeyList()
-  } catch {
-    keys = []
+  } catch (err) {
+    loadError = err instanceof Error ? err.message : String(err)
   } finally {
     loading = false
   }
 }
 
-async function handleGenerate() {
+async function openGenerate() {
+  opener = document.activeElement as HTMLElement | null
+  showGenerate = true
+  await tick()
+  nameInput?.focus()
+}
+
+async function closeGenerate() {
+  showGenerate = false
+  generateError = ""
+  await tick()
+  if (opener?.isConnected) opener.focus()
+}
+
+async function handleGenerate(event: SubmitEvent) {
+  event.preventDefault()
+  if (generating) return
   if (!newKeyName.trim()) {
     generateError = "Key name is required"
     return
@@ -61,9 +81,9 @@ async function handleGenerate() {
     })
     keys = [...keys, key].sort((a, b) => a.name.localeCompare(b.name))
     toasts.success(`Generated SSH key: ${key.name}`)
-    showGenerate = false
     newKeyName = ""
     newKeyComment = ""
+    await closeGenerate()
   } catch (err) {
     generateError = err instanceof Error ? err.message : String(err)
   } finally {
@@ -85,37 +105,37 @@ async function copyPublicKey(key: SshKeyInfo) {
 }
 </script>
 
-<div class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h1 class="text-2xl font-bold">SSH Keys</h1>
-    <Button onclick={() => { showGenerate = !showGenerate }}>
-      <Plus class="mr-1 h-4 w-4" />
-      Generate Key
+<PageLayout title="SSH keys" description="Keys in ~/.ssh on this computer.">
+  {#snippet actions()}
+    <Button aria-expanded={showGenerate} onclick={() => (showGenerate ? closeGenerate() : openGenerate())}>
+      <Plus class="mr-2 h-4 w-4" />
+      Generate key
     </Button>
-  </div>
+  {/snippet}
 
   {#if showGenerate}
-    <div class="rounded-lg border bg-card p-4 shadow-sm space-y-4">
-      <h2 class="text-lg font-semibold">Generate New SSH Key</h2>
+    <form class="rounded-lg border bg-card p-4 shadow-sm space-y-4" onsubmit={handleGenerate}>
+      <h2 class="text-lg font-semibold">Generate new SSH key</h2>
 
       {#if generateError}
-        <div class="rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
+        <div class="rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive" role="alert">
           {generateError}
         </div>
       {/if}
 
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="space-y-2">
-          <Label for="ssh-key-name">Key Name</Label>
+          <Label for="ssh-key-name">Key name</Label>
           <Input
             id="ssh-key-name"
+            bind:ref={nameInput}
             placeholder="e.g. devsy-aws"
             value={newKeyName}
             oninput={(e) => (newKeyName = e.currentTarget.value)}
           />
         </div>
         <div class="space-y-2">
-          <Label for="ssh-key-type">Key Type</Label>
+          <Label for="ssh-key-type">Key type</Label>
           <Select.Root type="single" bind:value={newKeyType}>
             <Select.Trigger id="ssh-key-type" class="w-full">
               <span>
@@ -142,29 +162,36 @@ async function copyPublicKey(key: SshKeyInfo) {
       </div>
 
       <div class="flex gap-2">
-        <Button onclick={handleGenerate} disabled={generating}>
+        <Button type="submit" disabled={generating}>
           {generating ? "Generating..." : "Generate"}
         </Button>
-        <Button variant="outline" onclick={() => { showGenerate = false; generateError = "" }}>
+        <Button variant="outline" onclick={closeGenerate}>
           Cancel
         </Button>
       </div>
-    </div>
+    </form>
   {/if}
 
-  <Separator />
-
   {#if loading}
-    <div class="space-y-3">
+    <div class="space-y-3" role="status">
+      <span class="sr-only">Loading SSH keys</span>
       {#each Array(2) as _}
         <CardSkeleton />
       {/each}
+    </div>
+  {:else if loadError}
+    <div class="space-y-3">
+      <div class="rounded-md border border-destructive/40 bg-destructive/5 p-4" role="alert">
+        <p class="text-sm font-medium">Could not load SSH keys</p>
+        <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">{loadError}</p>
+      </div>
+      <Button variant="outline" onclick={loadKeys}>Retry</Button>
     </div>
   {:else if keys.length === 0}
     <div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
       <KeyRound class="h-10 w-10 text-muted-foreground" />
       <p class="text-muted-foreground">No SSH keys found in ~/.ssh</p>
-      <Button onclick={() => { showGenerate = true }}>Generate your first key</Button>
+      <Button onclick={openGenerate}>Generate your first key</Button>
     </div>
   {:else}
     <ScrollArea class="rounded-md border">
@@ -204,7 +231,7 @@ async function copyPublicKey(key: SshKeyInfo) {
               onclick={() => copyPublicKey(key)}
             >
               <Copy class="mr-1 h-3 w-3" />
-              {copiedKey === key.name ? "Copied!" : "Copy Public Key"}
+              {copiedKey === key.name ? "Copied!" : "Copy public key"}
             </Button>
           </div>
         {/each}
@@ -212,4 +239,4 @@ async function copyPublicKey(key: SshKeyInfo) {
     </ScrollArea>
 
   {/if}
-</div>
+</PageLayout>

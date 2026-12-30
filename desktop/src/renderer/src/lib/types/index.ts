@@ -44,9 +44,11 @@ export interface Workspace {
   expiresAt?: string
   onExpiry?: OnExpiry
   imported?: boolean
+  setupFailure?: import("$shared/workspace-logs.js").LatestHookFailure
   devContainerFeatures?: string
   context?: string
   status?: string
+  statusError?: string
   displayName?: string
   effectiveDisplayName?: string
   sshHostAlias?: string

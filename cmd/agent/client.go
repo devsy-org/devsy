@@ -17,6 +17,7 @@ import (
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/exitcode"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -43,6 +44,7 @@ type client struct {
 	flags      *flags.GlobalFlags
 	context    string
 	workspaces executor
+	setup      cliflags.SetupGate
 	helper     string
 }
 
@@ -97,11 +99,20 @@ func (c *client) raw(ctx context.Context, request call, stdout io.Writer) error 
 	var stderr bytes.Buffer
 	err := c.workspaces.Exec(ctx, request.workspace, batch.Streams{
 		Script: c.script(request), Stdout: stdout, Stderr: &stderr,
+		SetupRun: c.setup.Run, SetupTimeout: c.setup.Timeout,
 	})
 	if err == nil {
 		return nil
 	}
-	return explain(request.workspace, strings.TrimSpace(stderr.String()), err)
+	text := strings.TrimSpace(stderr.String())
+	if c.setup.Run != "" && text != "" {
+		return fmt.Errorf(
+			"start with required setup: %s: %v",
+			batch.Printable(lastLines(text, 3)),
+			err,
+		)
+	}
+	return explain(request.workspace, text, err)
 }
 
 func explain(workspace, text string, err error) error {
@@ -145,7 +156,7 @@ func (c *client) call(
 	workspace, stdin string,
 	args ...string,
 ) (*agenttask.Reply, error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	ctx, cancel := context.WithTimeout(ctx, callTimeout+c.setup.Timeout)
 	defer cancel()
 	var stdout bytes.Buffer
 	execErr := c.raw(ctx, call{workspace: workspace, stdin: stdin, args: args}, &stdout)
@@ -161,11 +172,21 @@ func (c *client) request(
 	workspace, verb string,
 	request agenttask.Request,
 ) (*agenttask.State, error) {
+	if verb == "continue" && request.QuestionID != "" {
+		verb = agenttask.GuardedContinue
+	}
 	encoded, err := agenttask.EncodeRequest(request)
 	if err != nil {
 		return nil, err
 	}
 	reply, err := c.call(ctx, workspace, encoded, verb)
+	if verb == agenttask.GuardedContinue && errors.Is(err, agenttask.ErrNoReply) {
+		return nil, fmt.Errorf(
+			"%w; run 'devsy workspace up %s' to update it",
+			errOldHelper,
+			workspace,
+		)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -187,6 +208,46 @@ func (c *client) named(
 	return reply.State, nil
 }
 
+func (c *client) discard(ctx context.Context, ref TaskRef, reviewID string) error {
+	var state *agenttask.State
+	var err error
+	if reviewID == "" {
+		state, err = c.named(ctx, ref.Workspace, "discard", ref.Name)
+	} else {
+		state, err = c.discardReviewed(ctx, ref, reviewID)
+	}
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(os.Stderr,
+		"The discarded result can be recovered inside the workspace from %s\n",
+		agenttask.DiscardedRef(state.Name))
+	return c.print(os.Stdout, []View{{Workspace: ref.Workspace, State: state}})
+}
+
+func (c *client) discardReviewed(
+	ctx context.Context,
+	ref TaskRef,
+	reviewID string,
+) (*agenttask.State, error) {
+	reply, err := c.call(ctx, ref.Workspace, "", agenttask.GuardedDiscard,
+		ref.Name, names.FlagValue(names.ReviewID, reviewID))
+	if errors.Is(err, agenttask.ErrNoReply) {
+		return nil, fmt.Errorf(
+			"%w; run 'devsy workspace up %s' to update it",
+			errOldHelper,
+			ref.Workspace,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if reply.State == nil || reply.State.Name != ref.Name || !reply.State.Discarded {
+		return nil, errors.New("workspace did not confirm discard for the requested task")
+	}
+	return reply.State, nil
+}
+
 func (c *client) list(ctx context.Context, workspace string) ([]*agenttask.State, error) {
 	reply, err := c.call(ctx, workspace, "", "status")
 	if err != nil {
@@ -204,6 +265,7 @@ type follower struct {
 	name      string
 	out       io.Writer
 	untilDone bool
+	retry     bool
 	offset    int64
 	delay     time.Duration
 	warned    bool
@@ -215,10 +277,17 @@ func (c *client) follow(
 	out io.Writer,
 	untilDone bool,
 ) (*agenttask.State, error) {
-	f := &follower{
+	return c.follower(target, out, untilDone).run(ctx)
+}
+
+func (c *client) follower(target [2]string, out io.Writer, untilDone bool) *follower {
+	return &follower{
 		client: c, workspace: target[0], name: target[1],
 		out: out, untilDone: untilDone, delay: retryFirst,
 	}
+}
+
+func (f *follower) run(ctx context.Context) (*agenttask.State, error) {
 	for {
 		state, err := f.step(ctx)
 		if !errors.Is(err, errMore) {
@@ -252,7 +321,9 @@ func (f *follower) step(ctx context.Context) (*agenttask.State, error) {
 	f.delay, f.warned = retryFirst, false
 	poll := reply.Poll
 	f.name, f.offset = poll.State.Name, poll.Offset
-	if f.out != nil {
+	if f.out == nil {
+		f.offset = poll.State.OutputBytes
+	} else {
 		_, _ = f.out.Write(poll.Data)
 	}
 	if poll.State.OutputBytes > f.offset || (f.untilDone && poll.State.Active()) {
@@ -262,7 +333,7 @@ func (f *follower) step(ctx context.Context) (*agenttask.State, error) {
 }
 
 func (f *follower) lost(ctx context.Context, err error) error {
-	if !f.untilDone || !retryable(err) {
+	if (!f.untilDone && !f.retry) || !retryable(err) {
 		return err
 	}
 	if !f.warned {

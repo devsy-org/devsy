@@ -213,8 +213,6 @@ func (r *runner) runDockerCompose(
 	return r.finalizeComposeContainer(ctx, runParams, project, containerDetails)
 }
 
-// loadComposeProject loads the docker compose project and resolves its
-// project name (see resolveComposeProjectName).
 func (r *runner) loadComposeProject(
 	ctx context.Context,
 	composeHelper *compose.ComposeHelper,
@@ -222,21 +220,15 @@ func (r *runner) loadComposeProject(
 	projFiles composeProjectFiles,
 ) (*composetypes.Project, error) {
 	log.Debugf("Loading docker compose project %+v", projFiles.composeFiles)
-	project, err := compose.LoadDockerComposeProjectWithEnv(
-		ctx,
-		projFiles.composeFiles,
-		projFiles.envFiles,
-		r.wslgSnapshot.Environment(),
-	)
+	project, err := compose.LoadProject(ctx, compose.ProjectLoadOptions{
+		Files:        projFiles.composeFiles,
+		EnvFiles:     projFiles.envFiles,
+		WSLgEnv:      r.wslgSnapshot.Environment(),
+		FallbackName: composeHelper.SanitizeProjectName(r.id),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("load docker compose project: %w", err)
 	}
-
-	name, err := r.resolveComposeProjectName(composeHelper, project, projFiles)
-	if err != nil {
-		return nil, fmt.Errorf("resolve compose project name: %w", err)
-	}
-	project.Name = name
 	log.Debugf("Loaded project %s", project.Name)
 
 	if err := validateRunServices(parsedConfig.Config.RunServices, project); err != nil {
@@ -244,48 +236,6 @@ func (r *runner) loadComposeProject(
 	}
 
 	return project, nil
-}
-
-// resolveComposeProjectName trusts compose-go's own resolved project.Name
-// when the user named the project explicitly (shell env, .env file, or a
-// compose file's top-level "name"); otherwise it substitutes the sanitized
-// random runner id for compose-go's directory-basename default. It never
-// consults devcontainer.json's "name", which is a UI display name per the
-// Dev Containers spec, not a compose project name.
-func (r *runner) resolveComposeProjectName(
-	composeHelper *compose.ComposeHelper,
-	project *composetypes.Project,
-	projFiles composeProjectFiles,
-) (string, error) {
-	named, err := hasExplicitComposeProjectName(projFiles)
-	if err != nil {
-		return "", err
-	}
-	if named {
-		return project.Name, nil
-	}
-	return composeHelper.SanitizeProjectName(r.id), nil
-}
-
-// hasExplicitComposeProjectName reports whether the user named the compose
-// project via the shell, a .env file, or a compose file's top-level "name",
-// mirroring compose-go's own precedence: a present (even empty) shell
-// COMPOSE_PROJECT_NAME wins or loses on its own and blocks .env files.
-func hasExplicitComposeProjectName(projFiles composeProjectFiles) (bool, error) {
-	if shellValue, ok := os.LookupEnv(compose.ComposeProjectNameEnv); ok {
-		if shellValue != "" {
-			return true, nil
-		}
-		return compose.ComposeFilesDeclareName(projFiles.composeFiles)
-	}
-	envName, err := compose.ProjectNameFromEnvFiles(projFiles.envFiles)
-	if err != nil {
-		return false, err
-	}
-	if envName != "" {
-		return true, nil
-	}
-	return compose.ComposeFilesDeclareName(projFiles.composeFiles)
 }
 
 // composeContainerParams groups the inputs for ensuring a running compose dev
@@ -611,62 +561,64 @@ type existingProjectParams struct {
 	recreate      bool
 }
 
-// tryStartExistingProject attempts to bring up the dev container from project
-// files discovered for an existing compose project, avoiding a full rebuild. It
-// returns the (possibly updated) container details and whether the project was
-// started. A false return means the caller should fall back to startContainer.
 func (r *runner) tryStartExistingProject(
 	ctx context.Context,
 	params *existingProjectParams,
 ) (*config.ContainerDetails, bool) {
-	composeHelper := params.composeHelper
-	project := params.project
-	containerDetails := params.container
-
-	existingProjectFiles, err := composeHelper.FindProjectFiles(ctx, project.Name)
+	if params.recreate {
+		return params.container, false
+	}
+	invocation, err := existingComposeInvocation(ctx, params)
 	if err != nil {
-		log.Debugf("could not find persisted compose project files: %v", err)
-		return containerDetails, false
+		log.Debugf("could not resolve the existing compose invocation: %v", err)
+		return params.container, false
 	}
-	if len(existingProjectFiles) == 0 || params.recreate {
-		return containerDetails, false
-	}
-
-	log.Debugf("Found existing project files: %s", existingProjectFiles)
-	if !allProjectFilesExist(existingProjectFiles) {
-		// A referenced file is gone, so `compose up -f <missing>` would only
-		// fail; rebuild from scratch instead.
-		return containerDetails, false
+	if invocation == nil {
+		return params.container, false
 	}
 
-	// The project files are present, so `up` can reuse them. If it fails, the
-	// caller falls back to rebuilding.
-	details, err := r.composeUpExistingProject(ctx, params, existingProjectFiles)
+	details, err := r.composeUpExistingProject(ctx, params, invocation)
 	if err != nil || details == nil {
-		// Compose failed, or reported success but the dev container is not
-		// present; fall back to a full start rather than finalizing nil.
-		return containerDetails, false
+		return params.container, false
 	}
 
 	return details, true
 }
 
-// composeUpExistingProject runs "compose up" using the persisted project files
-// and returns the resulting dev container details.
+func existingComposeInvocation(
+	ctx context.Context,
+	params *existingProjectParams,
+) (*savedComposeInvocation, error) {
+	projectName := params.project.Name
+	invocation, found, err := persistedComposeInvocationArgs(params.container, projectName)
+	if found || err != nil {
+		return invocation, err
+	}
+
+	files, err := params.composeHelper.FindProjectFiles(ctx, projectName)
+	if err != nil || len(files) == 0 || !allProjectFilesExist(files) {
+		return nil, err
+	}
+	args := make([]string, 0, len(files)*2)
+	for _, file := range files {
+		args = append(args, "-f", file)
+	}
+	return &savedComposeInvocation{Args: args}, nil
+}
+
 func (r *runner) composeUpExistingProject(
 	ctx context.Context,
 	params *existingProjectParams,
-	existingProjectFiles []string,
+	invocation *savedComposeInvocation,
 ) (*config.ContainerDetails, error) {
 	upArgs := []string{composeProjectNameFlag, params.project.Name}
-	for _, projectFile := range existingProjectFiles {
-		upArgs = append(upArgs, "-f", projectFile)
-	}
+	upArgs = append(upArgs, invocation.Args...)
 	upArgs = append(upArgs, "up", "-d")
 	upArgs = r.onlyRunServices(upArgs, params.parsedConfig)
 
 	writer := log.Writer(log.LevelInfo)
-	if err := params.composeHelper.RunWithOutput(
+	helper := replayComposeEnvironment(params.composeHelper, invocation.WSLgEnv)
+	if err := helper.RunWithOutput(
 		ctx,
 		upArgs,
 		docker.Streams{Stdout: writer, Stderr: writer},
@@ -718,7 +670,10 @@ func validateRunServices(runServices []string, project *composetypes.Project) er
 	}
 	var invalid []string
 	for _, svc := range runServices {
-		if _, ok := project.Services[svc]; !ok {
+		if _, active := project.Services[svc]; active {
+			continue
+		}
+		if _, profiled := project.DisabledServices[svc]; !profiled {
 			invalid = append(invalid, svc)
 		}
 	}
@@ -1210,7 +1165,7 @@ func overlayRawMetadata(
 		return raw
 	}
 	raw = append([]*config.ImageMetadata(nil), raw...)
-	raw[0] = metadata.DevContainerConfigToImageMetadata(overlay)
+	raw[0] = overlayRuntimeMetadata(overlay)
 	return raw
 }
 
@@ -1231,7 +1186,7 @@ func mergeImageMetadataConfig(
 		imageMetadata = &config.ImageMetadataConfig{}
 	}
 	if overlay != nil {
-		config.AddConfigToImageMetadata(overlay, imageMetadata)
+		prependOverlayMetadata(overlay, imageMetadata)
 	}
 
 	mergedConfig, err := config.MergeConfiguration(parsedConfig.Config, imageMetadata.Config)

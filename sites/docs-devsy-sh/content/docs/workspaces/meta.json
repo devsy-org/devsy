@@ -1,0 +1,19 @@
+{
+  "title": "Workspaces",
+  "pages": [
+    "create-a-workspace",
+    "connect-to-a-workspace",
+    "desktop-app",
+    "stop-and-delete-a-workspace",
+    "devcontainer-json",
+    "workspace-trust",
+    "credentials",
+    "secrets",
+    "dotfiles-in-a-workspace",
+    "devcontainer-overlay",
+    "inactivity-timeout",
+    "share-a-workspace-over-ssh",
+    "move-a-workspace",
+    "workspace-snapshots"
+  ]
+}

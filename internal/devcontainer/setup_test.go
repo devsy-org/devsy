@@ -755,6 +755,13 @@ func TestExecSetupSSHServerArgvActivityRetainsCallerCancellation(t *testing.T) {
 	}
 }
 
+func TestBuildSetupCommandForwardsDotfilesTargetPath(t *testing.T) {
+	r := setupSSHArgvRunner(&mockDriver{})
+	r.workspaceConfig.CLIOptions.DotfilesTargetPath = "~/my dotfiles"
+	command := r.buildSetupCommand("setup info", "workspace info", devsyFiles, nil)
+	assert.Contains(t, command, "--dotfiles-target-path '~/my dotfiles'")
+}
+
 func TestBuildSetupCommandKeepsQuotedAgentPath(t *testing.T) {
 	r := setupSSHArgvRunner(&mockDriver{})
 	command := r.buildSetupCommand("setup info", "workspace info", devsyFiles, nil)

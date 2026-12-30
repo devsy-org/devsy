@@ -361,6 +361,9 @@ export const desktopLogLevel = writable<LogLevel>("info")
 export const cliCaptureLogLevel = writable<LogLevel>("info")
 export const appImageIntegrationPromptDismissed = writable(false)
 export const sendUsageData = writable<boolean>(true)
+export const showWslWorkspaces = writable<boolean>(false)
+export const wslDistribution = writable<string>("")
+export const wslDevsyPath = writable<string>("")
 export const startupStatus = writable<StartupStatus | null>(null)
 
 let desktopSettingsQueue: Promise<unknown> = Promise.resolve()
@@ -376,6 +379,9 @@ function applyAppSettingsState(state: AppSettingsState): void {
     state.settings.appImageIntegrationPromptDismissed,
   )
   sendUsageData.set(state.settings.sendUsageData)
+  showWslWorkspaces.set(state.settings.showWslWorkspaces)
+  wslDistribution.set(state.settings.wslDistribution)
+  wslDevsyPath.set(state.settings.wslDevsyPath)
   startupStatus.set(state.startup)
 }
 

@@ -6,6 +6,7 @@ import type { Machine } from "$lib/types/index.js"
 
 export const machines = writable<Machine[]>([])
 export const machinesLoading = writable(true)
+export const machinesLoadError = writable<string | undefined>(undefined)
 
 let unlisten: UnlistenFn | null = null
 let pollInterval: ReturnType<typeof setInterval> | null = null
@@ -25,7 +26,8 @@ export async function initMachines() {
   }
 
   try {
-    unlisten = await onMachinesChanged((updated) => {
+    unlisten = await onMachinesChanged((updated, loadError) => {
+      machinesLoadError.set(loadError)
       machines.set(updated)
       fetchStatuses(updated)
     })

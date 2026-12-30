@@ -1,7 +1,14 @@
 import { createReadStream } from "node:fs"
 import { stat } from "node:fs/promises"
+import { resolve } from "node:path"
 import { Readable } from "node:stream"
 import { DevsyError, ErrorCode, ExitError } from "./errors.ts"
+import {
+  type AgentInboxOptions,
+  type AgentInboxResult,
+  inboxArgs,
+  parseAgentInbox,
+} from "./inbox.ts"
 import {
   type Input,
   type Invocation,
@@ -9,6 +16,12 @@ import {
   run,
   type Sink,
 } from "./process.ts"
+import {
+  parseSetupVerdict,
+  type SetupStatusOptions,
+  type SetupVerdict,
+  setupStatusArgs,
+} from "./setup.ts"
 import { pack, type Received, receive } from "./tar.ts"
 
 export interface ClientOptions {
@@ -21,6 +34,10 @@ export interface ClientOptions {
 
 export interface CallOptions {
   signal?: AbortSignal
+}
+
+export interface PoolWaitOptions extends CallOptions {
+  timeoutMs?: number
 }
 
 export interface UpOptions extends CallOptions {
@@ -37,6 +54,21 @@ export interface CreateOptions extends UpOptions {
   env?: Record<string, string>
   expiresAfterSeconds?: number
   deleteOnExpiry?: boolean
+}
+
+export interface ForkOptions extends CallOptions {
+  source: string
+  id: string
+  provider: string
+  folder: string
+  commit: string
+}
+
+export interface ForkResult {
+  id: string
+  provider: string
+  folder: string
+  commit: string
 }
 
 export interface DeleteOptions extends CallOptions {
@@ -56,6 +88,7 @@ export interface Workspace {
   containerId: string
   user: string
   folder: string
+  runId?: string
 }
 
 export interface Summary {
@@ -73,6 +106,51 @@ export type State =
   | "Provisioning"
   | "Failed"
 
+export interface GoalVerification {
+  id: string
+  outcome: string
+  matches: boolean
+  problems: string[]
+}
+
+export interface GoalRefOptions extends CallOptions {
+  requireCommit?: string
+  requireDelivered?: boolean
+}
+
+export interface GoalRefVerification extends GoalVerification {
+  requirementsMet: boolean
+}
+
+export interface PoolSession {
+  id: string
+  pool: string
+  state: string
+  created: Date
+  updated: Date
+  reason?: string
+  endReason?: string
+  endedAt?: Date
+  exitCode?: number
+}
+
+export interface PoolSessionList {
+  sessions: PoolSession[]
+  truncated: boolean
+}
+
+interface PoolRecord {
+  id: string
+  pool: string
+  state: string
+  created: string
+  updated: string
+  reason?: string
+  end_reason?: string
+  ended_at?: string
+  exit_code?: number
+}
+
 export interface AgentTask {
   workspace: string
   name: string
@@ -80,6 +158,8 @@ export interface AgentTask {
   status: string
   task?: string
   question?: string
+  questionId?: string
+  options?: string[]
   lastOutput?: string
   error?: string
   files?: number
@@ -90,6 +170,37 @@ export interface AgentTask {
   keptCommit?: string
   deliveredTo?: string
   unreachable?: string
+  turn?: number
+  exitCode?: number
+}
+
+export interface AgentDiscardReceipt {
+  workspace: string
+  name: string
+  discarded: boolean
+}
+
+export interface AgentDiscardReviewedOptions extends CallOptions {
+  name: string
+  reviewId: string
+}
+
+export interface AgentReviewState {
+  name: string
+  status: string
+  turn?: number
+  exitCode?: number
+}
+
+export interface AgentReview {
+  state: AgentReviewState
+  id?: string
+  diff: string
+}
+
+export interface AgentSetupOptions {
+  runId: string
+  timeoutMs?: number
 }
 
 export interface AgentStartOptions extends CallOptions {
@@ -103,9 +214,11 @@ export interface AgentStartOptions extends CallOptions {
   waitingExit?: number
   loginExit?: number
   log?: Sink
+  setup?: AgentSetupOptions
 }
 
 export interface AgentAnswerOptions extends CallOptions {
+  questionId?: string
   name?: string
   passEnv?: string[]
 }
@@ -114,6 +227,11 @@ export interface AgentKeepOptions extends CallOptions {
   name?: string
   branch?: string
   source?: string
+}
+
+export interface AgentKeepReviewedOptions extends AgentKeepOptions {
+  name: string
+  reviewId: string
 }
 
 export interface CompareOptions extends CallOptions {
@@ -133,12 +251,45 @@ export interface CompareOptions extends CallOptions {
   includeUncommitted?: boolean
   trustSource?: boolean
   provider?: string
+  candidateProviders?: Readonly<Record<string, string>>
   log?: Sink
+}
+
+export interface CompareCheckOptions extends CallOptions {
+  provider: string
+  testCommand: string
+  timeoutMs?: number
+  log?: Sink
+}
+
+export interface CompareCheckResult {
+  comparison: string
+  candidate: string
+  tree: string
+  provider: string
+  passed: boolean
+}
+
+export interface CompareMatrixOptions extends CallOptions {
+  requireTree: string
+  providers: readonly string[]
+  testCommand: string
+  parallel?: number
+  timeoutMs?: number
+}
+export interface CompareMatrixTarget {
+  provider: string
+  ran: boolean
+  passed: boolean
+}
+export type MatrixResult = Omit<CompareCheckResult, "provider"> & {
+  targets: CompareMatrixTarget[]
 }
 
 export interface Candidate {
   id: string
   agent: string
+  provider?: string
   state: string
   tests?: string
   error?: string
@@ -184,6 +335,8 @@ interface ListEntry {
   lastUsed: string
 }
 
+const exitEvidenceMismatch = 2
+const exitGoalNotDelivered = 3
 const workspaceName = /^[a-z0-9][a-z0-9-]*$/
 const envName = /^[A-Za-z_][A-Za-z0-9_]*$/
 const typedSource = /^(git|image|local|container|snapshot):/
@@ -230,6 +383,51 @@ export class Client {
     }
   }
 
+  async fork(options: ForkOptions): Promise<ForkResult> {
+    const { source, id, provider, commit, signal } = options
+    checkForkName(source, 48, "source workspace ID")
+    checkForkName(id, 48, "new workspace ID")
+    checkForkName(provider, 32, "target provider")
+    if (id === source) throw new Error("a different workspace ID is required")
+    if (
+      typeof commit !== "string" ||
+      !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)
+    ) {
+      throw new Error("a full lowercase Git commit ID is required")
+    }
+    if (
+      typeof options.folder !== "string" ||
+      !options.folder.trim() ||
+      options.folder.includes("\0")
+    ) {
+      throw new Error("a new checkout folder is required")
+    }
+    const folder = resolve(options.folder)
+    const out = await this.invoke({
+      args: [
+        "workspace",
+        "fork",
+        `--id=${id}`,
+        `--to=${provider}`,
+        `--workspace-folder=${folder}`,
+        `--require-commit=${commit}`,
+        "--",
+        source,
+      ],
+      signal,
+    })
+    const got = JSON.parse(out) as Partial<ForkResult> | null
+    if (
+      got?.id !== id ||
+      got.provider !== provider ||
+      got.folder !== folder ||
+      got.commit !== commit
+    ) {
+      throw new Error("devsy: workspace fork returned an unexpected result")
+    }
+    return { id, provider, folder, commit }
+  }
+
   async start(name: string, options: UpOptions = {}): Promise<Workspace> {
     await this.status(name, options)
     return this.up(name, [trustFlag(options.trustSource), "--", name], options)
@@ -242,6 +440,31 @@ export class Client {
       signal: call.signal,
     })
     return (JSON.parse(out) as { state: State }).state
+  }
+
+  async setupStatus(
+    name: string,
+    runId: string,
+    options: SetupStatusOptions = {},
+  ): Promise<SetupVerdict> {
+    checkName(name)
+    const args = setupStatusArgs(name, runId, options.timeoutMs)
+    let out = ""
+    let failure: DevsyError | undefined
+    try {
+      await this.invoke({
+        args,
+        signal: options.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      if (!(error instanceof DevsyError) || error.exitCode !== 1) throw error
+      failure = error
+    }
+    const verdict = parseSetupVerdict(out, runId)
+    if (verdict && verdict.passed !== Boolean(failure)) return verdict
+    if (failure) throw failure
+    throw new Error("devsy: invalid setup verdict for the requested run")
   }
 
   async list(call: CallOptions = {}): Promise<Summary[]> {
@@ -272,6 +495,152 @@ export class Client {
       args: ["workspace", "delete", name, ...force],
       signal: options.signal,
     })
+  }
+
+  async verifyGoal(
+    evidenceDir: string,
+    call: CallOptions = {},
+  ): Promise<GoalVerification> {
+    if (!evidenceDir) throw new Error("an evidence folder is required")
+    let out = ""
+    let failure: unknown
+    try {
+      await this.invoke({
+        args: ["agent", "verify", "--", evidenceDir],
+        signal: call.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      failure = error
+    }
+    const mismatch =
+      failure instanceof DevsyError && failure.exitCode === exitEvidenceMismatch
+    if (failure && !mismatch) throw failure
+    const verdict = parseVerification(out)
+    if (verdict && verdict.matches !== mismatch) return verdict
+    if (failure) throw failure
+    throw new Error(
+      `devsy: read the verification (needs devsy 1.39.0 or later): unexpected output ${JSON.stringify(out)}`,
+    )
+  }
+
+  async verifyGoalRef(
+    repository: string,
+    goalId: string,
+    options: GoalRefOptions = {},
+  ): Promise<GoalRefVerification> {
+    if (!repository || !goalId) {
+      throw new Error("a local repository and a goal ID are required")
+    }
+    const args = ["agent", "verify", `--from-git=${goalId}`]
+    if (options.requireCommit) {
+      args.push(`--require-commit=${options.requireCommit}`)
+    }
+    if (options.requireDelivered) args.push("--require-delivered")
+    let out = ""
+    let code = 0
+    let failure: DevsyError | undefined
+    try {
+      out = await this.invoke({
+        args: [...args, "--", repository],
+        signal: options.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      if (
+        !(error instanceof DevsyError) ||
+        (error.exitCode !== exitEvidenceMismatch &&
+          error.exitCode !== exitGoalNotDelivered)
+      ) {
+        throw error
+      }
+      failure = error
+      code = error.exitCode
+    }
+    const verdict = parseVerification(out)
+    if (verdict?.id === goalId && validGoalRefVerdict(verdict, code, options)) {
+      return { ...verdict, requirementsMet: code === 0 }
+    }
+    throw (
+      failure ??
+      new Error(
+        "devsy: local Git evidence verification returned an invalid verdict",
+      )
+    )
+  }
+
+  async poolList(
+    pool: string,
+    call: CallOptions = {},
+  ): Promise<PoolSessionList> {
+    const out = await this.invoke({
+      args: ["pool", "list", "--", pool],
+      signal: call.signal,
+    })
+    const list: { sessions: PoolRecord[]; truncated: boolean } = JSON.parse(out)
+    return {
+      sessions: list.sessions.map(poolSession),
+      truncated: list.truncated,
+    }
+  }
+
+  async poolStatus(
+    pool: string,
+    session: string,
+    call: CallOptions = {},
+  ): Promise<PoolSession> {
+    return this.readPoolSession(["status", "--", pool, session], call)
+  }
+
+  async poolStatusByRequest(
+    pool: string,
+    requestId: string,
+    call: CallOptions = {},
+  ): Promise<PoolSession> {
+    if (!requestId) throw new Error("a request ID is required")
+    return this.readPoolSession(
+      ["status", `--request-id=${requestId}`, "--", pool],
+      call,
+    )
+  }
+
+  async poolWait(
+    pool: string,
+    session: string,
+    options: PoolWaitOptions = {},
+  ): Promise<PoolSession> {
+    if (!pool || !session) {
+      throw new Error("a pool name and session ID are required")
+    }
+    return this.readPoolSession(
+      [...poolWaitArgs(options), "--", pool, session],
+      options,
+    )
+  }
+
+  async poolWaitByRequest(
+    pool: string,
+    requestId: string,
+    options: PoolWaitOptions = {},
+  ): Promise<PoolSession> {
+    if (!pool || !requestId) {
+      throw new Error("a pool name and request ID are required")
+    }
+    return this.readPoolSession(
+      [...poolWaitArgs(options), `--request-id=${requestId}`, "--", pool],
+      options,
+    )
+  }
+
+  private async readPoolSession(
+    args: string[],
+    call: CallOptions,
+  ): Promise<PoolSession> {
+    const out = await this.invoke({
+      args: ["pool", ...args],
+      signal: call.signal,
+    })
+    return poolSession(JSON.parse(out))
   }
 
   async agentStart(options: AgentStartOptions): Promise<AgentTask> {
@@ -309,6 +678,45 @@ export class Client {
     return JSON.parse(out) as AgentTask[]
   }
 
+  async agentInbox(options: AgentInboxOptions = {}): Promise<AgentInboxResult> {
+    const out = await this.invoke({
+      args: inboxArgs(options),
+      signal: options.signal,
+    })
+    return parseAgentInbox(out)
+  }
+
+  async agentWait(
+    workspace: string,
+    name: string,
+    call: CallOptions = {},
+  ): Promise<AgentTask> {
+    if (typeof workspace !== "string" || typeof name !== "string") {
+      throw new Error("a workspace and a task name are required")
+    }
+    checkName(workspace)
+    checkName(name)
+    let out = ""
+    let failure: unknown
+    try {
+      await this.invoke({
+        args: ["agent", "wait", "--", workspace, name],
+        signal: call.signal,
+        received: (text) => (out = text),
+      })
+    } catch (error) {
+      failure = error
+    }
+    const notDone = failure instanceof DevsyError && failure.exitCode === 1
+    if (failure !== undefined && !notDone) throw failure
+    const task = readWaitTask(out, workspace, name, notDone)
+    if (task) return task
+    if (failure !== undefined) throw failure
+    throw new Error(
+      "devsy: agent wait returned no matching final task; use a CLI that supports JSON agent wait",
+    )
+  }
+
   async agentAnswer(
     workspace: string,
     answer: string,
@@ -322,6 +730,7 @@ export class Client {
         "agent",
         "answer",
         ...passed,
+        ...flag("--question-id", options.questionId),
         ...flag("--name", options.name),
         "--",
         workspace,
@@ -343,15 +752,99 @@ export class Client {
     })
   }
 
+  async agentReview(
+    workspace: string,
+    name: string,
+    call: CallOptions = {},
+  ): Promise<AgentReview> {
+    checkNamedTask(workspace, name)
+    const out = await this.invoke({
+      args: ["agent", "review", "--", workspace, name],
+      signal: call.signal,
+    })
+    const review = JSON.parse(out) as AgentReview | null
+    if (
+      review?.state?.name !== name ||
+      typeof review.state.status !== "string" ||
+      !review.state.status ||
+      typeof review.diff !== "string" ||
+      (review.id !== undefined && (typeof review.id !== "string" || !review.id))
+    ) {
+      throw new Error("devsy: invalid review for the requested agent task")
+    }
+    return review
+  }
+
   async agentKeep(
     workspace: string,
     options: AgentKeepOptions = {},
   ): Promise<AgentTask> {
     checkTask(workspace, options.name)
-    return this.agentTask({
+    return this.keepAgent(workspace, options, ["agent", "keep"])
+  }
+
+  async agentKeepReviewed(
+    workspace: string,
+    options: AgentKeepReviewedOptions,
+  ): Promise<AgentTask> {
+    checkNamedTask(workspace, options.name)
+    const { reviewId } = options
+    if (typeof reviewId !== "string" || !reviewId) {
+      throw new Error("a review ID is required")
+    }
+    return this.keepAgent(workspace, options, [
+      "agent",
+      "keep",
+      `--review-id=${reviewId}`,
+    ])
+  }
+
+  async agentDiscardReviewed(
+    workspace: string,
+    options: AgentDiscardReviewedOptions,
+  ): Promise<AgentDiscardReceipt> {
+    checkNamedTask(workspace, options.name)
+    if (typeof options.reviewId !== "string" || !options.reviewId.trim()) {
+      throw new Error("a review ID is required")
+    }
+    const out = await this.invoke({
       args: [
         "agent",
-        "keep",
+        "discard",
+        `--review-id=${options.reviewId}`,
+        "--",
+        workspace,
+        options.name,
+      ],
+      signal: options.signal,
+    })
+    const reply: unknown = JSON.parse(out)
+    if (!Array.isArray(reply) || reply.length !== 1) {
+      throw new Error(
+        "devsy: invalid discard receipt for the requested agent task",
+      )
+    }
+    const receipt = reply[0] as AgentDiscardReceipt | null
+    if (
+      receipt?.workspace !== workspace ||
+      receipt.name !== options.name ||
+      receipt.discarded !== true
+    ) {
+      throw new Error(
+        "devsy: invalid discard receipt for the requested agent task",
+      )
+    }
+    return { workspace, name: options.name, discarded: true }
+  }
+
+  private keepAgent(
+    workspace: string,
+    options: AgentKeepOptions,
+    command: string[],
+  ): Promise<AgentTask> {
+    return this.agentTask({
+      args: [
+        ...command,
         ...flag("--branch", options.branch),
         ...flag("--source", options.source),
         ...taskTarget(workspace, options.name),
@@ -431,6 +924,48 @@ export class Client {
     })
   }
 
+  async compareCheck(
+    name: string,
+    candidate: string,
+    options: CompareCheckOptions,
+  ): Promise<CompareCheckResult> {
+    checkName(name)
+    checkName(candidate)
+    const args = [
+      "agent",
+      "compare",
+      "check",
+      name,
+      candidate,
+      ...compareCheckFlags(options),
+    ]
+    let out = ""
+    try {
+      await this.invoke(
+        {
+          args,
+          signal: options.signal,
+          stderr: options.log,
+          received: (text) => (out = text),
+        },
+        options.provider,
+      )
+    } catch (error) {
+      if (error instanceof DevsyError || error instanceof ExitError) {
+        const result = parseCompareCheck(out, name, candidate, options.provider)
+        if (result && !result.passed) error.checkResult = result
+      }
+      throw error
+    }
+    const result = parseCompareCheck(out, name, candidate, options.provider)
+    if (!result?.passed) {
+      throw new Error(
+        "devsy: invalid result for the requested comparison check",
+      )
+    }
+    return result
+  }
+
   async compareKeep(
     name: string,
     candidate: string,
@@ -444,6 +979,32 @@ export class Client {
       args: ["agent", "compare", "keep", name, candidate, ...flags],
       signal: call.signal,
     })
+  }
+
+  async compareMatrix(
+    name: string,
+    candidate: string,
+    options: CompareMatrixOptions,
+  ): Promise<MatrixResult> {
+    checkName(name)
+    checkName(candidate)
+    const flags = matrixFlags(options)
+    const args = ["agent", "compare", "matrix", name, candidate, ...flags]
+    const request = { ...options, providers: [...options.providers] }
+    let out = ""
+    const { signal } = options
+    try {
+      await this.invoke({ args, signal, received: (text) => (out = text) })
+    } catch (error) {
+      if (error instanceof DevsyError || error instanceof ExitError) {
+        const result = parseMatrix(out, name, candidate, request)
+        if (result && !result.passed) error.matrixResult = result
+      }
+      throw error
+    }
+    const result = parseMatrix(out, name, candidate, request)
+    if (!result?.passed) throw new Error("invalid comparison matrix result")
+    return result
   }
 
   async compareDelete(
@@ -650,6 +1211,7 @@ export class Client {
       containerId: result.containerId ?? "",
       user: result.remoteUser ?? "",
       folder: result.remoteWorkspaceFolder ?? "",
+      ...(result.runId && { runId: result.runId }),
     }
   }
 
@@ -690,6 +1252,38 @@ export class Client {
   }
 }
 
+function poolWaitArgs({ timeoutMs = 0 }: PoolWaitOptions): string[] {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) {
+    throw new Error("wait timeout must be a nonnegative number of milliseconds")
+  }
+  return timeoutMs > 0 ? ["wait", `--timeout=${timeoutMs}ms`] : ["wait"]
+}
+
+function poolSession(record: PoolRecord): PoolSession {
+  if (!record.id) throw new Error("devsy: pool returned no session")
+  return {
+    id: record.id,
+    pool: record.pool,
+    state: record.state,
+    created: new Date(record.created),
+    updated: new Date(record.updated),
+    reason: record.reason,
+    endReason: record.end_reason,
+    endedAt: record.ended_at ? new Date(record.ended_at) : undefined,
+    exitCode: record.exit_code,
+  }
+}
+
+function checkForkName(value: string, maxLength: number, label: string): void {
+  if (
+    typeof value !== "string" ||
+    value.length > maxLength ||
+    !/^[a-z0-9-]+$/.test(value)
+  ) {
+    throw new Error(`a valid ${label} is required`)
+  }
+}
+
 function checkName(name: string): void {
   if (!workspaceName.test(name)) {
     throw new Error(
@@ -701,6 +1295,14 @@ function checkName(name: string): void {
 function checkTask(workspace: string, name: string | undefined): void {
   checkName(workspace)
   if (name) checkName(name)
+}
+
+function checkNamedTask(workspace: string, name: string): void {
+  if (typeof workspace !== "string" || typeof name !== "string") {
+    throw new Error("a workspace and a task name are required")
+  }
+  checkName(workspace)
+  checkName(name)
 }
 
 function taskTarget(workspace: string, name: string | undefined): string[] {
@@ -722,6 +1324,28 @@ function agentStartFlags(options: AgentStartOptions): string[] {
     ...(options.passEnv ?? []).map((value) => `--pass-env=${value}`),
     ...optional,
     ...(options.replace ? ["--replace"] : []),
+    ...agentSetupFlags(options.setup),
+  ]
+}
+
+function agentSetupFlags(setup: AgentSetupOptions | undefined): string[] {
+  if (setup === undefined) return []
+  const { runId, timeoutMs = 0 } = setup
+  if (
+    typeof runId !== "string" ||
+    !runId.trim() ||
+    runId.trim() === "latest" ||
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 0 ||
+    timeoutMs > 9223372036854
+  ) {
+    throw new Error(
+      "an exact setup run ID and nonnegative bounded timeout are required",
+    )
+  }
+  return [
+    `--require-setup=${runId}`,
+    ...(timeoutMs ? [`--setup-timeout=${timeoutMs}ms`] : []),
   ]
 }
 
@@ -749,13 +1373,221 @@ function compareFlags(options: CompareOptions): string[] {
     ...optional,
     ...(options.includeUncommitted ? ["--include-uncommitted"] : []),
     ...(options.trustSource ? ["--trust-repository"] : []),
+    ...candidateProviderFlags(options.candidateProviders),
   ]
+}
+
+function candidateProviderFlags(
+  providers: Readonly<Record<string, string>> = {},
+): string[] {
+  return Object.keys(providers)
+    .sort()
+    .map((candidate) => {
+      const provider = providers[candidate]
+      if (!candidate.trim() || !provider.trim()) {
+        throw new Error(
+          "candidate provider mappings require a nonempty selector and provider",
+        )
+      }
+      return `--candidate-provider=${candidate}=${provider}`
+    })
+}
+
+function compareCheckFlags(options: CompareCheckOptions): string[] {
+  if (
+    typeof options.provider !== "string" ||
+    !/^[a-z0-9-]{1,32}$/.test(options.provider)
+  ) {
+    throw new Error("a valid provider is required for the comparison check")
+  }
+  if (!options.testCommand?.trim()) {
+    throw new Error("a test command is required for the comparison check")
+  }
+  const timeoutMs = options.timeoutMs ?? 0
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) {
+    throw new Error(
+      "check timeout must be a nonnegative number of milliseconds",
+    )
+  }
+  return [
+    `--test-cmd=${options.testCommand}`,
+    ...flag("--timeout", timeoutMs ? `${timeoutMs}ms` : undefined),
+  ]
+}
+
+const nonDoneWaitStates = [
+  "waiting",
+  "failed",
+  "no_login",
+  "stopped",
+  "interrupted",
+]
+
+function readWaitTask(
+  out: string,
+  workspace: string,
+  name: string,
+  notDone: boolean,
+): AgentTask | undefined {
+  let task: AgentTask | null
+  try {
+    task = JSON.parse(out)
+  } catch {
+    return undefined
+  }
+  if (task?.workspace !== workspace || task.name !== name || task.unreachable) {
+    return undefined
+  }
+  const matches = notDone
+    ? nonDoneWaitStates.includes(task.status)
+    : task.status === "done"
+  return matches && validWaitFields(task) ? task : undefined
+}
+
+function validWaitFields(task: AgentTask): boolean {
+  const strings = [
+    task.agent,
+    task.task,
+    task.question,
+    task.questionId,
+    task.lastOutput,
+    task.error,
+    task.keptBranch,
+    task.keptCommit,
+    task.deliveredTo,
+    task.unreachable,
+  ]
+  return (
+    strings.every(
+      (value) => value === undefined || typeof value === "string",
+    ) &&
+    [task.files, task.added, task.removed].every(
+      (value) => value === undefined || Number.isSafeInteger(value),
+    ) &&
+    (task.kept === undefined || typeof task.kept === "boolean") &&
+    (task.options === undefined ||
+      (Array.isArray(task.options) &&
+        task.options.every((option) => typeof option === "string")))
+  )
+}
+
+function parseVerification(out: string): GoalVerification | undefined {
+  try {
+    const { id, outcome, matches, problems } = JSON.parse(out)
+    const valid =
+      typeof id === "string" &&
+      id !== "" &&
+      typeof outcome === "string" &&
+      typeof matches === "boolean" &&
+      Array.isArray(problems) &&
+      problems.every((problem) => typeof problem === "string")
+    return valid ? { id, outcome, matches, problems } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function validGoalRefVerdict(
+  verdict: GoalVerification,
+  code: number,
+  options: GoalRefOptions,
+): boolean {
+  if (!verdict.outcome || verdict.matches !== (verdict.problems.length === 0)) {
+    return false
+  }
+  if (!verdict.matches) return code === exitEvidenceMismatch
+  if (
+    verdict.outcome !== "delivered" &&
+    (options.requireDelivered || options.requireCommit)
+  ) {
+    return code === exitGoalNotDelivered
+  }
+  return (
+    code === 0 ||
+    (code === exitGoalNotDelivered && Boolean(options.requireCommit))
+  )
 }
 
 function parseComparison(out: string): Comparison | undefined {
   try {
     const parsed = JSON.parse(out) as Comparison
     return parsed.name ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function parseCompareCheck(
+  out: string,
+  name: string,
+  candidate: string,
+  provider: string,
+): CompareCheckResult | undefined {
+  try {
+    const reply: CompareCheckResult | null = JSON.parse(out)
+    if (
+      reply?.comparison !== name ||
+      reply.candidate !== candidate ||
+      reply.provider !== provider
+    ) {
+      return undefined
+    }
+    const { tree, passed } = reply
+    if (
+      typeof tree === "string" &&
+      /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(tree) &&
+      typeof passed === "boolean"
+    ) {
+      return { comparison: name, candidate, tree, provider, passed }
+    }
+  } catch {
+    return undefined
+  }
+  return undefined
+}
+
+function matrixFlags(opts: CompareMatrixOptions): string[] {
+  const { requireTree: tree, providers, testCommand: cmd } = opts
+  const parallel = opts.parallel ?? 0
+  const ms = opts.timeoutMs ?? 0
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(tree) || !cmd?.trim())
+    throw new Error("a full reviewed tree and test command are required")
+  if (!Array.isArray(providers) || !providers.length || providers.length > 16)
+    throw new Error("specify between 1 and 16 target providers")
+  if (!Number.isInteger(parallel) || parallel < 0 || parallel > 16)
+    throw new Error("parallelism must be between 1 and 16, or zero")
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > 9_223_372_036_854)
+    throw new Error("invalid per-target timeout in milliseconds")
+  return [
+    `--require-tree=${tree}`,
+    `--test-cmd=${cmd}`,
+    ...providers.map((p) => `--target-provider=${p}`),
+    ...flag("--parallel", parallel ? String(parallel) : undefined),
+    ...flag("--timeout", ms ? `${ms}ms` : undefined),
+  ]
+}
+
+function parseMatrix(
+  out: string,
+  name: string,
+  id: string,
+  opts: CompareMatrixOptions,
+): MatrixResult | undefined {
+  try {
+    const reply: MatrixResult = JSON.parse(out)
+    if (reply.comparison !== name || reply.candidate !== id) return undefined
+    if (reply.tree !== opts.requireTree) return undefined
+    const { passed, targets } = reply
+    if (typeof passed !== "boolean" || !Array.isArray(targets)) return undefined
+    if (targets.length !== opts.providers.length) return undefined
+    const invalid = targets.some((t, i) => {
+      if (t?.provider !== opts.providers[i]) return true
+      if (typeof t.ran !== "boolean" || typeof t.passed !== "boolean")
+        return true
+      return (t.passed && !t.ran) || (passed && !t.passed)
+    })
+    if (invalid) return undefined
+    return reply
   } catch {
     return undefined
   }

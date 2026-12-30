@@ -23,7 +23,7 @@ func ValidateLevel(level string) error {
 	if level == "" {
 		return nil
 	}
-	if _, ok := LevelFromString(level); !ok {
+	if _, ok := parseLevel(level); !ok {
 		return fmt.Errorf(
 			"invalid log level %q, expected one of: %s",
 			level,

@@ -7,6 +7,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -16,6 +18,37 @@ const (
 	testEnvVarName  = "FOO"
 	testEnvVarValue = "bar"
 )
+
+func TestPodTemplateResourcesStayWithTheirContainers(t *testing.T) {
+	c := newFakeCluster(t)
+	c.k.options.PodManifestTemplate = `spec:
+  containers:
+  - name: sidecar
+    image: busybox
+    resources:
+      requests:
+        cpu: 100m
+  - name: devsy
+    resources:
+      requests:
+        cpu: 2
+`
+	options := &driver.RunOptions{
+		WorkspaceMount: &config.Mount{Target: "/workspaces/ws"},
+		Entrypoint:     testEntrypoint,
+		Image:          testImageName,
+	}
+
+	pod, err := c.k.buildPod(t.Context(), testPodID, options, false)
+
+	require.NoError(t, err)
+	workspace, err := getContainer(pod.Spec.Containers, DevContainerName)
+	require.NoError(t, err)
+	assert.Equal(t, "2", workspace.Resources.Requests.Cpu().String())
+	sidecar, err := getContainer(pod.Spec.Containers, "sidecar")
+	require.NoError(t, err)
+	assert.Equal(t, "100m", sidecar.Resources.Requests.Cpu().String())
+}
 
 func TestGetContainersDefaultRunsAsRoot(t *testing.T) {
 	containers, err := getContainers(nil, devsyContainerInputs{

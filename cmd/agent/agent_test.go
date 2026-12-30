@@ -3,8 +3,10 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,7 +17,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const fixName = "fix"
+const (
+	fixName   = "fix"
+	otherName = "other"
+)
 
 type fakeWorkspaces struct {
 	scripts []string
@@ -66,6 +71,44 @@ func TestRequestTravelsOnStdinNotInArguments(t *testing.T) {
 	assert.True(t, strings.HasPrefix(script,
 		"exec /usr/local/bin/devsy internal agent-task 'start' <<'DEVSY_AGENT_TASK_REQUEST'\n"))
 	assert.NotContains(t, script, "secret-value")
+}
+
+func TestGuardedAnswerDoesNotFallBackToLegacyContinue(t *testing.T) {
+	c, fake := testClient()
+	delivered := false
+	fake.answers = []func(batch.Streams) error{
+		func(streams batch.Streams) error {
+			if strings.Contains(streams.Script, "'continue'") {
+				delivered = true
+				return reply(agenttask.Reply{State: &agenttask.State{Name: fixName}})(streams)
+			}
+			return failing(
+				`unknown command "continue-guarded" for "devsy internal agent-task"`,
+			)(
+				streams,
+			)
+		},
+	}
+	_, err := c.request(t.Context(), "ws", "continue", agenttask.Request{
+		Name: fixName, Answer: "Yes", QuestionID: "obsolete",
+	})
+	require.ErrorIs(t, err, errOldHelper)
+	assert.False(t, delivered)
+	assert.Len(t, fake.scripts, 1)
+}
+
+func TestRequiredSetupRefusalDoesNotRetryOrReportLostConnection(t *testing.T) {
+	c, fake := testClient(failing("setup run one has not passed"))
+	c.setup.Run = "one"
+	_, err := c.request(
+		t.Context(),
+		"ws",
+		"start",
+		agenttask.Request{Name: fixName, Command: "agent"},
+	)
+	require.ErrorContains(t, err, "setup run one has not passed")
+	require.NotErrorIs(t, err, errUnreachable)
+	require.Len(t, fake.scripts, 1)
 }
 
 func TestOlderHelperAndStoppedWorkspaceAreExplained(t *testing.T) {
@@ -123,12 +166,15 @@ func TestStatusTableSaysWhatToDoNext(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, c.print(&out, []View{
 		{Workspace: "ws", State: &agenttask.State{
-			Name: "ask", Status: agenttask.StatusWaiting, Question: "which way?",
+			Name:       "ask",
+			Status:     agenttask.StatusWaiting,
+			Question:   "which way?",
+			QuestionID: "ask-1",
 		}},
 		{Workspace: "ws", State: &agenttask.State{
 			Name: "older", Status: agenttask.StatusDone, BaseTree: "t", Files: 1,
 		}},
-		{Workspace: "other", State: &agenttask.State{
+		{Workspace: otherName, State: &agenttask.State{
 			Name:     fixName,
 			Status:   agenttask.StatusDone,
 			BaseTree: "t",
@@ -141,10 +187,63 @@ func TestStatusTableSaysWhatToDoNext(t *testing.T) {
 	text := out.String()
 	assert.Contains(t, text, "which way?")
 	assert.Contains(t, text, "2 files +5 -1")
-	assert.Contains(t, text, `ask: answer with: devsy agent answer ws "..."`)
-	assert.Contains(t, text, "fix: review with: devsy agent diff other")
+	assert.Contains(
+		t,
+		text,
+		`ask: answer with: devsy agent answer ws --name=ask --question-id=ask-1 "..."`,
+	)
+	assert.Contains(t, text, "fix: review with: devsy agent review other fix\n")
+	assert.Contains(t, text, "Use the review ID with --review-id to keep or discard that task.")
+	assert.NotContains(t, text, "devsy agent keep")
+	assert.NotContains(t, text, "devsy agent discard")
 	assert.NotContains(t, text, "older: review")
 	assert.Contains(t, text, "not checked: off")
+}
+
+func TestNamedStatusHints(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state agenttask.State
+		want  string
+	}{
+		{
+			"failed",
+			agenttask.State{Status: agenttask.StatusFailed, Files: 1},
+			"run it again with: devsy agent resume 'other workspace' --name=fix",
+		},
+		{
+			"no login",
+			agenttask.State{Status: agenttask.StatusNoLogin},
+			"sign in and run again: devsy agent resume 'other workspace' --name=fix --pass-env NAME",
+		},
+		{"unchanged", agenttask.State{Status: agenttask.StatusDone}, ""},
+		{"kept", agenttask.State{Status: agenttask.StatusDone, Files: 1, Kept: true}, ""},
+		{"discarded", agenttask.State{Status: agenttask.StatusDone, Files: 1, Discarded: true}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.state.Name = fixName
+			assert.Equal(t, tc.want, hint("other workspace", &tc.state))
+		})
+	}
+}
+
+func TestStatusJSONHasNoTextHints(t *testing.T) {
+	c, _ := testClient()
+	c.flags.ResultFormat = "json"
+	views := []View{
+		{
+			Workspace: otherName,
+			State:     &agenttask.State{Name: fixName, Status: agenttask.StatusDone, Files: 2},
+		},
+		{Workspace: "off", Unreachable: "stopped"},
+	}
+	var out bytes.Buffer
+	require.NoError(t, c.print(&out, views))
+	var decoded []View
+	require.NoError(t, json.Unmarshal(out.Bytes(), &decoded))
+	assert.Equal(t, views, decoded)
+	assert.Contains(t, out.String(), `"files": 2`)
+	assert.NotContains(t, out.String(), "review with:")
 }
 
 func TestSlug(t *testing.T) {
@@ -196,36 +295,51 @@ func TestKeepBringsTheBranchToTheLocalRepositoryWithoutOverwriting(t *testing.T)
 	before := reply(agenttask.Reply{State: &agenttask.State{Name: fixName, BaseHead: base}})
 
 	c, fake := testClient(before, kept, bundle)
-	require.NoError(t, c.keep(t.Context(), [2]string{"ws", fixName}, "agent/fix", local))
+	request := KeepRequest{
+		Workspace: "ws", Name: fixName, Branch: "agent/fix", Source: local,
+	}
+	require.NoError(t, c.keep(t.Context(), request))
 	assert.Equal(t, state.KeptCommit, hostGit(t, local, "rev-parse", "agent/fix"))
 	assert.Equal(t, "main", hostGit(t, local, "rev-parse", "--abbrev-ref", "HEAD"))
 	assert.Contains(t, fake.scripts[2], "'bundle' '--have' '"+base+"'")
 
 	c, fake = testClient(kept, reply(agenttask.Reply{State: state}))
-	require.NoError(t, c.keep(t.Context(), [2]string{"ws", fixName}, "agent/fix", local))
+	require.NoError(t, c.keep(t.Context(), request))
 	assert.Len(t, fake.scripts, 2)
 
 	hostGit(t, local, "branch", "mine", base)
 	c, fake = testClient(before)
-	err := c.keep(t.Context(), [2]string{"ws", fixName}, "mine", local)
+	request.Branch = "mine"
+	err := c.keep(t.Context(), request)
 	require.ErrorContains(t, err, "already exists")
 	assert.Len(t, fake.scripts, 1)
 	assert.Equal(t, base, hostGit(t, local, "rev-parse", "mine"))
 }
 
-func TestKeepLeavesAnUnrelatedCurrentFolderAlone(t *testing.T) {
+func TestKeepBringsTheBranchFromAnUnrelatedFolder(t *testing.T) {
+	t.Setenv("DEVSY_HOME", t.TempDir())
 	local, base := hostRepo(t)
-	state, _ := keptElsewhere(t, local, base)
-	unrelated, _ := hostRepo(t)
+	state, bundle := keptElsewhere(t, local, base)
+	unrelated := t.TempDir()
+	hostGit(t, unrelated, "init", "-q", "-b", "main")
 	hostGit(t, unrelated, "-c", "user.name=t", "-c", "user.email=t@example.com",
-		"commit", "-q", "--amend", "--allow-empty", "-m", "another start",
-		"--date", "2001-01-01T00:00:00Z")
+		"commit", "-q", "--allow-empty", "-m", "another start")
 	t.Chdir(unrelated)
-	c, fake := testClient(
-		reply(agenttask.Reply{State: &agenttask.State{Name: fixName, BaseHead: base}}),
-		reply(agenttask.Reply{State: state}),
+	c, _ := testClient(
+		reply(agenttask.Reply{Tasks: []*agenttask.State{{Name: fixName, BaseHead: base}}}),
+		func(streams batch.Streams) error {
+			_, err := fmt.Fprintln(streams.Stdout, "file://"+filepath.ToSlash(local))
+			return err
+		},
+		reply(agenttask.Reply{State: state}), bundle,
 	)
-	require.NoError(t, c.keep(t.Context(), [2]string{"ws", fixName}, "agent/fix", ""))
-	assert.Len(t, fake.scripts, 2)
+	view, err := c.kept(
+		t.Context(),
+		KeepRequest{Workspace: "ws", Branch: "agent/fix"},
+	)
+	require.NoError(t, err)
+	require.DirExists(t, view.DeliveredTo)
+	assert.Equal(t, state.KeptCommit, hostGit(t, view.DeliveredTo, "rev-parse", "agent/fix"))
+	assert.Equal(t, base, hostGit(t, view.DeliveredTo, "rev-parse", "agent/fix^"))
 	assert.Empty(t, hostGit(t, unrelated, "branch", "--list", "agent/fix"))
 }

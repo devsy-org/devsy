@@ -43,12 +43,15 @@ var (
 	composeVersionPattern    = regexp.MustCompile(`(\d+\.\d+\.\d+)`)
 )
 
-func LoadDockerComposeProjectWithEnv(
-	ctx context.Context,
-	paths, envFiles []string,
-	candidates map[string]string,
-) (*composetypes.Project, error) {
-	if candidates != nil {
+type ProjectLoadOptions struct {
+	Files        []string
+	EnvFiles     []string
+	WSLgEnv      map[string]string
+	FallbackName string
+}
+
+func LoadProject(ctx context.Context, options ProjectLoadOptions) (*composetypes.Project, error) {
+	if options.WSLgEnv != nil {
 		if err := wslg.CheckCollisions(
 			"process environment",
 			os.Environ(),
@@ -57,16 +60,17 @@ func LoadDockerComposeProjectWithEnv(
 			return nil, err
 		}
 	}
-	if err := wslg.ValidateEnvironment(candidates); err != nil {
+	if err := wslg.ValidateEnvironment(options.WSLgEnv); err != nil {
 		return nil, err
 	}
 	projectOptions, err := composecli.NewProjectOptions(
-		paths,
+		options.Files,
 		composecli.WithOsEnv,
-		composecli.WithEnv(wslg.Pairs(candidates)),
-		composecli.WithEnvFiles(envFiles...),
-		checkWSLgEnvFiles(candidates),
+		composecli.WithEnv(wslg.Pairs(options.WSLgEnv)),
+		composecli.WithEnvFiles(options.EnvFiles...),
+		checkWSLgEnvFiles(options.WSLgEnv),
 		composecli.WithDotEnv,
+		withFallbackProjectName(options.FallbackName),
 		composecli.WithDefaultProfiles(),
 	)
 	if err != nil {
@@ -170,27 +174,9 @@ func checkWSLgEnvFiles(candidates map[string]string) composecli.ProjectOptionsFn
 //
 // sudo chmod +x /usr/libexec/docker/cli-plugins/docker-buildx.
 func tryDockerComposeV2(dockerCmd string) (*ComposeHelper, error) {
-	if exec.Command(dockerCmd, "compose").Run() != nil {
-		return nil, fmt.Errorf("docker compose not available")
-	}
-
-	cmd := exec.Command(dockerCmd, "compose", "version", "--short")
-	out, stderr, err := runCmdCapture(cmd)
-	if len(stderr) > 0 {
-		log.Warnf("%s: %s", strings.TrimSpace(string(stderr)), strings.TrimSpace(string(out)))
-	}
+	version, err := probeComposeVersion(dockerCmd, "docker")
 	if err != nil {
-		return nil, fmt.Errorf(
-			"failed to get docker compose version %s: %w",
-			strings.TrimSpace(string(stderr)),
-			err,
-		)
-	}
-
-	helper := &ComposeHelper{
-		Command: dockerCmd,
-		Version: strings.TrimSpace(string(out)),
-		Args:    []string{"compose"},
+		return nil, err
 	}
 
 	bxOut, bxErrOut, bxErr := runCmdCapture(exec.Command(dockerCmd, "buildx", "version"))
@@ -203,7 +189,11 @@ func tryDockerComposeV2(dockerCmd string) (*ComposeHelper, error) {
 			bxErr, strings.TrimSpace(string(bxOut)), strings.TrimSpace(string(bxErrOut)))
 	}
 
-	return helper, nil
+	return &ComposeHelper{
+		Command: dockerCmd,
+		Version: version,
+		Args:    []string{"compose"},
+	}, nil
 }
 
 func tryComposeSubcommand(dockerCmd string) (*ComposeHelper, error) {
@@ -211,8 +201,26 @@ func tryComposeSubcommand(dockerCmd string) (*ComposeHelper, error) {
 		return nil, fmt.Errorf("%s not found in PATH", dockerCmd)
 	}
 
+	version, err := probeComposeVersion(dockerCmd, dockerCmd)
+	if err != nil {
+		return nil, err
+	}
+
+	parsed, err := parseVersion(version)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse %s compose version %q: %w", dockerCmd, version, err)
+	}
+
+	return &ComposeHelper{
+		Command: dockerCmd,
+		Version: parsed.String(),
+		Args:    []string{"compose"},
+	}, nil
+}
+
+func probeComposeVersion(dockerCmd, diagnosticName string) (string, error) {
 	if exec.Command(dockerCmd, "compose").Run() != nil {
-		return nil, fmt.Errorf("%s compose not available", dockerCmd)
+		return "", fmt.Errorf("%s compose not available", diagnosticName)
 	}
 
 	cmd := exec.Command(dockerCmd, "compose", "version", "--short")
@@ -221,29 +229,15 @@ func tryComposeSubcommand(dockerCmd string) (*ComposeHelper, error) {
 		log.Warnf("%s: %s", strings.TrimSpace(string(stderr)), strings.TrimSpace(string(out)))
 	}
 	if err != nil {
-		return nil, fmt.Errorf(
+		return "", fmt.Errorf(
 			"failed to get %s compose version %s: %w",
-			dockerCmd,
+			diagnosticName,
 			strings.TrimSpace(string(stderr)),
 			err,
 		)
 	}
 
-	parsed, parseErr := parseVersion(strings.TrimSpace(string(out)))
-	if parseErr != nil {
-		return nil, fmt.Errorf(
-			"failed to parse %s compose version %q: %w",
-			dockerCmd,
-			strings.TrimSpace(string(out)),
-			parseErr,
-		)
-	}
-
-	return &ComposeHelper{
-		Command: dockerCmd,
-		Version: parsed.String(),
-		Args:    []string{"compose"},
-	}, nil
+	return strings.TrimSpace(string(out)), nil
 }
 
 func (h *ComposeHelper) FindDevContainer(

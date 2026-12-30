@@ -25,6 +25,7 @@ export interface IpcDependencies {
   workspaceJobs: WorkspaceJobs
   workspaceSnapshot?: () => unknown
   refreshWorkspaces?: () => Promise<void>
+  reloadState?: () => Promise<void>
   onRendererReady?: (sender: Electron.WebContents) => void
   appNavigation?: AppNavigationController
   settingsService?: SettingsService

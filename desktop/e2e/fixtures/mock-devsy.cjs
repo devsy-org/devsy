@@ -140,6 +140,41 @@ const contextIndex = rawArgs.indexOf("--context")
 const variableContext = contextIndex >= 0 ? rawArgs[contextIndex + 1] : "default"
 if (contextIndex >= 0) rawArgs.splice(contextIndex, 2)
 
+if (rawArgs.includes("workspace") && rawArgs.includes("exec") && rawArgs.includes("rev-parse")) {
+  process.stdout.write(`${"a".repeat(40)}\n`)
+  process.exit(0)
+}
+if (rawArgs.includes("workspace") && rawArgs.includes("fork")) {
+  const value = (flag) => rawArgs[rawArgs.indexOf(flag) + 1]
+  if (value("--require-commit") !== "a".repeat(40)) {
+    process.stderr.write("reviewed commit changed\n")
+    process.exit(1)
+  }
+  const id = value("--id")
+  state.workspaces.push({ id, uid: `fork-${id}`, context: variableContext, status: "Running", provider: { name: value("--to") } })
+  saveState(state)
+  process.stdout.write(JSON.stringify({ id, provider: value("--to"), folder: value("--workspace-folder"), commit: value("--require-commit") }))
+  process.exit(0)
+}
+
+if (rawArgs[0] === "config" && rawArgs[1] === "plan") {
+  out({
+    source: rawArgs.includes("--config") ? "dockerfile" : "image",
+    hostRequirements: { cpus: 4, memory: "8gb", storage: "20gb", gpu: "optional" },
+    privileged: true,
+    capabilities: ["NET_ADMIN"],
+    mountKinds: ["bind"],
+    otherAccessDeclared: true,
+    waitFor: "postCreateCommand",
+    lifecycle: [
+      { name: "initializeCommand", location: "host", declared: true, beforeConnection: true },
+      { name: "postCreateCommand", location: "container", declared: true, beforeConnection: true },
+      { name: "postStartCommand", location: "container", declared: true, beforeConnection: false },
+    ],
+  })
+  process.exit(0)
+}
+
 if (rawArgs[0] === "--version") {
   process.stdout.write("v0.1.0-test\n")
   process.exit(0)
@@ -620,8 +655,59 @@ const SETUP_RUNS = {
     command: "up",
     createdAt: "2026-10-29T10:00:00Z",
     commandState: "failed",
-    captureState: "complete",
+    captureState: "partial",
   },
+  "33333333-3333-4333-8333-333333333333": {
+    runId: "33333333-3333-4333-8333-333333333333",
+    context: "default",
+    workspaceUid: "ws-gone",
+    workspaceIdAtStart: "deleted-unavailable",
+    command: "up",
+    createdAt: "2026-10-28T10:00:00Z",
+    commandState: "failed",
+    captureState: "unavailable",
+  },
+  "44444444-4444-4444-8444-444444444444": {
+    runId: "44444444-4444-4444-8444-444444444444",
+    context: "default",
+    workspaceUid: "ws-gone",
+    workspaceIdAtStart: "deleted-recording",
+    command: "up",
+    createdAt: "2026-10-27T10:00:00Z",
+    commandState: "failed",
+    captureState: "recording",
+  },
+  "55555555-5555-4555-8555-555555555555": {
+    runId: "55555555-5555-4555-8555-555555555555",
+    context: "default",
+    workspaceUid: "ws-gone",
+    workspaceIdAtStart: "deleted-success",
+    command: "up",
+    createdAt: "2026-10-26T10:00:00Z",
+    commandState: "succeeded",
+    captureState: "partial",
+  },
+}
+const SETUP_STARTS = path.join(os.tmpdir(), "devsy-mock-setup-starts.jsonl")
+const SETUP_PASSED = "66666666-6666-4666-8666-666666666666"
+const SETUP_DEFERRED_FAILURE = "77777777-7777-4777-8777-777777777777"
+if (fs.existsSync(SETUP_STARTS)) {
+  SETUP_RUNS[SETUP_PASSED] = {
+    runId: SETUP_PASSED,
+    context: "default",
+    workspaceUid: "ws-001",
+    workspaceIdAtStart: "test-workspace",
+    command: "up",
+    createdAt: "2026-10-28T10:00:00Z",
+    commandState: "succeeded",
+    captureState: "complete",
+  }
+  SETUP_RUNS[SETUP_DEFERRED_FAILURE] = {
+    ...SETUP_RUNS[SETUP_PASSED],
+    runId: SETUP_DEFERRED_FAILURE,
+    createdAt: "2026-10-31T10:00:00Z",
+    captureState: "partial",
+  }
 }
 const SETUP_PRODUCER = "b0000000-0000-4000-8000-000000000001"
 const SETUP_INV = "a1111111-0000-4000-8000-000000000001"
@@ -636,6 +722,9 @@ function setupRecords(runId) {
     time: "2026-10-30T10:00:01Z",
     ...patch,
   })
+  if (runId === SETUP_PASSED) {
+    return [rec({ kind: "invocation", invocationId: SETUP_INV, hook: "postCreateCommand", phase: "lifecycle", state: "succeeded", exitCode: 0 })]
+  }
   return [
     rec({ kind: "invocation", invocationId: SETUP_INV, hook: "postCreateCommand", phase: "lifecycle", state: "running" }),
     rec({ kind: "output", invocationId: SETUP_INV, stream: "stdout", text: "npm install\n", bytes: 12 }),
@@ -1280,12 +1369,57 @@ if (rawArgs[0] === "gateway") {
 const cmd = rawArgs[0] || ""
 emitDiagnostics(parseArgs(rawArgs).logLevel)
 
+if (cmd === "pool" && process.env.MOCK_POOL_HOME) {
+  const binary = path.resolve(__dirname, "../../resources/bin/devsy")
+  const result = require("node:child_process").spawnSync(binary, rawArgs, {
+    env: {
+      ...process.env,
+      DEVSY_HOME: process.env.MOCK_POOL_HOME,
+      DEVSY_DISABLE_TELEMETRY: "true",
+    },
+    stdio: "inherit",
+  })
+  if (result.error) throw result.error
+  process.exit(result.status ?? 1)
+}
+if (cmd === "agent" && rawArgs[1] === "verify") {
+  const id = rawArgs.find((arg) => arg.startsWith("--from-git="))?.slice(11)
+  if (id === "error") process.exit(1)
+  if (id === "malformed") {
+    process.stdout.write("not json")
+    process.exit(0)
+  }
+  const mismatch = id === "mismatch"
+  const unmet = id === "unmet" || rawArgs.some((arg) => arg.startsWith("--require-commit="))
+  out({ id, outcome: id === "unmet" ? "rejected" : "delivered", matches: !mismatch, problems: mismatch ? ["Evidence changed"] : [] })
+  process.exit(mismatch ? 2 : unmet ? 3 : 0)
+}
+
 if (cmd === "agent" && rawArgs[1] === "compare") {
   require("./mock-compare.cjs")(rawArgs.slice(2), out)
   return
 }
 
 if (cmd === "agent") {
+  if (rawArgs[1] === "start" && fs.existsSync(SETUP_STARTS)) {
+    const workspace = rawArgs[2]
+    const setupFlag = rawArgs.find((arg) => arg.startsWith("--require-setup="))
+    const runId = setupFlag?.slice("--require-setup=".length) ?? null
+    fs.appendFileSync(SETUP_STARTS, `${JSON.stringify({ workspace, context: variableContext, runId })}\n`)
+    const run = SETUP_RUNS[runId]
+    const target = state.workspaces.find((entry) => entry.id === workspace && entry.context === variableContext)
+    if (setupFlag && (!run || !target || run.workspaceUid !== target.uid || run.context !== variableContext || runId !== SETUP_PASSED)) {
+      process.stderr.write(`${JSON.stringify({
+        schemaVersion: 1,
+        kind: "error",
+        outcome: "error",
+        code: "UNKNOWN",
+        message: "Required setup run did not pass: a setup hook failed",
+      })}\n`)
+      process.exitCode = 1
+      return
+    }
+  }
   require("./mock-agent.cjs")(rawArgs.slice(1), out)
   return
 }

@@ -26,6 +26,7 @@ type EnvFile struct {
 }
 
 func Apply() {
+	unsetBuilderCertDir()
 	envFile, ok := readEnvFile()
 	if !ok {
 		return
@@ -55,6 +56,7 @@ func readEnvFile() (EnvFile, bool) {
 }
 
 func MergeAndApply(env map[string]string) {
+	unsetBuilderCertDir()
 	if len(env) == 0 {
 		return
 	}

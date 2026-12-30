@@ -1,0 +1,88 @@
+---
+title: "Use Devsy Desktop"
+sidebar_label: "Use Devsy Desktop"
+---
+
+[Install Devsy Desktop](../start-here/install#install-devsy-desktop), then add a provider and create your first workspace from the app.
+
+The app opens on **Inbox**. The sidebar groups **Inbox**, **Compare** and **Verify** under Review, followed by **Workspaces** and **Terminals**. On Linux, it also has **Pools**. **Settings** is at the bottom. The highlighted item shows the current destination.
+
+## Inbox
+
+**Inbox** shows what needs your attention:
+
+| Group | What it lists |
+| --- | --- |
+| **Waiting on you** | Questions from agents, and failures you can act on |
+| **Ready to review** | Changes an agent made that you can keep or discard |
+| **Working** | Agent tasks that are running |
+| **Coming up** | Workspaces that expire within seven days |
+
+In 1.38.0 and later, a workspace that could not be created or started appears under **Waiting on you** with the reason, you can **Dismiss** an agent's question, and **Working** also lists workspaces that are being created, started or stopped. See [Background agents](../coding-agents/background-agents#in-the-desktop-app).
+
+Use the workload summary to filter by group, and combine it with search and the provider filter. Items without a known provider and comparisons spanning multiple providers appear under **Unspecified or mixed**. Counts reflect the search and provider filters.
+
+## Workspaces
+
+Use the provider menu and search field to narrow the inventory. Choose **Running**, **Stopped** or **Needs attention** to filter the rows. A running workspace can still need attention. If you see **Setup failed**, select **View output** in that row to open the command that failed. Select **All** to clear the status filter.
+
+Each row in **Workspaces** has buttons for what you can do now:
+
+- **Start** a stopped workspace.
+- **Open** a running workspace in its editor, if it has one configured.
+- Open a terminal in a running workspace, or stop it.
+- Use the **Actions** menu to view details or delete the workspace.
+
+Search the list by name, source, provider or IDE, and sort it by **Recent** or **Name**. In 1.38.0 and later, you can also search by branch, show only running workspaces with **Running**, and the app keeps your search and sort order while it is open.
+
+On a workspace's page, use **Activity** for agent tasks and history, **Output** for build and setup output, and **Details** for the project, SSH command and editor settings.
+
+On Windows, you can also [show the workspaces you run inside WSL2](../where-workspaces-run/docker-provider-via-wsl#show-wsl2-workspaces-in-the-desktop-app) (experimental, 1.38.0 or later).
+
+## Pools
+
+On Linux, open **Pools** to check jobs in a running [agent pool](../coding-agents/agent-pools) on this computer. Enter the `metadata.name` from your pool file and select **Show sessions**. Run Desktop as the same user who started the pool. This experimental view is read-only.
+
+Select **Refresh** to get the latest results. **State** describes the workspace, including cleanup. **Outcome** shows why the job ended and its exit code when available. A `deleted` workspace can still have a successful job. Copy a session ID to use with `devsy pool status` or `devsy pool cancel` in a terminal.
+
+The pool returns up to 1,000 sessions, active ones first. Search applies only to the returned sessions.
+
+## Command palette
+
+Press `Cmd/Ctrl + K`, or select **Actions** near the top of the sidebar. Type a page or workspace name to go to it, or an action such as starting, stopping or opening a terminal in a workspace. You can also open **Compare** and **Verify** from the launcher.
+
+**Decisions** shows up to three items from the current context. Type a task, workspace or comparison name to search all pending decisions as well as the usual actions. Use the arrow keys to select a result and `Enter` to open it. A decision opens the failed setup output, the named task on **Activity** or the comparison. If the task is outside the three most recent entries, Desktop expands the list and scrolls to it. It does not answer a question, rerun setup or approve changes.
+
+## Terminals
+
+**Terminals** holds local shells and SSH sessions to running workspaces, one tab each. Double-click a tab to rename it. Right-click in a terminal to copy, paste, select all, find or clear. Web links in the output open in your browser.
+
+| Action | macOS | Windows and Linux |
+| --- | --- | --- |
+| Find in output | `Cmd + F` | `Ctrl + Shift + F` |
+| Copy | `Cmd + C` | `Ctrl + Shift + C` (on Windows, also `Ctrl + C` with text selected) |
+| Paste | `Cmd + V` | `Ctrl + Shift + V` (on Windows, also `Ctrl + V`) |
+| Larger or smaller text | `Cmd + +` or `Cmd + -` | `Ctrl + +` or `Ctrl + -` |
+| Reset text size | `Cmd + 0` | `Ctrl + 0` |
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Cmd/Ctrl + 1`, `2`, `3` | Go to **Inbox**, **Workspaces** or **Terminals** |
+| `Cmd/Ctrl + 0` or `Cmd/Ctrl + ,` | Open **Settings** |
+| `Cmd/Ctrl + K` | Open the command palette |
+| `Cmd/Ctrl + N` | Create a workspace |
+| `Cmd/Ctrl + B` | Show or hide the sidebar |
+| `Cmd/Ctrl + S` | Save provider settings |
+| `Esc` | Close the open sheet, dialog or palette |
+
+Inside a terminal, the terminal shortcuts above take priority. The list is also under **Settings > Keyboard shortcuts**.
+
+## Close and quit
+
+The app remembers its window size and position. Closing the window hides it, and the app keeps running so that it can [notify you](../coding-agents/background-agents#in-the-desktop-app) and [enforce expiry](./stop-and-delete-a-workspace). To stop the app, choose **Quit Devsy** from its menu bar or tray icon.
+
+Quitting does not stop your workspaces. A browser editor you opened, or a workspace that is still being set up, keeps a Devsy process running in the background until it is done.
+
+To start the app when you sign in, turn on **Run at startup** under **Settings > Startup**.

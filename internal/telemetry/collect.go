@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/telemetry/analytics"
 	"github.com/devsy-org/devsy/internal/version"
 	devsyclient "github.com/devsy-org/devsy/pkg/client"
@@ -89,6 +90,8 @@ func BootstrapCLI(cmd *cobra.Command) CLICollector {
 	}
 
 	collector := newCLICollector(cmd)
+	activeMetrics.Store(collector.metrics)
+	status.Observe(collector.metrics)
 	return collector
 }
 
@@ -107,6 +110,7 @@ func newCLICollector(cmd *cobra.Command) *cliCollector {
 	return &cliCollector{
 		analyticsClient: analytics.NewClient(),
 		cmd:             cmd,
+		metrics:         newMetrics(),
 	}
 }
 
@@ -114,6 +118,7 @@ type cliCollector struct {
 	analyticsClient analytics.Client
 	cmd             *cobra.Command
 	client          devsyclient.BaseWorkspaceClient
+	metrics         *metrics
 }
 
 func (d *cliCollector) SetClient(client devsyclient.BaseWorkspaceClient) {
@@ -211,6 +216,9 @@ func (d *cliCollector) buildEventProperties(p eventPropertiesParams) map[string]
 	// Raw err.Error() strings can leak paths, hostnames, tokens.
 	if p.err != nil {
 		eventProperties["error_code"] = string(clierr.Classify(p.err).Code)
+	}
+	if d.metrics != nil {
+		d.metrics.addTo(eventProperties, p.err)
 	}
 	return eventProperties
 }

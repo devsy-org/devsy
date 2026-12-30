@@ -1,4 +1,6 @@
 <script lang="ts">
+import LoadError from "$lib/components/LoadError.svelte"
+import PageLayout from "$lib/components/layout/PageLayout.svelte"
 import { Layers, Plus, Settings2, Search } from "@lucide/svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
@@ -12,6 +14,7 @@ import {
   activeContext,
   contextsLoading,
   refreshContexts,
+  contextsLoadError,
 } from "$lib/stores/contexts.js"
 import { contextUse, contextCreate } from "$lib/ipc/commands.js"
 import { toasts } from "$lib/stores/toasts.js"
@@ -83,21 +86,20 @@ async function handleCreate() {
 }
 </script>
 
-<div class="space-y-6">
-  <div class="flex items-center justify-between">
-    <h1 class="text-2xl font-bold">Contexts</h1>
+<PageLayout title="Contexts" description="Keep separate sets of providers and options, for example for work and personal use.">
+  {#snippet actions()}
     <Dialog.Root bind:open={createDialogOpen}>
       <Dialog.Trigger>
         {#snippet child({ props })}
-          <Button size="sm" {...props}>
+          <Button {...props}>
             <Plus class="mr-2 h-4 w-4" />
-            Create Context
+            Create context
           </Button>
         {/snippet}
       </Dialog.Trigger>
       <Dialog.Content class="sm:max-w-md">
         <Dialog.Header>
-          <Dialog.Title>Create Context</Dialog.Title>
+          <Dialog.Title>Create context</Dialog.Title>
           <Dialog.Description>Create a new context to organize your workspace configurations.</Dialog.Description>
         </Dialog.Header>
         <form onsubmit={(e) => { e.preventDefault(); handleCreate() }} class="space-y-4">
@@ -119,7 +121,7 @@ async function handleCreate() {
         </form>
       </Dialog.Content>
     </Dialog.Root>
-  </div>
+  {/snippet}
 
   {#if $contextsLoading}
     <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -127,6 +129,8 @@ async function handleCreate() {
         <CardSkeleton />
       {/each}
     </div>
+  {:else if $contextsLoadError && $contexts.length === 0}
+    <LoadError title="Could not load contexts" message={$contextsLoadError} />
   {:else if $contexts.length === 0}
     <div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
       <Layers class="h-10 w-10 text-muted-foreground" />
@@ -136,7 +140,7 @@ async function handleCreate() {
     <div class="relative">
       <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
       <Input
-        placeholder="Filter contexts..."
+        placeholder="Search contexts…"
         class="pl-9"
         value={searchTerm}
         oninput={(e) => (searchTerm = e.currentTarget.value)}
@@ -159,7 +163,7 @@ async function handleCreate() {
           <div class="flex items-start justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
               <Layers class="size-8 shrink-0 text-muted-foreground" />
-              <h3 class="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">{ctx.name}</h3>
+              <h2 class="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">{ctx.name}</h2>
             </div>
             <div class="flex gap-1.5 shrink-0">
               {#if ctx.name === $activeContext}
@@ -188,7 +192,7 @@ async function handleCreate() {
                 class="pointer-events-auto"
                 onclick={(e) => handleUse(e, ctx.name)}
               >
-                Set Active
+                Set active
               </Button>
             </div>
           {/if}
@@ -197,7 +201,7 @@ async function handleCreate() {
     </div>
     {/if}
   {/if}
-</div>
+</PageLayout>
 
 {#if selectedCtx}
   <ContextSheet

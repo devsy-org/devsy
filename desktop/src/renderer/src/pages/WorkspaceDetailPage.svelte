@@ -3,7 +3,6 @@ import { goto, querystring } from "$lib/router.js"
 import { onMount, onDestroy } from "svelte"
 import {
   Archive,
-  ArrowLeft,
   Check,
   Container,
   FolderOpen,
@@ -36,6 +35,7 @@ import LogTable from "$lib/components/log/LogTable.svelte"
 import WorkspaceRunLogs from "$lib/components/log/WorkspaceRunLogs.svelte"
 import FailedHookNotice from "$lib/components/workspace/FailedHookNotice.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
+import ForkWorkspace from "$lib/components/workspace/ForkWorkspace.svelte"
 import ExposeRemotely from "$lib/components/gateway/ExposeRemotely.svelte"
 import {
   workspaceJobBusy,
@@ -165,6 +165,7 @@ let sshHost = $derived(
 let isPlatformWorkspace = $derived(Boolean(workspace?.pro))
 
 let isRunning = $derived(workspace?.status?.toLowerCase() === "running")
+let forkOpen = $state(false)
 let isStopped = $derived(
   !workspace?.status ||
     workspace.status.toLowerCase() === "stopped" ||
@@ -184,6 +185,11 @@ let isBusy = $derived.by(() => {
 const BUILD_OPS = new Set(["Start", "Open IDE", "Recovery", "Rebuild", "Reset"])
 
 let activeTab = $state("activity")
+let linkedTask = $derived.by(() => {
+  const params = new URLSearchParams($querystring ?? "")
+  if (params.get("context") !== workspace?.context) return undefined
+  return params.get("task") ?? undefined
+})
 $effect(() => {
   const tab = new URLSearchParams($querystring ?? "").get("tab")
   if (tab && TABS.includes(tab)) activeTab = tab
@@ -286,6 +292,16 @@ $effect(() => {
     }
   }
 })
+let showStart = $derived(
+  (!isRunning && isStopped) || (operationRunning && operationLabel === "Start"),
+)
+let showStop = $derived(
+  isRunning ||
+    isBusy ||
+    workspaceJobInterruptible($workspaceJobs[id]) ||
+    (operationRunning && operationLabel === "Stop"),
+)
+
 let buildFailed = $state(false)
 let inRecovery = $state(false)
 // True only for a buildFailed loaded from persistence, so the reconciliation
@@ -862,11 +878,6 @@ async function savePresentation() {
 </script>
 
 <div class="mx-auto flex w-full min-h-0 max-w-6xl flex-1 flex-col gap-5">
-  <Button variant="ghost" size="sm" class="w-fit" onclick={() => goto("/workspaces")}>
-    <ArrowLeft class="size-4" aria-hidden="true" />
-    Workspaces
-  </Button>
-
   {#if readOnlyHistory && linkedRun}
     <section aria-label="Retained run history" class="space-y-3">
       <p class="text-sm text-muted-foreground">
@@ -893,6 +904,7 @@ async function savePresentation() {
       <Button variant="outline" size="sm" onclick={() => goto("/workspaces")}>Show all workspaces</Button>
     </div>
   {:else}
+    <ForkWorkspace bind:open={forkOpen} source={id} running={isRunning} />
     <section aria-label="Workspace status and actions" class="space-y-4">
       <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div class="min-w-0 space-y-1">
@@ -907,15 +919,23 @@ async function savePresentation() {
             {/if}
             </div>
             {#if inRecovery}
-              <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-400">
                 <LifeBuoy class="h-3 w-3" />
                 Recovery mode
               </span>
             {/if}
           </div>
-          {#if workspace.displayName || workspaceDisplayLabel !== id}
-            <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">ID <span class="select-text font-mono text-foreground" data-slot="workspace-id-caption">{id}</span></p>
-          {/if}
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {#if workspace.displayName || workspaceDisplayLabel !== id}
+              <span>ID <span class="select-text font-mono text-foreground" data-slot="workspace-id-caption">{id}</span></span>
+            {/if}
+            {#if workspace.provider?.name || !workspaceJobBusy($workspaceJobs[id])}
+              <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
+            {/if}
+            {#if workspace.machine?.id}<span>Machine <span class="font-medium text-foreground [overflow-wrap:anywhere]">{workspace.machine.id}</span></span>{/if}
+            {#if workspace.context && workspace.context !== "default"}<span>Context <span class="font-medium text-foreground">{workspace.context}</span></span>{/if}
+            {#if workspace.expiresAt}<span data-slot="workspace-expiry">{workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} after <span class="font-medium text-foreground">{formatTimestamp(workspace.expiresAt)}</span></span>{/if}
+          </div>
         </div>
       <div data-slot="workspace-actions" class="flex shrink-0 flex-wrap items-center gap-2">
         {#if isRunning && currentIde !== "none"}
@@ -924,29 +944,32 @@ async function savePresentation() {
             Open in editor
           </Button>
         {/if}
-        <Button
-          variant={isRunning ? "outline" : "default"}
-          size="sm"
-          onclick={handleStart}
-          disabled={operationRunning || connecting || isRunning || isBusy || !isStopped}
-        >
-          {#if operationRunning && operationLabel === "Start"}<Spinner />{:else}<Play class="h-4 w-4" />{/if}
-          Start
-        </Button>
-        <Button variant="outline" size="sm" onclick={handleConnect} disabled={!isRunning || connecting}>
-          {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
-          Terminal
-        </Button>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={handleStop}
-          disabled={!workspaceJobInterruptible($workspaceJobs[id]) && (operationRunning || (!isRunning && !isBusy))}
-        >
-          {#if operationRunning && operationLabel === "Stop"}<Spinner />{:else}<Square class="h-4 w-4" />{/if}
-          Stop
-        </Button>
+        {#if showStart}
+          <Button size="sm" onclick={handleStart} disabled={operationRunning || connecting || isRunning || isBusy || !isStopped}>
+            {#if operationRunning && operationLabel === "Start"}<Spinner />{:else}<Play class="h-4 w-4" />{/if}
+            Start
+          </Button>
+        {/if}
+        {#if isRunning}
+          <Button variant="outline" size="sm" onclick={() => (forkOpen = true)} disabled={operationRunning}>
+            <GitBranch class="h-4 w-4" /> Fork
+          </Button>
+          <Button variant={currentIde === "none" ? "default" : "outline"} size="sm" onclick={handleConnect} disabled={connecting}>
+            {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
+            Terminal
+          </Button>
+        {/if}
+        {#if showStop}
+          <Button
+            variant="outline"
+            size="sm"
+            onclick={handleStop}
+            disabled={!workspaceJobInterruptible($workspaceJobs[id]) && (operationRunning || (!isRunning && !isBusy))}
+          >
+            {#if operationRunning && operationLabel === "Stop"}<Spinner />{:else}<Square class="h-4 w-4" />{/if}
+            Stop
+          </Button>
+        {/if}
 
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
@@ -1048,7 +1071,11 @@ async function savePresentation() {
           {/if}
 
       <div data-slot="workspace-state" class="space-y-3">
-          <WorkspaceOperation {id} status={workspace.status} lastFailure={lastFailure?.id === id ? lastFailure.failure : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
+          <WorkspaceOperation {id} status={workspace.status} statusError={workspace.statusError} lastFailure={lastFailure?.id === id ? lastFailure.failure : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
+
+        {#if operationRunning && activeTab !== "logs"}
+          <Button variant="outline" size="sm" onclick={() => (activeTab = "logs")}>Watch output</Button>
+        {/if}
 
         {#if buildFailed}
           <div data-slot="workspace-notice" class="flex flex-col gap-2 border-l-2 border-destructive pl-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1081,13 +1108,6 @@ async function savePresentation() {
 
         <FailedHookNotice context={logContext} workspaceId={id} workspaceUid={workspace.uid} busy={operationRunning} />
       </div>
-
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-            <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
-            {#if workspace.machine?.id}<span>Machine <span class="font-medium text-foreground [overflow-wrap:anywhere]">{workspace.machine.id}</span></span>{/if}
-            {#if workspace.context}<span>Context <span class="font-medium text-foreground">{workspace.context}</span></span>{/if}
-            {#if workspace.expiresAt}<span data-slot="workspace-expiry">{workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} after <span class="font-medium text-foreground">{formatTimestamp(workspace.expiresAt)}</span></span>{/if}
-          </div>
     </section>
 
     <Tabs.Root bind:value={activeTab} class="min-h-0 flex-1 overflow-hidden">
@@ -1098,9 +1118,19 @@ async function savePresentation() {
       </Tabs.List>
 
       <Tabs.Content value="activity" class="min-h-0 overflow-y-auto">
-        {#if isRunning || $agentTasks.tasks.some((task) => task.workspace === id)}
+        {#if isRunning || ($agentTasks.context === workspace.context && $agentTasks.tasks.some((task) => task.workspace === id))}
           <div class="mt-4">
-            <BackgroundAgents workspaceId={id} running={isRunning} {agents} compareSource={workspace.source?.localFolder ?? ""} />
+            <BackgroundAgents
+              workspaceId={id}
+              workspaceUid={workspace.uid}
+              context={workspace.context}
+              running={isRunning && !workspace.statusError}
+              operationPending={operationRunning}
+              operationKey={$workspaceJobs[id]?.commandId}
+              {agents}
+              {linkedTask}
+              compareSource={workspace.source?.localFolder ?? ""}
+            />
           </div>
         {/if}
         {#if isRunning && agents.length > 0}
@@ -1314,44 +1344,46 @@ async function savePresentation() {
             />
             {/if}
           </div>
-          <Accordion.Root type="multiple" value={["live-output"]} class="w-full overflow-hidden">
-            <Accordion.Item value="live-output">
-              <Accordion.Trigger>
-                Live Output
-                {#if outputLines.length > 0}
-                  <span class="ml-2 text-xs text-muted-foreground">({outputLines.length} lines)</span>
-                {/if}
-                {#if operationRunning}
-                  <span class="ml-2 text-xs text-muted-foreground animate-pulse">streaming...</span>
-                {/if}
-              </Accordion.Trigger>
-              <Accordion.Content>
-                {#if outputLines.length > 0}
-                  <div class="flex justify-end mb-2">
-                    <Tooltip.Root>
-                      <Tooltip.Trigger>
-                        {#snippet child({ props })}
-                          <Button variant="ghost" size="icon-sm" {...props} onclick={() => copyToClipboard(outputLines.map(stripAnsi).join("\n"))}>
-                            <ClipboardCopy class="h-4 w-4" />
-                            <span class="sr-only">Copy output</span>
-                          </Button>
-                        {/snippet}
-                      </Tooltip.Trigger>
-                      <Tooltip.Content>Copy output</Tooltip.Content>
-                    </Tooltip.Root>
-                  </div>
-                {/if}
-                {#if outputLines.length === 0}
-                  <div class="flex items-center justify-center rounded-md border p-4">
-                    <p class="text-sm text-muted-foreground">
-                      {operationRunning ? "Waiting for output..." : "No output yet. Run an operation to see live output."}
-                    </p>
-                  </div>
-                {:else}
-                  <LogTable lines={outputLines} follow />
-                {/if}
-              </Accordion.Content>
-            </Accordion.Item>
+          <Accordion.Root type="multiple" value={["live-output"]} class="w-full shrink-0 overflow-hidden {operationRunning ? 'order-first mb-3' : ''}">
+            {#if outputLines.length > 0 || operationRunning}
+              <Accordion.Item value="live-output">
+                <Accordion.Trigger>
+                  Live Output
+                  {#if outputLines.length > 0}
+                    <span class="ml-2 text-xs text-muted-foreground">({outputLines.length} lines)</span>
+                  {/if}
+                  {#if operationRunning}
+                    <span class="ml-2 text-xs text-muted-foreground animate-pulse">streaming...</span>
+                  {/if}
+                </Accordion.Trigger>
+                <Accordion.Content>
+                  {#if outputLines.length > 0}
+                    <div class="flex justify-end mb-2">
+                      <Tooltip.Root>
+                        <Tooltip.Trigger>
+                          {#snippet child({ props })}
+                            <Button variant="ghost" size="icon-sm" {...props} onclick={() => copyToClipboard(outputLines.map(stripAnsi).join("\n"))}>
+                              <ClipboardCopy class="h-4 w-4" />
+                              <span class="sr-only">Copy output</span>
+                            </Button>
+                          {/snippet}
+                        </Tooltip.Trigger>
+                        <Tooltip.Content>Copy output</Tooltip.Content>
+                      </Tooltip.Root>
+                    </div>
+                  {/if}
+                  {#if outputLines.length === 0}
+                    <div class="flex items-center justify-center rounded-md border p-4">
+                      <p class="text-sm text-muted-foreground">
+                        Waiting for output...
+                      </p>
+                    </div>
+                  {:else}
+                    <LogTable lines={outputLines} follow />
+                  {/if}
+                </Accordion.Content>
+              </Accordion.Item>
+            {/if}
 
             <Accordion.Item value="log-files">
               <Accordion.Trigger>
@@ -1387,7 +1419,7 @@ async function savePresentation() {
                                   {#snippet child({ props })}
                                     <button
                                       type="button"
-                                      class="rounded p-1.5 opacity-0 transition-opacity hover:bg-muted group-hover/log:opacity-60 hover:!opacity-100"
+                                      class="rounded p-1.5 opacity-0 transition-opacity hover:bg-muted group-hover/log:opacity-60 hover:!opacity-100 focus-visible:!opacity-100"
                                       {...props}
                                       onclick={() => copyToClipboard(logContent)}
                                     >
@@ -1404,7 +1436,7 @@ async function savePresentation() {
                                 {#snippet child({ props })}
                                   <button
                                     type="button"
-                                    class="rounded p-1.5 opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/log:opacity-60 hover:!opacity-100"
+                                    class="rounded p-1.5 opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/log:opacity-60 hover:!opacity-100 focus-visible:!opacity-100"
                                     {...props}
                                     onclick={() => deleteLog(entry)}
                                   >

@@ -13,6 +13,7 @@ export interface CompareCandidate {
   agent: string
   try: number
   workspace?: string
+  provider?: string
   state: CandidateState
   step?: string
   error?: string
@@ -24,6 +25,7 @@ export interface CompareCandidate {
   tests?: string
   agentSeconds?: number
   branch?: string
+  tree?: string
   unsaved?: boolean
   outcome?: CandidateState
   outcomeError?: string
@@ -54,6 +56,7 @@ export interface CompareOptions {
   agents: CompareAgent[]
   tries: number
   source: string
+  provider?: string
   includeUncommitted?: boolean
   testCommand?: string
 }
@@ -71,15 +74,69 @@ export interface Comparison {
   review?: CompareReview[]
 }
 
+export interface CompareCheckRequest {
+  name: string
+  candidate: string
+  tree: string
+  provider: string
+  command: string
+}
+
+export interface CompareCheckResult {
+  comparison: string
+  candidate: string
+  tree: string
+  provider: string
+  passed: boolean
+}
+
+export const MAX_COMPARE_PROVIDERS = 16
+
+export interface CompareMatrixRequest
+  extends Omit<CompareCheckRequest, "provider"> {
+  context: string
+  providers: string[]
+}
+
+export interface CompareMatrixTarget {
+  provider: string
+  ran: boolean
+  passed: boolean
+}
+
+export interface CompareMatrixResult
+  extends Omit<CompareCheckResult, "provider"> {
+  targets: CompareMatrixTarget[]
+}
+
 export interface CompareStartRequest {
+  context?: string
   name: string
   source: string
   task: string
   agents: string[]
   tries: number
   provider?: string
+  candidateProviders?: Record<string, string>
   testCommand?: string
   includeUncommitted?: boolean
+}
+
+export interface ComparePlannedCandidate {
+  id: string
+  agent: string
+  try: number
+  workspace: string
+  provider: string
+}
+
+export interface ComparePlan {
+  name: string
+  source: string
+  tries: number
+  hasTests: boolean
+  parallel: number
+  candidates: ComparePlannedCandidate[]
 }
 
 export type CompareTone = "active" | "good" | "attention" | "bad" | "idle"
@@ -185,6 +242,16 @@ export function suggestCompareName(task: string, taken: string[]): string {
     if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
   }
   return `${base.slice(0, 16)}-${Date.now()}`
+}
+
+export function compareCandidateIds(agents: string[], tries: number): string[] {
+  if (!Number.isInteger(tries) || tries < 1 || tries > 8) return []
+  return agents.flatMap((entry) => {
+    const name = parseAgentEntry(entry).name
+    return Array.from({ length: tries }, (_, index) =>
+      tries === 1 ? name : `${name}-${index + 1}`,
+    )
+  })
 }
 
 export function parseAgentEntry(entry: string): CompareAgent {

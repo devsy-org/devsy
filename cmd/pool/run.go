@@ -24,6 +24,7 @@ const (
 	maxRunLine    = 64 << 10
 	runConnect    = 5 * time.Second
 	interruptCode = 130
+	poolExitFrame = "exit"
 )
 
 type runOptions struct {
@@ -45,7 +46,7 @@ func newRunCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&opts.file, names.File, "f", "pool.yaml", "Path to the pool file")
 	cmd.Flags().StringVar(&opts.agent, "agent", "", "Agent name from the pool file")
-	cmd.Flags().StringVar(&opts.key, "request-id", "", "Request ID for replay")
+	cmd.Flags().StringVar(&opts.key, requestIDFlag, "", "Request ID for replay and status lookup")
 	cmd.Flags().StringVar(&opts.ref, "ref", "", "Pinned commit of the local checkout")
 	cmd.Flags().StringVar(&opts.prompt, "prompt-file", "", "Read agent stdin from this file")
 	cmd.Flags().StringVar(&opts.patch, "patch", "",
@@ -218,7 +219,7 @@ func (o runOutput) readFrames(r io.Reader) error {
 		if err := json.Unmarshal(lines.Bytes(), &frame); err != nil {
 			return errors.New("invalid pool run frame")
 		}
-		if frame.Type == "exit" {
+		if frame.Type == poolExitFrame {
 			if frame.Message != "" {
 				_, _ = fmt.Fprintln(o.stderr, "pool run: "+frame.Message)
 			}

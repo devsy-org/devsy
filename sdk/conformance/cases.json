@@ -828,6 +828,606 @@
     }
   },
   {
+    "name": "agent wait returns the done task",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\",\"turn\":2,\"exitCode\":0}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "done",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait returns the observed question on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"waiting\",\"question\":\"Which?\",\"questionId\":\"fix-2-abc\",\"options\":[\"A\",\"B\"]}\n",
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"Task fix: waiting: Which? [A / B]\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "waiting",
+      "question": "Which?",
+      "questionId": "fix-2-abc",
+      "options": ["A", "B"],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait returns the failed task on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"failed\",\"error\":\"the agent exited with code 3\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "failed",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": "the agent exited with code 3"
+    }
+  },
+  {
+    "name": "agent wait returns the stopped task on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"stopped\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "stopped",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait returns the interrupted task on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"interrupted\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "interrupted",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait returns the sign-in-required task on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"no_login\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "no_login",
+      "question": "",
+      "questionId": "",
+      "options": [],
+      "error": ""
+    }
+  },
+  {
+    "name": "agent wait requires the workspace",
+    "operation": "agentWait",
+    "input": { "name": "", "taskName": "fix" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait requires the task name",
+    "operation": "agentWait",
+    "input": { "name": "ws" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects an invalid task name",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "--help" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects missing workspace in the result",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [{ "stdout": "{\"name\":\"fix\",\"status\":\"done\"}\n" }],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects the wrong workspace",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"other\",\"name\":\"fix\",\"status\":\"done\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait preserves exit one for a different task",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"other\",\"status\":\"waiting\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait rejects running even on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"running\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait rejects an unknown state on exit one",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"unknown\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait rejects malformed JSON",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\"\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects a task list instead of a task",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\"}]\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait preserves the error for malformed question options",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"waiting\",\"options\":[\"A\",null]}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait rejects typed fields with invalid values",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\",\"files\":\"two\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait rejects waiting on exit zero",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"waiting\",\"question\":\"Which?\",\"questionId\":\"fix-2-abc\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait preserves exit one when the result says done",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait preserves other nonzero exits even with a final task",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"failed\"}\n",
+        "exit": 2
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 2 }
+  },
+  {
+    "name": "agent wait rejects successful exit without JSON from an older CLI",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [{ "stderr": "Task fix: done\n" }],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent wait preserves the error from an older CLI without wait",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      { "stderr": "unknown command \"wait\" for \"devsy agent\"\n", "exit": 1 }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "agent wait preserves a structured operational failure",
+    "operation": "agentWait",
+    "input": { "name": "ws", "taskName": "fix" },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"deadline_exceeded\",\"message\":\"Operation timed out.\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "wait",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "code": "deadline_exceeded", "exitCode": 1 }
+  },
+  {
     "name": "compare",
     "operation": "compare",
     "input": {
@@ -862,10 +1462,144 @@
         "--test-cmd=make test"
       ]
     ],
-    "result": {
-      "a": "changed",
-      "b": "failed"
-    }
+    "result": [
+      { "id": "a", "state": "changed" },
+      { "id": "b", "state": "failed" }
+    ]
+  },
+  {
+    "name": "compare with per-candidate providers and a default",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["codex", "claude", "mine=./a.sh"],
+      "provider": "local",
+      "candidateProviders": { "codex": "remote", "claude": "docker" }
+    },
+    "replies": [
+      {
+        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"codex\",\"state\":\"changed\",\"provider\":\"remote\"},{\"id\":\"claude\",\"state\":\"unchanged\",\"provider\":\"docker\"},{\"id\":\"mine\",\"state\":\"changed\",\"provider\":\"local\"}]}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=local",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "run",
+        "demo",
+        "--source=/repo",
+        "--task=Fix it",
+        "--agent=codex",
+        "--agent=claude",
+        "--agent=mine=./a.sh",
+        "--candidate-provider=claude=docker",
+        "--candidate-provider=codex=remote"
+      ]
+    ],
+    "result": [
+      { "id": "codex", "state": "changed", "provider": "remote" },
+      { "id": "claude", "state": "unchanged", "provider": "docker" },
+      { "id": "mine", "state": "changed", "provider": "local" }
+    ]
+  },
+  {
+    "name": "compare rejects an empty candidate selector without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "": "docker" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare rejects an empty candidate provider without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "claude": "" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare rejects a blank candidate selector without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { " ": "docker" }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare rejects a blank candidate provider without calling the CLI",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "claude": " " }
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare returns a rejected mapping without resubmitting",
+    "operation": "compare",
+    "input": {
+      "name": "demo",
+      "source": "/repo",
+      "task": "Fix it",
+      "agents": ["claude"],
+      "candidateProviders": { "missing": "docker" }
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"--candidate-provider: no candidate \\\"missing\\\" in demo: candidates are claude\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "run",
+        "demo",
+        "--source=/repo",
+        "--task=Fix it",
+        "--agent=claude",
+        "--candidate-provider=missing=docker"
+      ]
+    ],
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
   },
   {
     "name": "compare with an unfinished candidate",
@@ -875,11 +1609,12 @@
       "source": "/repo",
       "task": "t",
       "agents": ["claude"],
+      "candidateProviders": {},
       "trustSource": true
     },
     "replies": [
       {
-        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\"},{\"id\":\"b\",\"state\":\"failed\"}]}",
+        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\",\"provider\":\"docker\"},{\"id\":\"b\",\"state\":\"failed\"}]}",
         "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"1 of 2 candidates did not finish\"}\n",
         "exit": 1
       }
@@ -901,14 +1636,517 @@
         "--trust-repository"
       ]
     ],
-    "result": {
-      "a": "changed",
-      "b": "failed"
-    },
+    "result": [
+      { "id": "a", "state": "changed", "provider": "docker" },
+      { "id": "b", "state": "failed" }
+    ],
     "error": {
       "code": "UNKNOWN",
       "exitCode": 1
     }
+  },
+  {
+    "name": "compare check passes with an explicit provider and timeout",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test ARGS='a b'",
+      "timeoutMs": 250
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test ARGS='a b'",
+        "--timeout=250ms"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "provider": "incus",
+      "passed": true
+    }
+  },
+  {
+    "name": "compare check preserves a failed result with a CLI error",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":false}\n",
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"check failed\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "provider": "incus",
+      "passed": false
+    },
+    "error": { "code": "UNKNOWN", "message": "check failed", "exitCode": 1 }
+  },
+  {
+    "name": "compare check preserves a failed result with a command exit error",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":false}\n",
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"SSH command failed with exit code 7\"}\n",
+        "exit": 7
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": {
+      "comparison": "demo",
+      "candidate": "a",
+      "tree": "1234567890abcdef1234567890abcdef12345678",
+      "provider": "incus",
+      "passed": false
+    },
+    "error": { "commandExit": 7 }
+  },
+  {
+    "name": "compare check does not retry a provider startup failure",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"start check workspace: provider unavailable\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "code": "UNKNOWN",
+      "message": "start check workspace: provider unavailable",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "compare check does not report a pass after cleanup failure",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n",
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"delete check workspace failed\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": {
+      "code": "UNKNOWN",
+      "message": "delete check workspace failed",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "compare check rejects a failed result on a successful exit",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a missing pass field even on failure",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "compare check rejects a non-boolean pass field",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":\"true\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects an invalid tree",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef123456789\",\"provider\":\"incus\",\"passed\":true}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a second JSON value",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n{}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a different comparison",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"other\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a different candidate",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"b\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"incus\",\"passed\":true}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a different provider on failure",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test"
+    },
+    "replies": [
+      {
+        "stdout": "{\"comparison\":\"demo\",\"candidate\":\"a\",\"tree\":\"1234567890abcdef1234567890abcdef12345678\",\"provider\":\"docker\",\"passed\":false}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=incus",
+        "--no-host-credentials=true",
+        "agent",
+        "compare",
+        "check",
+        "demo",
+        "a",
+        "--test-cmd=make test"
+      ]
+    ],
+    "result": null,
+    "error": { "code": "UNKNOWN", "exitCode": 1 }
+  },
+  {
+    "name": "compare check requires a provider before invoking the CLI",
+    "operation": "compareCheck",
+    "input": { "name": "demo", "candidate": "a", "testCommand": "make test" },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check requires a test command before invoking the CLI",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": " \t"
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": { "invalid": true }
+  },
+  {
+    "name": "compare check rejects a negative timeout before invoking the CLI",
+    "operation": "compareCheck",
+    "input": {
+      "name": "demo",
+      "candidate": "a",
+      "provider": "incus",
+      "testCommand": "make test",
+      "timeoutMs": -1
+    },
+    "replies": [],
+    "calls": [],
+    "result": null,
+    "error": { "invalid": true }
   },
   {
     "name": "compare status",
@@ -918,7 +2156,7 @@
     },
     "replies": [
       {
-        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\"},{\"id\":\"b\",\"state\":\"failed\"}]}"
+        "stdout": "{\"name\":\"demo\",\"candidates\":[{\"id\":\"a\",\"state\":\"changed\",\"provider\":\"docker\"},{\"id\":\"b\",\"state\":\"failed\"}]}"
       }
     ],
     "calls": [
@@ -934,10 +2172,10 @@
         "demo"
       ]
     ],
-    "result": {
-      "a": "changed",
-      "b": "failed"
-    }
+    "result": [
+      { "id": "a", "state": "changed", "provider": "docker" },
+      { "id": "b", "state": "failed" }
+    ]
   },
   {
     "name": "compare diff of two candidates",
@@ -1027,7 +2265,7 @@
     },
     "replies": [
       {
-        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\"}"
+        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\", \"turn\": 1}"
       }
     ],
     "calls": [
@@ -1046,10 +2284,12 @@
       ]
     ],
     "result": {
+      "workspace": "ws",
       "name": "fix",
       "status": "running",
       "branch": "",
-      "deliveredTo": ""
+      "deliveredTo": "",
+      "turn": 1
     }
   },
   {
@@ -1087,14 +2327,121 @@
     }
   },
   {
-    "name": "agent status",
+    "name": "pool list preserves order, truncation and a zero exit code",
+    "operation": "poolList",
+    "input": { "name": "builds" },
+    "client": { "home": "/tmp/devsy-pool" },
+    "replies": [
+      {
+        "stdout": "{\"sessions\":[{\"v\":1,\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"busy\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T13:01:00Z\"},{\"v\":1,\"id\":\"p-builds-klmnopqrst\",\"pool\":\"builds\",\"state\":\"deleted\",\"created\":\"2026-12-27T11:00:00Z\",\"updated\":\"2026-12-27T11:05:00Z\",\"end_reason\":\"completed\",\"exit_code\":0,\"ended_at\":\"2026-12-27T11:04:00Z\"}],\"truncated\":true}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--home=/tmp/devsy-pool",
+        "--no-host-credentials=true",
+        "pool",
+        "list",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "sessions": [
+        {
+          "id": "p-builds-abcdefghij",
+          "pool": "builds",
+          "state": "busy",
+          "created": "2026-12-27T13:00:00Z",
+          "updated": "2026-12-27T13:01:00Z"
+        },
+        {
+          "id": "p-builds-klmnopqrst",
+          "pool": "builds",
+          "state": "deleted",
+          "created": "2026-12-27T11:00:00Z",
+          "updated": "2026-12-27T11:05:00Z",
+          "end_reason": "completed",
+          "exit_code": 0,
+          "ended_at": "2026-12-27T11:04:00Z"
+        }
+      ],
+      "truncated": true
+    }
+  },
+  {
+    "name": "pool status keeps a job timeout distinct from cleanup",
+    "operation": "poolStatus",
+    "input": { "name": "builds", "session": "p-builds-abcdefghij" },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"reclaiming\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\",\"end_reason\":\"timeout\",\"ended_at\":\"2026-12-27T14:00:00Z\",\"exit_code\":124}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--",
+        "builds",
+        "p-builds-abcdefghij"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "reclaiming",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z",
+      "end_reason": "timeout",
+      "ended_at": "2026-12-27T14:00:00Z",
+      "exit_code": 124
+    }
+  },
+  {
+    "name": "pool status reports a refused selector without parsing it as a flag",
+    "operation": "poolStatus",
+    "input": { "name": "builds", "session": "--help" },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"invalid_request\",\"message\":\"session is unavailable\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--",
+        "builds",
+        "--help"
+      ]
+    ],
+    "error": { "code": "invalid_request", "exitCode": 1 }
+  },
+  {
+    "name": "agent status preserves turns and distinguishes missing, zero and nonzero exits",
     "operation": "agentStatus",
     "input": {
       "name": "ws"
     },
     "replies": [
       {
-        "stdout": "[{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"waiting\", \"question\": \"Which?\"}]"
+        "stdout": "[{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"waiting\", \"question\": \"Which?\", \"turn\": 1}, {\"workspace\": \"ws\", \"name\": \"build\", \"status\": \"done\", \"turn\": 2, \"exitCode\": 0}, {\"workspace\": \"ws\", \"name\": \"check\", \"status\": \"failed\", \"turn\": 3, \"exitCode\": 7}]"
       }
     ],
     "calls": [
@@ -1110,9 +2457,72 @@
         "ws"
       ]
     ],
-    "result": {
-      "fix": "waiting"
-    }
+    "result": [
+      {
+        "workspace": "ws",
+        "name": "fix",
+        "status": "waiting",
+        "branch": "",
+        "deliveredTo": "",
+        "turn": 1
+      },
+      {
+        "workspace": "ws",
+        "name": "build",
+        "status": "done",
+        "branch": "",
+        "deliveredTo": "",
+        "turn": 2,
+        "exitCode": 0
+      },
+      {
+        "workspace": "ws",
+        "name": "check",
+        "status": "failed",
+        "branch": "",
+        "deliveredTo": "",
+        "turn": 3,
+        "exitCode": 7
+      }
+    ]
+  },
+  {
+    "name": "agent status preserves partial records",
+    "operation": "agentStatus",
+    "input": { "name": "" },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\": \"ws\", \"name\": \"legacy\", \"status\": \"done\"}, {\"workspace\": \"off\", \"unreachable\": \"workspace is stopped\"}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "status"
+      ]
+    ],
+    "result": [
+      {
+        "workspace": "ws",
+        "name": "legacy",
+        "status": "done",
+        "branch": "",
+        "deliveredTo": ""
+      },
+      {
+        "workspace": "off",
+        "name": "",
+        "status": "",
+        "branch": "",
+        "deliveredTo": "",
+        "unreachable": "workspace is stopped"
+      }
+    ]
   },
   {
     "name": "agent answer that starts with a dash",
@@ -1123,7 +2533,7 @@
     },
     "replies": [
       {
-        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\"}"
+        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\", \"turn\": 2}"
       }
     ],
     "calls": [
@@ -1141,10 +2551,12 @@
       ]
     ],
     "result": {
+      "workspace": "ws",
       "name": "fix",
       "status": "running",
       "branch": "",
-      "deliveredTo": ""
+      "deliveredTo": "",
+      "turn": 2
     }
   },
   {
@@ -1183,7 +2595,7 @@
     },
     "replies": [
       {
-        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"done\", \"kept\": true, \"keptBranch\": \"agent/fix\", \"deliveredTo\": \"/repo\"}"
+        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"done\", \"kept\": true, \"keptBranch\": \"agent/fix\", \"deliveredTo\": \"/repo\", \"turn\": 2, \"exitCode\": 0}"
       }
     ],
     "calls": [
@@ -1202,10 +2614,960 @@
       ]
     ],
     "result": {
+      "workspace": "ws",
       "name": "fix",
       "status": "done",
       "branch": "agent/fix",
-      "deliveredTo": "/repo"
+      "deliveredTo": "/repo",
+      "turn": 2,
+      "exitCode": 0
     }
+  },
+  {
+    "name": "agent review returns state, diff and ID",
+    "operation": "agentReview",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [
+      {
+        "stdout": "{\"state\":{\"name\":\"fix\",\"status\":\"done\",\"turn\":2,\"exitCode\":0},\"id\":\"fix:123:2:abc\",\"diff\":\"diff text\\n\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "review",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "state": { "name": "fix", "status": "done", "turn": 2, "exitCode": 0 },
+      "id": "fix:123:2:abc",
+      "diff": "diff text\n"
+    }
+  },
+  {
+    "name": "agent review with no ID still returns the diff",
+    "operation": "agentReview",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [
+      {
+        "stdout": "{\"state\":{\"name\":\"fix\",\"status\":\"done\",\"turn\":2},\"diff\":\"partial diff\\n\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "review",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "state": { "name": "fix", "status": "done", "turn": 2 },
+      "diff": "partial diff\n"
+    }
+  },
+  {
+    "name": "agent review rejects an explicit empty ID",
+    "operation": "agentReview",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [
+      {
+        "stdout": "{\"state\":{\"name\":\"fix\",\"status\":\"done\"},\"id\":\"\",\"diff\":\"diff text\\n\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "review",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent keep reviewed passes the ID, branch and source",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix",
+      "reviewId": "fix:123:2:abc",
+      "branch": "agent/fix",
+      "source": "/repo with spaces"
+    },
+    "replies": [
+      {
+        "stdout": "{\"workspace\":\"ws\",\"name\":\"fix\",\"status\":\"done\",\"kept\":true,\"keptBranch\":\"agent/fix\",\"deliveredTo\":\"/repo with spaces\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--review-id=fix:123:2:abc",
+        "--branch=agent/fix",
+        "--source=/repo with spaces",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "result": {
+      "workspace": "ws",
+      "name": "fix",
+      "status": "done",
+      "branch": "agent/fix",
+      "deliveredTo": "/repo with spaces"
+    }
+  },
+  {
+    "name": "agent keep reviewed rejects a missing ID before invoking the CLI",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix"
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "agent keep reviewed propagates changed review without retry",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix",
+      "reviewId": "fix:123:2:abc"
+    },
+    "replies": [
+      {
+        "stderr": "the task or its files changed after review; review the change again\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--review-id=fix:123:2:abc",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1,
+      "message": "the task or its files changed after review; review the change again"
+    }
+  },
+  {
+    "name": "agent keep reviewed does not fall back on an older CLI",
+    "operation": "agentKeepReviewed",
+    "input": {
+      "name": "ws",
+      "taskName": "fix",
+      "reviewId": "fix:123:2:abc"
+    },
+    "replies": [
+      {
+        "stderr": "unknown flag: --review-id\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--review-id=fix:123:2:abc",
+        "--",
+        "ws",
+        "fix"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1,
+      "message": "unknown flag: --review-id"
+    }
+  },
+  {
+    "name": "verify a goal that matches",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "delivered",
+      "matches": true,
+      "problems": []
+    }
+  },
+  {
+    "name": "verify a goal in a folder with spaces",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/my goals/g 1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/my goals/g 1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "delivered",
+      "matches": true,
+      "problems": []
+    }
+  },
+  {
+    "name": "verify reports a mismatch",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":false,\"problems\":[\"changed: a.txt\",\"missing: b.txt\"]}\n",
+        "exit": 2
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "delivered",
+      "matches": false,
+      "problems": ["changed: a.txt", "missing: b.txt"]
+    }
+  },
+  {
+    "name": "verify keeps a rejected goal distinct from delivery",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"rejected\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "rejected",
+      "matches": true,
+      "problems": []
+    }
+  },
+  {
+    "name": "verify keeps a matching request for a person distinct from delivery",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"needs_person\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "result": {
+      "id": "g1",
+      "outcome": "needs_person",
+      "matches": true,
+      "problems": []
+    }
+  },
+  {
+    "name": "verify refuses a mismatch with exit zero",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":false,\"problems\":[\"changed: a.txt\"]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "verify refuses malformed output",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "verify does not treat any exit 2 as a mismatch",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stderr": "boom\n",
+        "exit": 2
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 2
+    }
+  },
+  {
+    "name": "verify refuses a matching verdict with exit 2",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[]}\n",
+        "exit": 2
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 2
+    }
+  },
+  {
+    "name": "verify refuses text from an older CLI",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "The record matches its evidence.\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "verify a missing folder",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/none"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"no such file or directory\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/none"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "verify refuses an empty folder",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": ""
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "verify refuses a verdict without an outcome",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"matches\":true,\"problems\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "verify refuses a null problem",
+    "operation": "verifyGoal",
+    "input": {
+      "directory": "/goals/g1"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"g1\",\"outcome\":\"delivered\",\"matches\":true,\"problems\":[null]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "verify",
+        "--",
+        "/goals/g1"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "pool status by request forwards the key",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "build-42"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"busy\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--request-id=build-42",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "busy",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z"
+    }
+  },
+  {
+    "name": "pool status by request keeps a key that begins with a dash",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "--help"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"busy\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--request-id=--help",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "busy",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z"
+    }
+  },
+  {
+    "name": "pool status by request reports a failed deleted job",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "build-42"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"deleted\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\",\"end_reason\":\"exit\",\"ended_at\":\"2026-12-27T14:00:00Z\",\"exit_code\":7}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--request-id=build-42",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "deleted",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z",
+      "end_reason": "exit",
+      "ended_at": "2026-12-27T14:00:00Z",
+      "exit_code": 7
+    }
+  },
+  {
+    "name": "pool status by request reports an unknown or expired key",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "gone"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"invalid_request\",\"message\":\"session is unavailable\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "status",
+        "--request-id=gone",
+        "--",
+        "builds"
+      ]
+    ],
+    "error": {
+      "code": "invalid_request",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "pool status by request refuses an empty key",
+    "operation": "poolStatusByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": ""
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "pool wait by session reports job exit 7 without a default timeout flag",
+    "operation": "poolWait",
+    "input": {
+      "name": "builds",
+      "session": "p-builds-abcdefghij"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"deleted\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\",\"end_reason\":\"exit\",\"ended_at\":\"2026-12-27T14:00:00Z\",\"exit_code\":7}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "wait",
+        "--",
+        "builds",
+        "p-builds-abcdefghij"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "deleted",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z",
+      "end_reason": "exit",
+      "ended_at": "2026-12-27T14:00:00Z",
+      "exit_code": 7
+    }
+  },
+  {
+    "name": "pool wait by request reports job exit 7 for a key starting with a dash",
+    "operation": "poolWaitByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "--help",
+      "timeoutMs": 1500
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"p-builds-abcdefghij\",\"pool\":\"builds\",\"state\":\"deleted\",\"created\":\"2026-12-27T13:00:00Z\",\"updated\":\"2026-12-27T14:01:00Z\",\"end_reason\":\"exit\",\"ended_at\":\"2026-12-27T14:00:00Z\",\"exit_code\":7}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "wait",
+        "--timeout=1500ms",
+        "--request-id=--help",
+        "--",
+        "builds"
+      ]
+    ],
+    "result": {
+      "id": "p-builds-abcdefghij",
+      "pool": "builds",
+      "state": "deleted",
+      "created": "2026-12-27T13:00:00Z",
+      "updated": "2026-12-27T14:01:00Z",
+      "end_reason": "exit",
+      "ended_at": "2026-12-27T14:00:00Z",
+      "exit_code": 7
+    }
+  },
+  {
+    "name": "pool wait reports a CLI timeout without a job result",
+    "operation": "poolWait",
+    "input": {
+      "name": "builds",
+      "session": "p-builds-abcdefghij",
+      "timeoutMs": 25
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"deadline_exceeded\",\"message\":\"Operation timed out.\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "wait",
+        "--timeout=25ms",
+        "--",
+        "builds",
+        "p-builds-abcdefghij"
+      ]
+    ],
+    "error": {
+      "code": "deadline_exceeded",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "pool wait by request reports an unknown or expired key",
+    "operation": "poolWaitByRequest",
+    "input": {
+      "name": "builds",
+      "requestId": "gone",
+      "timeoutMs": 0
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"invalid_request\",\"message\":\"session is unavailable\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "pool",
+        "wait",
+        "--request-id=gone",
+        "--",
+        "builds"
+      ]
+    ],
+    "error": {
+      "code": "invalid_request",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "pool wait refuses an empty session ID before invoking the CLI",
+    "operation": "poolWait",
+    "input": { "name": "builds" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "pool wait by request refuses an empty request ID before invoking the CLI",
+    "operation": "poolWaitByRequest",
+    "input": { "name": "builds", "requestId": "" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "pool wait refuses an empty pool name before invoking the CLI",
+    "operation": "poolWait",
+    "input": { "name": "", "session": "p-builds-abcdefghij" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "pool wait by request refuses an empty pool name before invoking the CLI",
+    "operation": "poolWaitByRequest",
+    "input": { "name": "", "requestId": "request" },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
+  },
+  {
+    "name": "pool wait refuses a negative timeout before invoking the CLI",
+    "operation": "poolWait",
+    "input": {
+      "name": "builds",
+      "session": "p-builds-abcdefghij",
+      "timeoutMs": -1
+    },
+    "replies": [],
+    "calls": [],
+    "error": { "invalid": true }
   }
 ]

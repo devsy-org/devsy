@@ -517,6 +517,36 @@ var _ = ginkgo.Describe("devsy ssh test suite", ginkgo.Label("ssh"), ginkgo.Orde
 				gomega.Equal(2),
 				"both signed commits should verify with Good \"git\" signature",
 			)
+			gomega.Expect(filepath.Join(os.Getenv("HOME"), "signer.used")).To(
+				gomega.BeAnExistingFile(), "the host's gpg.ssh.program should sign the commits",
+			)
+		},
+	)
+
+	ginkgo.It(
+		"should sign commits as root in an image without sudo",
+		ginkgo.SpecTimeout(framework.TimeoutLong()),
+		func(ctx ginkgo.SpecContext) {
+			if runtime.GOOS == osWindows {
+				ginkgo.Skip("skipping on windows")
+			}
+
+			privKeyBase64, pubKey := setupIsolatedTildeSigningHome()
+			f, tempDir := setupSSHWorkspace(
+				ctx, initialDir, "tests/ssh/testdata/ssh-signing-no-sudo",
+			)
+			framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+
+			stdout, stderr, err := f.ExecCommandDiagnosticCapture(ctx, []string{
+				cmdWorkspace,
+				cmdSSH,
+				names.Flag(names.StartServices),
+				tempDir,
+				names.Flag(names.Command),
+				"! command -v sudo && " + buildTildeSigningScript(privKeyBase64, pubKey),
+			})
+			reportSSHCommandOutput("signing without sudo", stdout, stderr)
+			framework.ExpectNoError(err)
 		},
 	)
 
@@ -661,10 +691,21 @@ func writeTildeSigningKeyAndGitConfig(hostHome string) (keyPath, configPath stri
 	).Run()
 	framework.ExpectNoError(err)
 
+	signer := filepath.Join(hostHome, "signer")
+	// #nosec G306 -- the signing program has to be executable
+	err = os.WriteFile(
+		signer,
+		[]byte("#!/bin/sh\ntouch \"$0.used\"\nexec ssh-keygen \"$@\"\n"),
+		0o700,
+	)
+	framework.ExpectNoError(err)
+
 	gitConfig := "[user]\n" +
 		"\tsigningkey = ~/.ssh/git_signing_ed25519\n" +
 		"[gpg]\n" +
 		"\tformat = ssh\n" +
+		"[gpg \"ssh\"]\n" +
+		"\tprogram = " + signer + "\n" +
 		"[commit]\n" +
 		"\tgpgsign = true\n"
 	err = os.WriteFile(filepath.Join(hostHome, ".gitconfig"), []byte(gitConfig), 0o600)

@@ -27,7 +27,7 @@ export function registerExpiryIpc(
         "workspace",
         "expire",
         workspaceId,
-        "--expires-after",
+        "--extend",
         "24h",
         "--on-expiry",
         onExpiry,

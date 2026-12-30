@@ -44,6 +44,19 @@ describe("LogTable transcript mode", () => {
     spy.mockRestore()
   })
 
+  it("marks the first hit without fragmenting or losing long repeated output", () => {
+    const text = `start ${"X".repeat(50000)} <end>`
+    const ui = render(LogTable, {
+      lines: [],
+      transcript: [line(0, text)],
+      highlight: /x/iu,
+    })
+    const output = ui.container.querySelector("[data-stream] > :last-child")
+    expect(output?.textContent).toBe(text)
+    expect(output?.querySelectorAll("mark")).toHaveLength(1)
+    expect(output?.querySelector("mark")?.textContent).toBe("X")
+  })
+
   it("labels each row with its stream and step", () => {
     const ui = render(LogTable, {
       lines: [],

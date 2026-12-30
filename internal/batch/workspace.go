@@ -28,9 +28,11 @@ type UpRequest struct {
 }
 
 type Streams struct {
-	Script string
-	Stdout io.Writer
-	Stderr io.Writer
+	Script       string
+	Stdout       io.Writer
+	Stderr       io.Writer
+	SetupRun     string
+	SetupTimeout time.Duration
 }
 
 type CLIWorkspaces struct {
@@ -62,11 +64,18 @@ func (c CLIWorkspaces) Up(ctx context.Context, request UpRequest) error {
 }
 
 func (c CLIWorkspaces) Exec(ctx context.Context, id string, streams Streams) error {
-	return c.run(ctx, streams,
-		"workspace", "exec", id,
+	args := []string{
+		"workspace",
+		"exec",
+		id,
 		names.FlagValue(names.LogLevel, "error"),
 		names.Flag(names.NoStatus),
-		"--", "sh", "-s")
+	}
+	if streams.SetupRun != "" {
+		args = append(args, names.FlagValue(names.RequireSetup, streams.SetupRun),
+			names.FlagValue(names.SetupTimeout, streams.SetupTimeout.String()))
+	}
+	return c.run(ctx, streams, append(args, "--", "sh", "-s")...)
 }
 
 func (c CLIWorkspaces) Delete(ctx context.Context, id string, log io.Writer) error {

@@ -348,6 +348,9 @@ func loadProviderEntry(
 	retProviders map[string]*ProviderWithOptions,
 ) error {
 	providerConfig, err := provider.LoadProviderConfig(devsyConfig.DefaultContext, entry.Name())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

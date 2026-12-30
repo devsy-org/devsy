@@ -88,6 +88,24 @@ func TestSSHExecAppliesNumericCredentialsToChild(t *testing.T) {
 	}
 }
 
+func TestWorkspaceExecUsesNamedAccountWithoutLoginShell(t *testing.T) {
+	account, err := user.Current()
+	require.NoError(t, err)
+	sh, err := serverShell(ServerOptions{WorkspaceExec: true})
+	require.NoError(t, err)
+	srv := &server{currentUser: "separate-server-account", shell: sh, workspaceExec: true}
+	session := &identityExecutionSession{identity: account.Username}
+	cmd, err := srv.getCommandWithSecretEnvironment(session, false, nil)
+	require.NoError(t, err)
+	require.Equal(t, account.HomeDir, cmd.Dir)
+	require.Equal(t, account.Username, environmentMap(cmd.Environ())["USER"])
+
+	_, err = srv.getCommandWithSecretEnvironment(&identityExecutionSession{
+		identity: "devsy-exec-no-such-account",
+	}, false, nil)
+	require.ErrorContains(t, err, "look up user")
+}
+
 func TestSSHExecSameNumericIdentityRunsWithoutPrivilege(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("same-identity privilege regression requires a non-root process")

@@ -261,3 +261,48 @@ func TestNormalizeRepository(t *testing.T) {
 		assert.Check(t, cmp.Equal(testCase.expectedSubpath, got.SubPath))
 	}
 }
+
+func TestNormalizeRepositoryPullRequestWithSubpath(t *testing.T) {
+	tests := []struct {
+		input string
+		want  GitInfo
+	}{
+		{
+			input: "github.com/devsy-org/devsy.git@pull/996/head@subpath:/test/path",
+			want: GitInfo{
+				Repository: repoDevsyHTTPS,
+				PR:         "pull/996/head",
+				SubPath:    testSubpathVal,
+			},
+		},
+		{
+			input: "git@gitlab.com:org/repo.git@merge-requests/7/head@subpath:/test/path",
+			want: GitInfo{
+				Repository: "git@gitlab.com:org/repo.git",
+				PR:         "merge-requests/7/head",
+				SubPath:    testSubpathVal,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got := NormalizeRepository(tt.input)
+			if *got != tt.want {
+				t.Fatalf("got %+v, want %+v", *got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNormalizeRepositoryKeepsTheGitTransport(t *testing.T) {
+	const address = "git://example.com/team/site.git"
+	for in, want := range map[string]string{
+		address:                             address,
+		"git:" + address:                    address,
+		"git:https://example.com/team/site": "https://example.com/team/site",
+	} {
+		if got := NormalizeRepository(in).Repository; got != want {
+			t.Errorf("NormalizeRepository(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

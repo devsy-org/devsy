@@ -60,6 +60,13 @@ export function buildDevcontainerArg(
   }
 }
 
+export function stripCloneCommand(input: string): string {
+  const match = /^\s*(?:\$\s*)?git\s+clone\s+(.*)$/is.exec(input)
+  if (!match) return input
+  const url = match[1].split(/\s+/).find((token) => /[/:]/.test(token))
+  return url ? url.replace(/^["']|["']$/g, "") : input
+}
+
 // hostFromUrl extracts the hostname from SSH (git@host:path) and URL
 // (scheme://[user@]host/path) forms.
 function hostFromUrl(repoUrl: string): string {

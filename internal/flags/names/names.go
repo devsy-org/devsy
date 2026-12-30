@@ -51,6 +51,8 @@ const (
 	ProviderOption            = "provider-option"
 	MachineProfile            = "machine-profile"
 	ExpiresAfter              = "expires-after"
+	Extend                    = "extend"
+	Tail                      = "tail"
 	OnExpiry                  = "on-expiry"
 	StopOnly                  = "stop-only"
 	Expired                   = "expired"
@@ -199,6 +201,8 @@ const (
 const (
 	DaemonInterval  = "daemon-interval"
 	ForceDockerless = "force-dockerless"
+	RequireSetup    = "require-setup"
+	SetupTimeout    = "setup-timeout"
 )
 
 // Secret / env values.
@@ -217,6 +221,7 @@ const (
 	User                 = "user"
 	RequireExisting      = "require-existing"
 	RequireRunning       = "require-running"
+	WorkspaceExec        = "workspace-exec"
 	NoStart              = "no-start"
 	Workdir              = "workdir"
 	Home                 = "home"
@@ -374,6 +379,9 @@ const (
 	Parallel   = "parallel"
 	KeepFailed = "keep-failed"
 	PassEnv    = "pass-env"
+	Group      = "group"
+	QuestionID = "question-id"
+	ReviewID   = "review-id"
 	WaitFor    = "wait-for"
 
 	RestrictHostAccess = "restrict-host-access"

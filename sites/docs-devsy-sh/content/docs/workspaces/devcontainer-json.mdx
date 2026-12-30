@@ -1,0 +1,223 @@
+---
+title: "Configure devcontainer.json"
+sidebar_label: "Configure devcontainer.json"
+---
+
+Add `.devcontainer/devcontainer.json` to your project to define its development container. For example, to use the Ubuntu base image:
+
+```json
+{
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu"
+}
+```
+
+Then create the workspace:
+
+```sh
+devsy workspace up ./my-project
+```
+
+Devsy uses the [open `devcontainer.json` standard](https://containers.dev/). VS Code and GitHub Codespaces use the same format.
+For a single-container workspace, Devsy checks the merged `hostRequirements` from image metadata, project configuration, and the workspace overlay before replacing an existing container. `--skip-host-requirements` turns unmet requirements into warnings; providers that schedule host requirements handle them directly.
+
+If a project has no configuration, Devsy detects the language and uses a default.
+
+For the full format, see the [reference](https://containers.dev/implementors/json_reference/), the [VS Code documentation](https://code.visualstudio.com/docs/devcontainers/create-dev-container), and the [Codespaces documentation](https://docs.github.com/en/codespaces/setting-up-your-project-for-codespaces/adding-a-dev-container-configuration/introduction-to-dev-containers#devcontainerjson).
+
+## Where the file lives
+
+Devsy looks for one of:
+
+- `.devcontainer/devcontainer.json`
+- `.devcontainer.json`
+- `.devcontainer/<folder>/devcontainer.json`
+
+To use a specific file, pass its path:
+
+```sh
+devsy workspace up github.com/my-org/my-repo --devcontainer ./path/to/devcontainer.json
+```
+
+Use `extends` to inherit from other configurations. Keep local files a configuration depends on inside its folder.
+
+### Existing workspaces
+
+Devsy remembers which configuration each workspace uses. If a later search finds a different file, Devsy warns and keeps the saved one. To switch files, recreate the workspace:
+
+```sh
+devsy workspace up <workspace> --recreate --devcontainer "<relative-path>"
+devsy workspace up <workspace> --recreate --devcontainer "id:<name>"
+```
+
+Devsy saves the choice for later runs.
+
+## Preview startup
+
+Run `devsy config plan ./my-project` to preview the declared source, host requirements, requested privileges, mount kinds, lifecycle phases and `waitFor` boundary. You can use `--workspace-folder ./my-project` instead of the positional folder, but not both. Quote paths containing spaces. Add `--config` with a path relative to the workspace to choose a file, and use `--result-format json` or `--result-format text` to choose the output.
+
+The plan reads the selected configuration and any local files it inherits through `extends`. Each path is relative to the file that declares it and must stay inside the workspace, including through symlinks. Parents are merged left to right, then the child overrides them using Devsy's usual inheritance rules. The plan rejects remote references, absolute paths, variable references in `extends`, and cycles. It reads at most 32 configuration files, including the selected file.
+
+The plan does not run hooks, fetch images, contact providers, resolve variables or read secrets. It omits command and environment values and mount paths. Features, image metadata, Compose files, runtime arguments and provider behavior can add requirements or access that the plan cannot describe. The plan flags some of these as other access, but is not a complete security assessment.
+
+## Dockerfile
+
+```json
+{
+  "build": {
+    "dockerfile": "Dockerfile"
+  }
+}
+```
+
+## Docker Compose
+
+Set `dockerComposeFile` to one or more Compose files. Set `service` to the service that runs as the dev container:
+
+```json
+{
+  "dockerComposeFile": ["docker-compose.yml", "docker-compose.dev.yml"],
+  "service": "backend"
+}
+```
+
+Devsy names the Compose project the same way Docker Compose does, so it reuses a project that is already running. It checks these sources in order:
+
+1. `COMPOSE_PROJECT_NAME` in your shell.
+2. `COMPOSE_PROJECT_NAME` in an `.env` file, in the devcontainer folder, the workspace root, or a compose file's folder.
+3. The top-level `name:` in the compose files. The last file that sets it wins.
+4. A name derived from the workspace.
+
+The `name` field in `devcontainer.json` is only a display name and never names the compose project.
+
+A custom `DOCKER_HOST` set for the Docker provider is passed to the `docker compose` commands Devsy runs.
+
+## Features
+
+[Features](https://containers.dev/features) are reusable pieces that Devsy merges into your Dockerfile, such as `docker-in-docker` or `kubectl`.
+
+To add features without editing the file, see [Add features and coding agents](./create-a-workspace.mdx#add-features-and-coding-agents).
+
+To send HTTP headers when Devsy downloads a feature archive, set them under `customizations`:
+
+```json
+{
+  "features": {
+    "https://example.com/foo_feature.tar.gz": {}
+  },
+  "customizations": {
+    "devsy": {
+      "featureDownloadHTTPHeaders": {
+        "FOO_HEADER": "${localEnv:FOO_ENV_VAR}",
+        "BAR_HEADER": "bar"
+      }
+    }
+  }
+}
+```
+
+## Applying changes
+
+After you edit the configuration, apply it without deleting the workspace:
+
+<Callout type="warn" title="Recreating">
+Anything outside volumes is lost. The project folder and other mounted paths stay.
+</Callout>
+
+```sh
+devsy workspace up my-workspace --recreate
+```
+
+Devsy builds and validates the new image before stopping or replacing the existing container. If the build fails, the existing workspace stays in its previous state, whether running or stopped. A later failure can leave the old container stopped or removed, depending on the provider. Pass `--recovery` to start a recovery container with features and lifecycle commands disabled if the build fails.
+
+## The container init process
+
+If any image metadata entry, Feature or project setting requests `init: true`, Devsy keeps that request when it merges the configuration. This follows the [dev container merge rules](https://containers.dev/implementors/spec/). To run without an init process, use an image and Features that do not require one. A later `init: false` cannot cancel an earlier request.
+
+## postStartCommand and waitFor
+
+`waitFor` names the lifecycle hook that `devsy workspace up` waits for before it returns. The default is `updateContentCommand`, so `postStartCommand` can finish after `up` returns.
+
+A `postStartCommand` that asks for input needs an attached terminal. Add `--interactive-post-start` to that `devsy workspace up` run. The option does not change `waitFor` in this file. For the details and limits, see [Answer prompts in postStartCommand](./create-a-workspace.mdx#answer-prompts-in-poststartcommand).
+
+## When a lifecycle command fails
+
+With Devsy 1.33.0 or later, `onCreateCommand`, `updateContentCommand`, `postCreateCommand`, and `postStartCommand` count as done only after they succeed. If one fails or is interrupted, the next `devsy workspace up` runs it again, so write these commands to be safe to run twice. An interrupted command that is still running in the container is waited for first.
+
+`devsy workspace up` exits with an error when a command it waits for fails, and the workspace stays so you can fix it. A script that needs a later command to succeed can wait for it:
+
+```sh
+devsy workspace up . --wait-for postCreateCommand
+```
+
+A command that runs after `up` returns reports its failure in the setup logs, and the next `up` warns that it failed and runs it again. Read the logs with `devsy workspace logs <workspace> --source setup`. Once those logs have been read, by you or by Devsy Desktop, `devsy workspace list` also names the failed command (Devsy 1.38.0 or later).
+
+## Environment variables in devcontainer.json
+
+Devsy combines `containerEnv` and `remoteEnv` one key at a time. Later image metadata entries override earlier ones. Project values override the image, and a workspace overlay takes precedence over the project. Set a `remoteEnv` value to `null` to remove an inherited setting.
+
+Lifecycle commands and `devsy workspace exec` use the same `remoteEnv.PATH`. An explicit value replaces the shell's search path. To put your tools first and keep the image's directories, use `"PATH": "/opt/tools/bin:${containerEnv:PATH}"`. Leave `PATH` out to include directories from the shell probe. If your hooks relied on a directory that only the login shell added, include it explicitly before recreating the workspace.
+
+Use `devsy config read --container-id <id> --include-merged-configuration` to inspect the settings from all saved metadata entries. `configuration` shows the last entry. `mergedConfiguration` includes inherited settings such as environment variables, mounts and capabilities.
+
+With the SSH provider, the variable in `${localEnv:NAME}` must reach the remote machine.
+
+1. Reference the variable in `devcontainer.json`:
+
+   ```json
+   {
+     "name": "Node.js",
+     "image": "mcr.microsoft.com/devcontainers/javascript-node:${localEnv:IMAGE_VERSION}"
+   }
+   ```
+
+2. Send it from your local `~/.ssh/config`:
+
+   ```
+   Host <REMOTE-SSH-SERVER>
+      SetEnv IMAGE_VERSION=0-18-bullseye
+   ```
+
+3. On the remote machine, add `AcceptEnv IMAGE_VERSION` to `/etc/ssh/sshd_config` and restart the SSH service.
+
+4. Start the workspace:
+
+   ```sh
+   devsy workspace up <GITHUB-REPOSITORY-URL> --provider ssh --ide=none
+   ```
+
+## Port attributes from an image
+
+For each `portsAttributes` key, the last declaration replaces the entire object. For example, setting a `label` for `8080` replaces the image's protocol for `8080` too. Include `protocol` in your entry to retain it. Other port keys stay unchanged. `otherPortsAttributes` is also replaced as one object. Workspace overlays take precedence over project and image declarations.
+
+## Reserved labels
+
+Devsy owns the following labels in the explicit label maps it sends to drivers and external providers:
+
+- `devsy.user`
+- `sh.devsy.recovery`
+- `devsy.overlay.structure`
+- `devsy.sh/metadata-creation-config`
+- `devsy.compose.contract`
+- `devsy.compose.invocation`
+- `devsy.wslg.snapshot`
+- `devsy.sh/user`
+- `devsy.sh/microsandbox-workspace-mount`
+- `devsy.sh/microsandbox-workspace-user`
+- `sh.devsy.managed`
+- `sh.devsy.workspace-id`
+- `sh.devsy.resource`
+- `sh.devsy.volume-role`
+- `sh.devsy.seeded`
+- `devsy.sh/created`
+- `devsy.sh/workspace-uid`
+- `devsy.sh/managed`
+- `devsy.sh/resource`
+- `devsy.sh/volume-role`
+
+Do not supply these keys through `--id-label`, Kubernetes provider labels, or Kubernetes pod template labels. Devsy rejects them with an error naming the key. This also applies to saved workspace options. Remove the assignment before starting an older workspace again. Devsy still writes its own values for these keys.
+
+Custom identification labels, including `dev.containers.id`, remain configurable. The `devcontainer.metadata` image label remains a supported configuration source and can contain private values. Reserving a label does not make every value stored under it public.
+
+The top-level `containerLabels` and `labels` fields in devcontainer.json are ignored. External providers reject `runArgs` rather than translate them into request labels.
+
+For Docker, Podman, nerdctl and Apple, Devsy checks `runArgs` before it creates the container. It rejects reserved keys set with `--label`, `-l` or `--label-file`. It also rejects `--rootfs`, any item the runtime would read as the image, such as a word after a switch like `--privileged`, and an option that is missing its value. Write an option Devsy does not recognize as `--option=value`. Compose labels and labels inherited from an image are not checked. `runArgs` can still set privileges and mounts, so only open a devcontainer.json you trust.

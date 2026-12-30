@@ -13,6 +13,9 @@ globalFlags:
   uid: string ""
 
 commands:
+  config plan:
+    workspace-folder: string ""
+    config: string ""
   context list: {}
   context get: {}
   provider add:
@@ -21,6 +24,8 @@ commands:
     use: bool "true"
   provider list: {}
   workspace up:
+    create-only: bool "false"
+    detach: bool "false"
     id: string ""
     source: string ""
     ide-launch: auto|headless|skip "auto"
@@ -39,13 +44,28 @@ commands:
     ssh-configure: bool "true"
     ssh-config: string ""
     ssh-host-alias: string ""
+  workspace fork:
+    id: string ""
+    to: string ""
+    workspace-folder: string ""
+    require-commit: string ""
   workspace list:
     skip-platform: bool "false"
     skip-pro: bool "false"
   workspace status:
     container-status: bool "true"
     timeout: string "30s"
+  workspace setup-status:
+    run: string ""
+    timeout: duration "0s"
   workspace describe: {}
+  workspace operation status: {}
+  workspace operation list:
+    workspace: string ""
+  workspace operation wait:
+    timeout: duration "0s"
+  workspace watch:
+    exit-with-stdin: bool "false"
   workspace ssh:
     stdio: bool "false"
     user: string ""
@@ -59,8 +79,11 @@ commands:
     forward-ports: stringArray "[]"
     reverse-forward-ports: stringArray "[]"
   workspace exec:
+    require-setup: string ""
+    setup-timeout: duration "0s"
     workspace-folder: string ""
     remote-env: stringSlice "[]"
+    user: string ""
   workspace expire:
     expires-after: duration "0s"
     on-expiry: string ""
@@ -69,6 +92,8 @@ commands:
     ignore-not-found: bool "false"
     force: bool "false"
   agent start:
+    require-setup: string ""
+    setup-timeout: duration "0s"
     task: string ""
     agent: string ""
     name: string ""
@@ -77,19 +102,43 @@ commands:
     replace: bool "false"
     waiting-exit: int "0"
     login-exit: int "0"
+  inbox:
+    group: string ""
   agent status: {}
+  agent wait:
+    timeout: duration "0s"
   agent answer:
+    question-id: string ""
     name: string ""
     pass-env: stringArray "[]"
   agent diff:
     stat: bool "false"
+  agent review: {}
+  agent discard:
+    review-id: string ""
   agent keep:
+    review-id: string ""
     branch: string ""
     source: string ""
+  agent bundle:
+    require-commit: string ""
+    output: string ""
+  agent verify:
+    from-git: string ""
+    require-delivered: bool "false"
+    require-commit: string ""
+  pool list: {}
+  pool status:
+    request-id: string ""
+  pool wait:
+    request-id: string ""
+    timeout: duration "0s"
 
 exitCodes:
   success: 0
   failure: 1
+  goalEvidenceMismatch: 2
+  goalNotDelivered: 3
   workspaceNotRunning: 69
   workspaceNotFound: 75
   connectionLost: 76
@@ -125,6 +174,8 @@ workspaceStates:
   - Stopped
   - Busy
   - NotFound
+  - Provisioning
+  - Failed
 
 agentTaskStates:
   - running
@@ -136,30 +187,67 @@ agentTaskStates:
   - interrupted
 
 mcpTools:
+  compare_matrix:
+    required: [name, candidate, require_tree, target_providers, test_command]
+    optional: [timeout_seconds, parallel]
+  workspace_setup_runs:
+    optional: [name, after, limit]
+  workspace_setup_status:
+    required: [name, run_id]
+    optional: [timeout_seconds]
   agent_start:
     required: [workspace, task, agent]
-    optional: [name, pass_env, timeout_seconds, replace, waiting_exit, login_exit]
+    optional: [name, pass_env, timeout_seconds, replace, waiting_exit, login_exit, require_setup, setup_timeout_seconds]
+  agent_inbox:
+    optional: [workspace, group]
   agent_status:
     optional: [workspace, name]
   agent_answer:
     required: [workspace, answer]
-    optional: [name, pass_env]
+    optional: [name, question_id, pass_env]
+  agent_logs:
+    required: [workspace, name]
+    optional: [max_bytes]
   agent_review:
     required: [workspace]
-    optional: [name]
+    optional: [name, for_keep]
   agent_keep:
     required: [workspace]
-    optional: [name, branch, source]
+    optional: [name, branch, source, review_id]
 
 sshHostSuffix: .devsy
 
 outputs:
+  forkResult:
+    id: string
+    provider: string
+    folder: string
+    commit: string
+  setupVerdict:
+    runId: string
+    commandState: string
+    captureState: string
+    complete: bool
+    passed: bool
+    failed: array
+    unresolved: array
   upResult:
     kind: string
     outcome: string
     containerId: string
     remoteUser: string
     remoteWorkspaceFolder: string
+    runId: string?
+  detachedTask:
+    kind: string
+    id: string
+    runId: string?
+  operationState:
+    id: string
+    workspaceId: string?
+    command: string?
+    status: string
+    runId: string?
   statusLine:
     kind: string
     schemaVersion: number
@@ -188,9 +276,33 @@ outputs:
     effectiveDisplayName: string
     preferredSSHHost: string
     canonicalSSHHost: string
+  watchedWorkspace:
+    id: string
+    context: string
+    provider: string
+    state: string?
+    statusError: string?
   contextListEntry:
     name: string
     default: bool
+  agentInbox:
+    items: array
+    unreachable: array
+  inboxItem:
+    group: string
+    workspace: string
+    name: string
+    agent: string?
+    task: string
+    status: string
+    turn: number
+    question: string?
+    questionId: string?
+    options: array?
+    error: string?
+    files: number
+    added: number
+    removed: number
   agentTask:
     workspace: string
     name: string
@@ -198,6 +310,8 @@ outputs:
     status: string
     task: string
     question: string?
+    questionId: string?
+    options: array?
     lastOutput: string?
     error: string?
     unreachable: string?
@@ -207,4 +321,34 @@ outputs:
     kept: bool?
     keptBranch: string?
     keptCommit: string?
+    discarded: bool?
     deliveredTo: string?
+  agentReview:
+    state: object
+    id: string?
+    diff: string
+  deliveryBundle:
+    id: string
+    commit: string
+    evidenceRef: string
+    evidenceCommit: string
+    branch: string
+    path: string
+  agentVerify:
+    id: string
+    outcome: string
+    matches: bool
+    problems: array
+  poolSessionList:
+    sessions: array
+    truncated: bool
+  poolSession:
+    id: string
+    pool: string
+    state: string
+    created: string
+    updated: string
+    reason: string?
+    end_reason: string?
+    ended_at: string?
+    exit_code: number?

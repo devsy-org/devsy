@@ -99,7 +99,16 @@ func (s *OpenSuite) TestURIFallbackUsesPreferredHostNotWorkspaceID() {
 
 	s.Require().NoError(s.launcher.open(context.Background(), params))
 
-	s.Equal([]string{"codium://vscode-remote/ssh-remote+friendly.devsy/workspaces/ws"}, s.uris)
+	s.Equal([]string{"vscodium://vscode-remote/ssh-remote+friendly.devsy/workspaces/ws"}, s.uris)
+}
+
+func (s *OpenSuite) TestVSCodiumFallbackUsesRegisteredScheme() {
+	s.launcher.lookPath = func(string) (string, error) { return "", errors.New("not found") }
+	params := testParams()
+	params.Folder = "/workspaces/a #1"
+
+	s.Require().NoError(s.launcher.open(context.Background(), params))
+	s.Equal([]string{"vscodium://vscode-remote/ssh-remote+ws.devsy/workspaces/a%20%231"}, s.uris)
 }
 
 func (s *OpenSuite) TestRemoteFolderValidationAcceptsAliasHosts() {
@@ -138,7 +147,7 @@ func (s *OpenSuite) TestCLIFailureFallsBackAndKeepsCauseAndCorrelation() {
 
 	s.Require().NoError(err)
 	s.Require().Len(s.uris, 1)
-	s.Contains(s.uris[0], "codium://vscode-remote/")
+	s.Contains(s.uris[0], "vscodium://vscode-remote/")
 
 	failed := s.records(zapcore.WarnLevel)
 	s.Require().Len(failed, 1)
@@ -328,6 +337,34 @@ func (s *OpenSuite) TestMacAppPathIsCandidateOnlyOnDarwin() {
 	_, err = s.launcher.resolveCLI(config, nil)
 	s.Require().Error(err)
 	s.Equal([]string{"codium", config.macAppPath}, looked)
+}
+
+func (s *OpenSuite) TestMacBundledEditorLaunchers() {
+	cases := []struct {
+		flavor Flavor
+		path   string
+	}{
+		{FlavorCodium, "/Applications/VSCodium.app/Contents/Resources/app/bin/codium"},
+		{
+			FlavorInsiders,
+			"/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin/code",
+		},
+	}
+	for _, tc := range cases {
+		s.Run(string(tc.flavor), func() {
+			s.launcher.goos = "darwin"
+			s.launcher.lookPath = func(file string) (string, error) {
+				if file == tc.path {
+					return file, nil
+				}
+				return "", errors.New("not found")
+			}
+			path, err := s.launcher.resolveCLI(openConfigs[tc.flavor], nil)
+			s.Require().NoError(err)
+			s.Equal(tc.path, path)
+			s.True(validHostCLI(path))
+		})
+	}
 }
 
 func (s *OpenSuite) TestHostCLIRejectsUntrustedCommands() {

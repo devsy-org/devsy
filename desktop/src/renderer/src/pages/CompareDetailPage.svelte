@@ -19,20 +19,27 @@ import DiffView from "$lib/components/compare/DiffView.svelte"
 import {
   compareAnswer,
   compareCancel,
+  compareCheck,
   compareDelete,
   compareDiff,
   compareKeep,
   compareLog,
+  compareMatrix,
   compareResume,
   compareStatus,
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
+import { activeContext } from "$lib/stores/contexts.js"
+import { providers } from "$lib/stores/providers.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { workspaces as allWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   type CompareCandidate,
+  type CompareCheckResult,
+  type CompareMatrixResult,
   type Comparison,
+  MAX_COMPARE_PROVIDERS,
   candidateFinished,
   candidateResumable,
   comparisonSummary,
@@ -52,6 +59,27 @@ let diff = $state("")
 let diffLoading = $state(false)
 let diffError = $state("")
 let diffSeq = 0
+let loadSeq = 0
+let reviewed = $state<{ candidate: string; tree: string }>()
+let checkProvider = $state("")
+let matrixMode = $state(false)
+let matrixProviders = $state<string[]>([])
+let checkCommand = $state("")
+let checkResult = $state<CompareCheckResult | CompareMatrixResult>()
+let checkError = $state("")
+let checking = $state(false)
+let checkingStatus = false
+let checkSeq = 0
+let initializedProviders = $derived(
+  $providers.filter((provider) => provider.state?.initialized === true),
+)
+let checkReady = $derived(
+  !checking &&
+    !!checkCommand.trim() &&
+    (matrixMode
+      ? !!$activeContext && matrixProviders.length > 0
+      : !!checkProvider),
+)
 
 let busy = $state("")
 let stopping = $state(false)
@@ -61,6 +89,7 @@ let answers = $state<Record<string, string>>({})
 let confirmDeleteOpen = $state(false)
 let confirmKeep = $state("")
 let confirmKeepOpen = $state(false)
+let confirmTree = $state("")
 
 let kept = $derived(comparison?.candidates.find((c) => c.branch))
 let unfinished = $derived(
@@ -93,27 +122,152 @@ function testsTone(tests: string | undefined): string {
   return "text-muted-foreground"
 }
 
+function matchesSaved(candidate: string, tree: string): boolean {
+  const entry = comparison?.candidates.find((item) => item.id === candidate)
+  return (
+    !!tree &&
+    entry?.state === "changed" &&
+    !entry.unsaved &&
+    entry.tree === tree &&
+    !kept &&
+    !comparison?.running
+  )
+}
+
 async function load() {
+  const seq = ++loadSeq
   if (!name) return
   try {
-    comparison = await compareStatus(name)
+    const next = await compareStatus(name)
+    if (seq !== loadSeq) return
+    comparison = next
+    if (reviewed && !matchesSaved(reviewed.candidate, reviewed.tree)) {
+      reviewed = undefined
+      invalidateCheck()
+    }
     if (!comparison.running) stopping = false
     loadError = ""
   } catch (error) {
+    if (seq !== loadSeq) return
+    reviewed = undefined
+    invalidateCheck()
     loadError = extractErrorMessage(error)
   }
 }
 
+function canKeep(candidate: string, tree: string): boolean {
+  return (
+    matchesSaved(candidate, tree) &&
+    reviewed?.candidate === candidate &&
+    reviewed.tree === tree &&
+    selected === candidate &&
+    !against &&
+    !diffLoading &&
+    !diffError &&
+    !loadError
+  )
+}
+
+function invalidateCheck() {
+  checkSeq++
+  checkResult = undefined
+  checkError = ""
+}
+
+function toggleMatrixProvider(provider: string, checked: boolean) {
+  if (checked && matrixProviders.length >= MAX_COMPARE_PROVIDERS) return
+  matrixProviders = checked
+    ? [...matrixProviders, provider]
+    : matrixProviders.filter((entry) => entry !== provider)
+  invalidateCheck()
+}
+
+async function runCheck() {
+  const candidate = selected
+  const tree = reviewed?.tree ?? ""
+  if (!canKeep(candidate, tree) || !checkReady) return
+  const context = $activeContext
+  const request = { name, candidate, tree, command: checkCommand }
+  const provider = checkProvider
+  const seq = ++checkSeq
+  checkResult = undefined
+  checkError = ""
+  checking = true
+  try {
+    const result = matrixMode
+      ? await compareMatrix({
+          ...request,
+          context,
+          providers: [...matrixProviders],
+        })
+      : await compareCheck({ ...request, provider })
+    if (seq !== checkSeq || context !== $activeContext) return
+    checkingStatus = true
+    const statusSeq = ++loadSeq
+    const current = await compareStatus(request.name)
+    if (seq !== checkSeq || statusSeq !== loadSeq || context !== $activeContext)
+      return
+    comparison = current
+    if (
+      !canKeep(candidate, tree) ||
+      name !== request.name ||
+      result.comparison !== request.name ||
+      result.candidate !== candidate ||
+      result.tree !== tree ||
+      typeof result.passed !== "boolean" ||
+      ("provider" in result && result.provider !== provider)
+    ) {
+      invalidateCheck()
+      checkError =
+        "The change or check result no longer matches. Review it again."
+      return
+    }
+    checkResult = result
+  } catch (error) {
+    if (seq === checkSeq) checkError = extractErrorMessage(error)
+  } finally {
+    checkingStatus = false
+    checking = false
+  }
+}
+
+async function readChange(candidate: string, other: string, tree?: string) {
+  const runName = name
+  try {
+    const text = await compareDiff(runName, candidate, other || undefined, tree)
+    return { text, tree }
+  } catch (error) {
+    if (!tree || !extractErrorMessage(error).includes("unknown flag"))
+      throw error
+    return {
+      text: await compareDiff(runName, candidate, undefined),
+      tree: undefined,
+    }
+  }
+}
+
 async function showDiff(candidate: string, other = "") {
+  invalidateCheck()
   selected = candidate
   against = other
+  reviewed = undefined
+  const saved = comparison?.candidates.find((entry) => entry.id === candidate)
+  const tree =
+    !other &&
+    !saved?.unsaved &&
+    /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(saved?.tree ?? "")
+      ? saved?.tree
+      : undefined
   const seq = ++diffSeq
   diffLoading = true
   diffError = ""
   try {
-    const text = await compareDiff(name, candidate, other || undefined)
+    const result = await readChange(candidate, other, tree)
     if (seq !== diffSeq) return
-    diff = text
+    diff = result.text
+    if (result.tree && !loadError && matchesSaved(candidate, result.tree)) {
+      reviewed = { candidate, tree: result.tree }
+    }
   } catch (error) {
     if (seq !== diffSeq) return
     diff = ""
@@ -164,15 +318,45 @@ function lastWords(candidate: CompareCandidate): string {
 }
 
 function keep(candidate: CompareCandidate) {
+  if (!candidate.tree || !canKeep(candidate.id, candidate.tree)) return
   confirmKeep = candidate.id
+  confirmTree = candidate.tree
   confirmKeepOpen = true
+}
+
+function confirmReviewedKeep() {
+  confirmKeepOpen = false
+  if (!canKeep(confirmKeep, confirmTree)) return
+  const candidate = confirmKeep
+  const tree = confirmTree
+  act(
+    `keep-${candidate}`,
+    async () => {
+      try {
+        await compareKeep(name, candidate, tree)
+      } catch (error) {
+        reviewed = undefined
+        await load()
+        throw error
+      }
+    },
+    `Kept ${candidate} as a branch`,
+  )
 }
 
 $effect(() => {
   name
+  $activeContext
   comparison = undefined
   selected = ""
   diff = ""
+  reviewed = undefined
+  invalidateCheck()
+  checkProvider = ""
+  matrixMode = false
+  matrixProviders = []
+  checkCommand = ""
+  diffSeq++
   stopping = false
   output = ""
   outputOpen = false
@@ -180,8 +364,27 @@ $effect(() => {
   confirmDeleteOpen = false
   load()
   clearInterval(timer)
-  timer = setInterval(load, 3000)
+  timer = setInterval(() => {
+    if (!checkingStatus) void load()
+  }, 3000)
   return () => clearInterval(timer)
+})
+
+$effect(() => {
+  const available = new Set(
+    initializedProviders.map((provider) => provider.name),
+  )
+  if (checkProvider && !available.has(checkProvider)) {
+    checkProvider = ""
+    invalidateCheck()
+  }
+  const remaining = matrixProviders.filter((provider) =>
+    available.has(provider),
+  )
+  if (remaining.length !== matrixProviders.length) {
+    matrixProviders = remaining
+    invalidateCheck()
+  }
 })
 
 $effect(() => {
@@ -190,7 +393,10 @@ $effect(() => {
   if (first) showDiff(first.id)
 })
 
-onDestroy(() => clearInterval(timer))
+onDestroy(() => {
+  invalidateCheck()
+  clearInterval(timer)
+})
 </script>
 
 <div class="mx-auto flex w-full min-h-0 max-w-6xl flex-1 flex-col gap-5 overflow-y-auto">
@@ -200,7 +406,7 @@ onDestroy(() => clearInterval(timer))
   </Button>
 
   {#if !comparison && loadError}
-    <LoadError title="Could not load this comparison" message={loadError} />
+    <LoadError title="Could not load this comparison" message={loadError} onRetry={load} />
   {:else if !comparison}
     <p class="text-sm text-muted-foreground" role="status">Loading comparison...</p>
   {:else}
@@ -251,8 +457,9 @@ onDestroy(() => clearInterval(timer))
       {/if}
     </section>
 
-    <section aria-label="Candidates" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {#each comparison.candidates as candidate (candidate.id)}
+    {#snippet candidateDetails(run: Comparison)}
+    <section aria-label="Candidate details" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {#each run.candidates as candidate (candidate.id)}
         {@const shown = presentCandidate(candidate)}
         {@const files = review(candidate.id)}
         <article
@@ -264,6 +471,7 @@ onDestroy(() => clearInterval(timer))
             <div class="min-w-0">
               <h2 class="font-mono font-semibold [overflow-wrap:anywhere]">{candidate.id}</h2>
               {#if candidate.id !== candidate.agent}<p class="text-xs text-muted-foreground">{candidate.agent}, try {candidate.try}</p>{/if}
+              {#if candidate.provider || run.options.provider}<p class="text-xs text-muted-foreground">Provider <span class="font-medium text-foreground">{candidate.provider || run.options.provider}</span></p>{/if}
             </div>
             <CandidateState {candidate} />
           </div>
@@ -327,7 +535,7 @@ onDestroy(() => clearInterval(timer))
           {#if candidate.state === "waiting"}
             <form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); const text = (answers[candidate.id] ?? "").trim(); if (text) act(`answer-${candidate.id}`, () => compareAnswer(name, candidate.id, text), "Answer sent") }}>
               <Input aria-label="Answer for {candidate.id}" value={answers[candidate.id] ?? ""} oninput={(event) => (answers = { ...answers, [candidate.id]: event.currentTarget.value })} placeholder="Your answer" class="h-8 text-sm" />
-              <Button type="submit" size="sm" variant="outline" disabled={busy !== "" || comparison.running}>Send</Button>
+              <Button type="submit" size="sm" variant="outline" disabled={busy !== "" || run.running}>Send</Button>
             </form>
           {/if}
 
@@ -337,16 +545,15 @@ onDestroy(() => clearInterval(timer))
             {/if}
             {#if candidate.branch}
               <span class="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-300"><Check class="size-4" aria-hidden="true" />Kept</span>
-            {:else if candidate.state === "changed" && !kept}
-              <Button size="sm" disabled={busy !== "" || comparison.running} onclick={() => keep(candidate)}>
-                {#if busy === `keep-${candidate.id}`}<Spinner />{/if}
-                Keep this one
-              </Button>
             {/if}
           </div>
         </article>
       {/each}
     </section>
+
+    {/snippet}
+    {@const needsInput = comparison.running || comparison.candidates.some((entry) => entry.state === "waiting")}
+    {#if needsInput}{@render candidateDetails(comparison)}{/if}
 
     {#if comparison.running && (hasChanges || comparison.candidates.some((c) => c.state === "waiting"))}
       <p class="text-sm text-muted-foreground" data-slot="compare-wait">You can keep or answer once the other candidates finish, or after you stop the run.</p>
@@ -365,8 +572,23 @@ onDestroy(() => clearInterval(timer))
       <p class="text-sm text-muted-foreground">No candidate produced a change to keep.</p>
     {/if}
 
+    {#if withChanges.length}
+      <section aria-label="Select candidate" class="space-y-2">
+        <h2 class="text-sm font-semibold">Candidates</h2>
+        <div class="flex flex-wrap gap-2">
+          {#each withChanges as candidate (candidate.id)}
+            <button type="button" aria-pressed={selected === candidate.id} onclick={() => showDiff(candidate.id)} class="rounded-lg border px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring {selected === candidate.id ? 'border-primary bg-primary/10' : 'bg-card hover:bg-muted'}">
+              <span class="block font-mono font-semibold">{candidate.id}</span>
+              <span class="text-xs text-muted-foreground">{candidate.provider || comparison.options.provider || 'Provider unknown'} · Tests {candidate.tests || 'not run'}</span>
+            </button>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
     {#if selected}
-      <section aria-label="Change" class="space-y-3">
+      {@const selectedCandidate = comparison.candidates.find((candidate) => candidate.id === selected)}
+      <section aria-label="Change" class="flex flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-semibold">
             {against ? `${selected} compared with ${against}` : `What ${selected} changed`}
@@ -381,6 +603,21 @@ onDestroy(() => clearInterval(timer))
             </div>
           {/if}
         </div>
+        {#if selectedCandidate}
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
+            <p class="text-sm"><span class="font-mono font-semibold">{selectedCandidate.id}</span> · Provider {selectedCandidate.provider || comparison.options.provider || "unknown"} · <span class={testsTone(selectedCandidate.tests)}>Tests {selectedCandidate.tests || "not run"}</span></p>
+            {#if selectedCandidate.state === "changed" && !kept}
+              <Button size="sm" disabled={busy !== "" || !canKeep(selectedCandidate.id, selectedCandidate.tree ?? "")} onclick={() => keep(selectedCandidate)}>
+                {#if busy === `keep-${selectedCandidate.id}`}<Spinner />{/if}
+                Keep this one
+              </Button>
+            {/if}
+          </div>
+        {/if}
+        {#if against}<p class="text-sm text-muted-foreground">A comparison between candidates cannot be kept. Select Your code to review a candidate's saved change.</p>{/if}
+        {#if !against && !diffLoading && !diffError && !kept && !comparison.running && !canKeep(selected, selectedCandidate?.tree ?? "")}
+          <p class="text-sm text-muted-foreground">To keep this change, view the saved candidate again with a CLI that supports tree checks.</p>
+        {/if}
         {#if diffLoading}
           <p class="text-sm text-muted-foreground" role="status">Loading change...</p>
         {:else if diffError}
@@ -390,8 +627,64 @@ onDestroy(() => clearInterval(timer))
         {:else}
           <p class="text-sm text-muted-foreground">These two are identical.</p>
         {/if}
+        {#if !against && canKeep(selected, selectedCandidate?.tree ?? "")}
+          <form aria-label="Recheck candidate" class="space-y-3 rounded-lg border p-4" onsubmit={(event) => { event.preventDefault(); runCheck() }}>
+            <h3 class="font-semibold">Recheck a saved change (optional)</h3>
+            <p class="text-sm text-muted-foreground">Run your test in a fresh workspace on each selected provider. This does not keep the change or rerun the agent.</p>
+            <label class="flex w-fit items-center gap-2 text-sm">
+              <input type="checkbox" checked={matrixMode} onchange={(event) => { matrixMode = event.currentTarget.checked; invalidateCheck() }} />
+              Check across providers
+            </label>
+            {#if matrixMode}
+              <fieldset class="min-w-0 space-y-2 rounded-md border p-3">
+                <legend class="px-1 text-sm">Providers ({matrixProviders.length} of {MAX_COMPARE_PROVIDERS} selected)</legend>
+                <div class="flex flex-wrap gap-x-5 gap-y-2">
+                  {#each initializedProviders as provider (provider.name)}
+                    {@const chosen = matrixProviders.includes(provider.name)}
+                    <label class="flex min-w-0 items-center gap-2 text-sm [overflow-wrap:anywhere]">
+                      <input type="checkbox" class="shrink-0" checked={chosen} disabled={!chosen && matrixProviders.length >= MAX_COMPARE_PROVIDERS} onchange={(event) => toggleMatrixProvider(provider.name, event.currentTarget.checked)} />
+                      {provider.name}
+                    </label>
+                  {:else}
+                    <p class="text-sm text-muted-foreground">No initialized providers in this profile.</p>
+                  {/each}
+                </div>
+              </fieldset>
+            {:else}
+              <label class="block text-sm" for="check-provider">Provider</label>
+              <select id="check-provider" class="w-full rounded-md border bg-background p-2 text-sm" value={checkProvider} onchange={(event) => { checkProvider = event.currentTarget.value; invalidateCheck() }}>
+                <option value="">Choose a provider</option>
+                {#each initializedProviders as provider (provider.name)}
+                  <option value={provider.name}>{provider.name}</option>
+                {/each}
+              </select>
+            {/if}
+            <label class="block text-sm" for="check-command">Test command</label>
+            <Input id="check-command" value={checkCommand} oninput={(event) => { checkCommand = event.currentTarget.value; invalidateCheck() }} placeholder="e.g. npm test" />
+            <Button type="submit" size="sm" disabled={!checkReady}>{checking ? "Checking..." : "Run recheck"}</Button>
+            {#if checking}<Button type="button" size="sm" variant="outline" onclick={invalidateCheck}>Discard result</Button><span class="ml-2 text-xs text-muted-foreground">The running check will continue.</span>{/if}
+            {#if checkResult && "targets" in checkResult}
+              <div role="status" class="space-y-2 text-sm [overflow-wrap:anywhere]">
+                <p>Recheck {checkResult.passed ? "passed" : "did not pass"} for {checkResult.candidate} (tree <span class="font-mono">{checkResult.tree}</span>).</p>
+                <ol aria-label="Provider results" class="divide-y rounded-md border">
+                  {#each checkResult.targets as target (target.provider)}
+                    {@const verdict = !target.ran ? "Not run" : target.passed ? "Passed" : "Failed"}
+                    <li class="flex flex-wrap justify-between gap-x-4 gap-y-1 px-3 py-2">
+                      <span class="min-w-0 font-medium">{target.provider}</span>
+                      <span class={testsTone(verdict.toLowerCase())}>{verdict}</span>
+                    </li>
+                  {/each}
+                </ol>
+              </div>
+            {:else if checkResult}
+              <p role="status" class="text-sm [overflow-wrap:anywhere]">{checkResult.passed ? "Passed" : "Failed"} on {checkResult.provider} for {checkResult.candidate} (tree {checkResult.tree}).</p>
+            {/if}
+          </form>
+        {/if}
+        {#if checkError}<p role="alert" class="text-sm text-destructive">{checkError}</p>{/if}
       </section>
     {/if}
+    {#if !needsInput}{@render candidateDetails(comparison)}{/if}
   {/if}
 </div>
 
@@ -401,7 +694,7 @@ onDestroy(() => clearInterval(timer))
   description="This adds the branch compare/{name}-{confirmKeep} to your repository with this candidate's change as one commit. Nothing is checked out or merged, and your uncommitted work is not touched."
   confirmLabel="Keep"
   variant="default"
-  onconfirm={() => { confirmKeepOpen = false; act(`keep-${confirmKeep}`, () => compareKeep(name, confirmKeep), `Kept ${confirmKeep} as a branch`) }}
+  onconfirm={confirmReviewedKeep}
 />
 
 <ConfirmDialog

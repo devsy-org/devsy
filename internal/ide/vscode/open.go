@@ -71,9 +71,9 @@ var openConfigs = map[Flavor]openConfig{
 		sshExtension: remoteSSHExtension,
 	},
 	FlavorCodium: {
-		scheme:       "codium",
+		scheme:       "vscodium",
 		cliName:      "codium",
-		macAppPath:   "/Applications/Codium.app/Contents/Resources/app/bin/codium",
+		macAppPath:   "/Applications/VSCodium.app/Contents/Resources/app/bin/codium",
 		sshExtension: "jeanp413.open-remote-ssh",
 	},
 	FlavorWindsurf: {

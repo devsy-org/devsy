@@ -261,7 +261,7 @@ async function handleSaveAll() {
           </div>
 
           <div class="space-y-1.5">
-            <Label>Agent Inject Timeout</Label>
+            <Label>Agent inject timeout</Label>
             <p class="text-xs text-muted-foreground">Seconds to wait for agent injection</p>
             <Input
               value={opts.agentInjectTimeout}
@@ -273,7 +273,7 @@ async function handleSaveAll() {
           </div>
 
           <div class="space-y-1.5">
-            <Label>Registry Cache</Label>
+            <Label>Registry cache</Label>
             <p class="text-xs text-muted-foreground">Registry mirror or cache URL</p>
             <Input
               value={opts.registryCache}
@@ -286,10 +286,10 @@ async function handleSaveAll() {
 
           <div class="flex items-center justify-between">
             <div>
-              <Label>Exit After Timeout</Label>
+              <Label>Exit after timeout</Label>
               <p class="text-xs text-muted-foreground">Shut down workspace after inactivity timeout</p>
             </div>
-            <Switch aria-label="Exit After Timeout" checked={opts.exitAfterTimeout} onCheckedChange={() => toggleOption("exitAfterTimeout")} disabled={saving || loading} />
+            <Switch aria-label="Exit after timeout" checked={opts.exitAfterTimeout} onCheckedChange={() => toggleOption("exitAfterTimeout")} disabled={saving || loading} />
           </div>
         </div>
 
@@ -312,7 +312,7 @@ async function handleSaveAll() {
           </div>
 
           <div class="space-y-1.5">
-            <Label>Install Script</Label>
+            <Label>Install script</Label>
             <p class="text-xs text-muted-foreground">Script to run after cloning dotfiles repository</p>
             <Input
               value={opts.dotfilesScript}
@@ -332,38 +332,38 @@ async function handleSaveAll() {
 
           <div class="flex items-center justify-between">
             <div>
-              <Label>SSH Agent Forwarding</Label>
+              <Label>SSH agent forwarding</Label>
               <p class="text-xs text-muted-foreground">Forward SSH agent to workspaces</p>
             </div>
-            <Switch aria-label="SSH Agent Forwarding" checked={opts.sshAgentForwarding} onCheckedChange={() => toggleOption("sshAgentForwarding")} disabled={saving || loading} />
+            <Switch aria-label="SSH agent forwarding" checked={opts.sshAgentForwarding} onCheckedChange={() => toggleOption("sshAgentForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <Label>SSH Add Private Keys</Label>
+              <Label>SSH add private keys</Label>
               <p class="text-xs text-muted-foreground">Automatically add private SSH keys to agent</p>
             </div>
-            <Switch aria-label="SSH Add Private Keys" checked={opts.sshAddPrivateKeys} onCheckedChange={() => toggleOption("sshAddPrivateKeys")} disabled={saving || loading} />
+            <Switch aria-label="SSH add private keys" checked={opts.sshAddPrivateKeys} onCheckedChange={() => toggleOption("sshAddPrivateKeys")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <Label>Strict Host Key Checking</Label>
+              <Label>Strict host key checking</Label>
               <p class="text-xs text-muted-foreground">Enable strict SSH host key verification</p>
             </div>
-            <Switch aria-label="Strict Host Key Checking" checked={opts.sshStrictHostKeyChecking} onCheckedChange={() => toggleOption("sshStrictHostKeyChecking")} disabled={saving || loading} />
+            <Switch aria-label="Strict host key checking" checked={opts.sshStrictHostKeyChecking} onCheckedChange={() => toggleOption("sshStrictHostKeyChecking")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <Label>SSH Tunnel Mode</Label>
+              <Label>SSH tunnel mode</Label>
               <p class="text-xs text-muted-foreground">Use local TCP tunnel instead of ProxyCommand for VS Code compatibility</p>
             </div>
-            <Switch aria-label="SSH Tunnel Mode" checked={opts.sshTunnelMode} onCheckedChange={() => toggleOption("sshTunnelMode")} disabled={saving || loading} />
+            <Switch aria-label="SSH tunnel mode" checked={opts.sshTunnelMode} onCheckedChange={() => toggleOption("sshTunnelMode")} disabled={saving || loading} />
           </div>
 
           <div class="space-y-1.5">
-            <Label>SSH Config Path</Label>
+            <Label>SSH config path</Label>
             <p class="text-xs text-muted-foreground">Path to SSH config file</p>
             <Input
               value={opts.sshConfigPath}
@@ -375,7 +375,7 @@ async function handleSaveAll() {
           </div>
 
           <div class="space-y-1.5">
-            <Label>SSH Config Include Path</Label>
+            <Label>SSH config include path</Label>
             <p class="text-xs text-muted-foreground">Path for SSH config includes</p>
             <Input
               value={opts.sshConfigIncludePath}
@@ -389,55 +389,55 @@ async function handleSaveAll() {
 
         <Separator />
 
-        <!-- Credential Forwarding -->
+        <!-- Credential forwarding -->
         <div class="space-y-4">
-          <h3 class="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Credential Forwarding</h3>
+          <h3 class="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Credential forwarding</h3>
 
           <div class="flex items-center justify-between">
             <div>
-              <Label>Docker Credentials</Label>
+              <Label>Docker credentials</Label>
               <p class="text-xs text-muted-foreground">Forward Docker credentials to workspaces</p>
             </div>
-            <Switch aria-label="Docker Credentials" checked={opts.dockerCredentialForwarding} onCheckedChange={() => toggleOption("dockerCredentialForwarding")} disabled={saving || loading} />
+            <Switch aria-label="Docker credentials" checked={opts.dockerCredentialForwarding} onCheckedChange={() => toggleOption("dockerCredentialForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <Label>Git Credentials</Label>
+              <Label>Git credentials</Label>
               <p class="text-xs text-muted-foreground">Forward Git credential helper to workspaces</p>
             </div>
-            <Switch aria-label="Git Credentials" checked={opts.gitCredentialForwarding} onCheckedChange={() => toggleOption("gitCredentialForwarding")} disabled={saving || loading} />
+            <Switch aria-label="Git credentials" checked={opts.gitCredentialForwarding} onCheckedChange={() => toggleOption("gitCredentialForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between gap-4">
             <div class="min-w-0">
-              <Label for="github-cli-credentials">GitHub CLI Credentials</Label>
+              <Label for="github-cli-credentials">GitHub CLI credentials</Label>
               <p id="github-cli-credentials-description" class="text-xs text-muted-foreground">Let workspaces use active host accounts on all GitHub hosts. Reconnect to apply.</p>
             </div>
-            <Switch aria-label="GitHub CLI Credentials" id="github-cli-credentials" aria-describedby="github-cli-credentials-description" checked={opts.githubCliCredentialForwarding} onCheckedChange={() => toggleOption("githubCliCredentialForwarding")} disabled={saving || loading} />
+            <Switch aria-label="GitHub CLI credentials" id="github-cli-credentials" aria-describedby="github-cli-credentials-description" checked={opts.githubCliCredentialForwarding} onCheckedChange={() => toggleOption("githubCliCredentialForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <Label>Git SSH Signature</Label>
+              <Label>Git SSH signature</Label>
               <p class="text-xs text-muted-foreground">Forward Git SSH signature to workspaces</p>
             </div>
-            <Switch aria-label="Git SSH Signature" checked={opts.gitSshSignatureForwarding} onCheckedChange={() => toggleOption("gitSshSignatureForwarding")} disabled={saving || loading} />
+            <Switch aria-label="Git SSH signature" checked={opts.gitSshSignatureForwarding} onCheckedChange={() => toggleOption("gitSshSignatureForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
             <div>
-              <Label>GPG Agent</Label>
+              <Label>GPG agent</Label>
               <p class="text-xs text-muted-foreground">Forward GPG agent to workspaces</p>
             </div>
-            <Switch aria-label="GPG Agent" checked={opts.gpgAgentForwarding} onCheckedChange={() => toggleOption("gpgAgentForwarding")} disabled={saving || loading} />
+            <Switch aria-label="GPG agent" checked={opts.gpgAgentForwarding} onCheckedChange={() => toggleOption("gpgAgentForwarding")} disabled={saving || loading} />
           </div>
         </div>
 
         {#if !isActive}
           <Separator />
           <div class="space-y-2">
-            <h3 class="text-sm font-semibold text-destructive uppercase tracking-wider">Danger Zone</h3>
+            <h3 class="text-sm font-semibold text-destructive uppercase tracking-wider">Danger zone</h3>
             <Button variant="destructive" class="w-full" disabled={deleting} onclick={() => confirmDeleteOpen = true}>
               {deleting ? "Deleting..." : `Delete Context "${context.name}"`}
             </Button>

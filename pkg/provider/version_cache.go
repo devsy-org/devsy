@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,6 +118,10 @@ func HashProviderSource(source string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func versionListSourceHash(source string) string {
+	return HashProviderSource("all-releases:" + source)
+}
+
 // ListVersionsForSourceCached wraps ListVersionsForSource with cache read/write.
 // providerName is used as the cache key. When opts.UseCache is true the cache is consulted;
 // successful fetches always update the cache regardless.
@@ -124,22 +129,33 @@ func ListVersionsForSourceCached(
 	providerName, source string,
 	opts ListVersionsOptions,
 ) ([]ProviderVersion, error) {
-	hash := HashProviderSource(source)
-
+	hash := versionListSourceHash(source)
+	var versions []ProviderVersion
+	var fresh bool
 	if opts.UseCache {
-		if cache, err := LoadProviderVersionCache(); err == nil {
-			if entry, fresh := cache.Get(providerName, hash); fresh {
-				return append([]ProviderVersion(nil), entry.Versions...), nil
-			}
+		versions, fresh = loadCachedVersions(providerName, hash)
+	}
+	if !fresh {
+		var err error
+		versions, err = ListVersionsForSource(source, ListVersionsOptions{IncludePrerelease: true})
+		if err != nil {
+			return nil, err
 		}
+		storeVersionCacheEntry(providerName, hash, versions)
 	}
-
-	versions, err := ListVersionsForSource(source, opts)
-	if err != nil {
-		return nil, err
+	if !opts.IncludePrerelease {
+		versions = slices.DeleteFunc(versions, func(v ProviderVersion) bool { return v.Prerelease })
 	}
-	storeVersionCacheEntry(providerName, hash, versions)
 	return versions, nil
+}
+
+func loadCachedVersions(name, hash string) ([]ProviderVersion, bool) {
+	cache, err := LoadProviderVersionCache()
+	if err != nil {
+		return nil, false
+	}
+	entry, fresh := cache.Get(name, hash)
+	return entry.Versions, fresh
 }
 
 // storeVersionCacheEntry persists the given versions under the provider name.

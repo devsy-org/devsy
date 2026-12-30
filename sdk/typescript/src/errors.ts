@@ -1,4 +1,4 @@
-import type { Comparison } from "./client.ts"
+import type { CompareCheckResult, Comparison, MatrixResult } from "./client.ts"
 
 export const ErrorCode = {
   WorkspaceNotFound: "workspace_not_found",
@@ -16,6 +16,8 @@ export class DevsyError extends Error {
   readonly hint: string
   readonly exitCode: number
   comparison?: Comparison
+  checkResult?: CompareCheckResult
+  matrixResult?: MatrixResult
 
   constructor(code: string, message: string, hint = "", exitCode = 0) {
     super(hint ? `${message} (${hint})` : message)
@@ -29,6 +31,8 @@ export class DevsyError extends Error {
 export class ExitError extends Error {
   readonly code: number
   readonly stderr: string
+  checkResult?: CompareCheckResult
+  matrixResult?: MatrixResult
 
   constructor(code: number, stderr = "") {
     const detail = stderr ? `: ${stderr}` : ""
@@ -47,6 +51,7 @@ export interface Envelope {
   containerId?: string
   remoteUser?: string
   remoteWorkspaceFolder?: string
+  runId?: string
 }
 
 const commandExitPrefix = "SSH command failed with exit code "

@@ -1,0 +1,80 @@
+---
+title: "Snapshots"
+sidebar_label: "Snapshots"
+---
+
+A snapshot saves your container filesystem, with its installed packages and config changes, and your host bind-mounted workspace, with its uncommitted code. Devsy stores it as OCI artifacts in a registry you control. You can restore it later or move the workspace to another provider.
+
+## Create a snapshot
+
+You need push and pull access to an OCI registry. The registry address must also work inside the restored container. A registry on your machine's `localhost` is not enough.
+
+Start the workspace, then stop any application that writes to the container or the workspace folder. Devsy captures the two one after the other while the workspace runs, so a write during capture can leave the snapshot inconsistent.
+
+If the workspace folder is a named volume, `snapshot create` refuses to run. Snapshots leave out other named volumes too. Back them up separately.
+
+```sh
+devsy snapshot create my-workspace --registry ghcr.io/my-org/snapshots
+```
+
+Save the snapshot reference that the command prints. You need it to restore. Add `--message` to describe the snapshot. Devsy keeps the committed container image on your machine after the push, but the snapshot manifest and workspace files live in the registry.
+
+To leave out `--registry`, set a default for the context:
+
+```sh
+devsy context set -o SNAPSHOT_REGISTRY=ghcr.io/my-org/snapshots
+```
+
+## List snapshots
+
+```sh
+devsy snapshot list my-workspace --registry ghcr.io/my-org/snapshots
+```
+
+The newest snapshot comes first. To build the reference for `restore` or `delete`, join the repository and the tag with a colon.
+
+## Restore a snapshot
+
+```sh
+devsy snapshot restore <snapshot-ref> --workspace-id my-restored-workspace
+```
+
+Devsy creates a workspace from the saved filesystem and files, without a devcontainer build. Without `--workspace-id`, it uses the original workspace ID. Pass `--target-provider` to restore onto a different provider.
+
+<Callout type="warn">
+Restore to an unused ID. If the ID belongs to a workspace that was not created from this snapshot, the command fails and leaves that workspace unchanged. Pass `--workspace-id` to `snapshot restore`, or `--id` to `workspace up`.
+</Callout>
+
+You can also restore with `workspace up`. Leave out the source argument and `--source`:
+
+```sh
+devsy workspace up --from-snapshot <snapshot-ref> --id my-restored-workspace
+```
+
+With Devsy 1.33.0 or later, a failed `devsy snapshot restore` removes the workspace it created. In earlier versions, and after a failed `devsy workspace up --from-snapshot`, it can stay in `devsy workspace list`, so remove it with `devsy workspace delete` before you retry.
+
+## Delete a snapshot
+
+```sh
+devsy snapshot delete <snapshot-ref>
+```
+
+This removes the snapshot manifest. The registry must allow manifest deletion. Your workspace files stay in the registry until its garbage collection runs. The container image stays in your registry under the snapshot tag with `-fs` on the end. Delete that tag with your registry's tools to free the space.
+
+## Limitations
+
+- The workspace folder must be a host bind mount, and the only one. Creation fails if you add another bind mount.
+- Named volumes are not included.
+- You can snapshot only workspaces on a local Docker or Podman provider. Machine, proxy, and Kubernetes workspaces do not work.
+
+## Export and import
+
+`devsy workspace export` and `devsy workspace import` carry over the snapshot reference of a restored workspace. The importing machine needs the manifest to exist and pull access to the registry. Import does not check either one, so a missing snapshot shows up as an error when you start the workspace.
+
+## Local image and ignored files
+
+The committed image on your machine has the label `sh.devsy.snapshot=true`. Find it with `docker images --filter label=sh.devsy.snapshot`.
+
+`.devsyignore` rules apply to the workspace folder and leave matching files out of the snapshot. They do not apply to the container image.
+
+If creation reports missing build context metadata, run `devsy workspace up` to refresh it.

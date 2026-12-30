@@ -1,4 +1,6 @@
 <script lang="ts">
+import PageLayout from "$lib/components/layout/PageLayout.svelte"
+import { Plus } from "@lucide/svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import * as Tabs from "$lib/components/ui/tabs/index.js"
 import SecretsVariablesPanel from "$lib/components/variables/SecretsVariablesPanel.svelte"
@@ -29,21 +31,18 @@ function selectTab(value: string) {
 }
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
-  <header class="flex flex-wrap items-start justify-between gap-3">
-    <div>
-      <h1 class="text-2xl font-bold tracking-tight">Workspace Variables</h1>
-      <p class="mt-1 text-sm text-muted-foreground">Manage secrets and non-sensitive configuration used by your workspaces.</p>
-    </div>
+<PageLayout title="Secrets and variables" description="Manage secrets and non-sensitive configuration used by your workspaces.">
+  {#snippet actions()}
     <Button onclick={() => tab === "secrets" ? (addSecretOpen = true) : (addEnvOpen = true)}>
+      <Plus class="mr-2 h-4 w-4" />
       {tab === "secrets" ? "Add secret" : "Add variable"}
     </Button>
-  </header>
+  {/snippet}
 
   <Tabs.Root value={tab} onValueChange={selectTab}>
     <Tabs.List aria-label="Variable types">
       <Tabs.Trigger value="secrets" class="data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm dark:data-[state=active]:bg-input/30 dark:data-[state=active]:text-foreground">Secrets</Tabs.Trigger>
-      <Tabs.Trigger value="env" class="data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm dark:data-[state=active]:bg-input/30 dark:data-[state=active]:text-foreground">Environment Variables</Tabs.Trigger>
+      <Tabs.Trigger value="env" class="data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm dark:data-[state=active]:bg-input/30 dark:data-[state=active]:text-foreground">Environment variables</Tabs.Trigger>
     </Tabs.List>
     <Tabs.Content value="secrets" class="mt-4 space-y-4">
       <SecretSecurityBanner onManageSecurity={() => (securityOpen = true)} />
@@ -54,4 +53,4 @@ function selectTab(value: string) {
     </Tabs.Content>
   </Tabs.Root>
   <SecretSecuritySheet bind:open={securityOpen} />
-</div>
+</PageLayout>

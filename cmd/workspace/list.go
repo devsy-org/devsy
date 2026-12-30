@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/core"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
@@ -14,6 +16,7 @@ import (
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/internal/table"
 	"github.com/devsy-org/devsy/internal/telemetry"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
@@ -76,20 +79,64 @@ func (cmd *ListCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	failures := setupFailures(devsyConfig.DefaultContext, workspaces)
 	switch mode {
 	case output.ModeJSON:
-		if err := printJSONWorkspaces(devsyConfig, workspaces); err != nil {
+		if err := printJSONWorkspaces(devsyConfig, workspaces, failures); err != nil {
 			return err
 		}
 	case output.ModePlain:
-		printPlainWorkspaces(workspaces)
+		printPlainWorkspaces(devsyConfig.DefaultContext, workspaces, failures)
 	}
 
 	return nil
 }
 
-func printJSONWorkspaces(devsyConfig *config.Config, workspaces []*provider.Workspace) error {
-	entries := provider.NewWorkspaceListEntries(workspaces)
+type listEntry struct {
+	*provider.WorkspaceListEntry
+
+	SetupFailure *workspacelogs.HookFailure `json:"setupFailure,omitempty"`
+}
+
+func setupFailures(
+	contextName string,
+	workspaces []*provider.Workspace,
+) map[string]workspacelogs.HookFailure {
+	store, err := workspacelogs.OpenDefaultForRead()
+	if err != nil {
+		return nil
+	}
+	uids := make([]string, 0, len(workspaces))
+	for _, entry := range workspaces {
+		uids = append(uids, entry.UID)
+	}
+	return store.LatestHookFailures(contextName, uids)
+}
+
+func listEntries(
+	workspaces []*provider.Workspace,
+	failures map[string]workspacelogs.HookFailure,
+) []listEntry {
+	if workspaces == nil {
+		return nil
+	}
+	entries := make([]listEntry, 0, len(workspaces))
+	for _, ws := range workspaces {
+		entry := listEntry{WorkspaceListEntry: provider.NewWorkspaceListEntry(ws)}
+		if failure, ok := failures[ws.UID]; ok {
+			entry.SetupFailure = &failure
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func printJSONWorkspaces(
+	devsyConfig *config.Config,
+	workspaces []*provider.Workspace,
+	failures map[string]workspacelogs.HookFailure,
+) error {
+	entries := listEntries(workspaces, failures)
 	for _, entry := range entries {
 		masked := *entry.Workspace
 		masked.Provider.Options = provider.MaskPasswordValues(
@@ -114,25 +161,35 @@ func workspaceListName(ws *provider.Workspace) string {
 	return fmt.Sprintf("%s (%s)", label, ws.ID)
 }
 
-func printPlainWorkspaces(workspaces []*provider.Workspace) {
+func printPlainWorkspaces(
+	contextName string,
+	workspaces []*provider.Workspace,
+	failures map[string]workspacelogs.HookFailure,
+) {
+	if len(workspaces) == 0 {
+		_, _ = os.Stdout.WriteString(
+			"No workspaces found. Create one with devsy workspace up <source>.\n",
+		)
+		return
+	}
 	showExpiry := slices.ContainsFunc(workspaces, func(entry *provider.Workspace) bool {
 		return entry.ExpiresAt != nil
 	})
-	tableEntries := [][]string{}
+	now := time.Now()
+	tableEntries := make([][]string, 0, len(workspaces))
 	for _, entry := range workspaces {
 		name := workspaceListName(entry)
 		row := []string{
 			name,
 			entry.Source.String(),
-			entry.Machine.ID,
 			entry.Provider.Name,
-			entry.IDE.Name,
-			time.Since(entry.LastUsedTimestamp.Time).Round(1 * time.Second).String(),
-			time.Since(entry.CreationTimestamp.Time).Round(1 * time.Second).String(),
-			fmt.Sprintf("%t", entry.IsPlatform()),
+			now.Sub(entry.LastUsedTimestamp.Time).Round(time.Second).String(),
 		}
 		if showExpiry {
-			row = append(row, workspaceExpiry(entry, time.Now()))
+			row = append(row, workspaceExpiry(entry, now))
+		}
+		if len(failures) > 0 {
+			row = append(row, setupSummary(failures, entry.UID))
 		}
 		tableEntries = append(tableEntries, row)
 	}
@@ -140,17 +197,44 @@ func printPlainWorkspaces(workspaces []*provider.Workspace) {
 	headers := []string{
 		"Name",
 		"Source",
-		"Machine",
 		"Provider",
-		"IDE",
 		"Last Used",
-		"Age",
-		"Platform",
 	}
 	if showExpiry {
 		headers = append(headers, "Expires")
 	}
+	if len(failures) > 0 {
+		headers = append(headers, "Setup")
+	}
 	table.Print(headers, tableEntries)
+	if len(failures) == 0 {
+		return
+	}
+	printSetupCommands(contextName, workspaces, failures)
+}
+
+func printSetupCommands(
+	contextName string,
+	workspaces []*provider.Workspace,
+	failures map[string]workspacelogs.HookFailure,
+) {
+	for _, entry := range workspaces {
+		if failure, ok := failures[entry.UID]; ok {
+			command := shellescape.QuoteCommand([]string{
+				"devsy", "--context", contextName, cmdWorkspace, "logs", entry.ID,
+				"--source", "setup", "--run", failure.RunID,
+			})
+			_, _ = fmt.Fprintf(os.Stdout, "%s: %s\n", workspaceListName(entry), command)
+		}
+	}
+}
+
+func setupSummary(failures map[string]workspacelogs.HookFailure, uid string) string {
+	failure, ok := failures[uid]
+	if !ok {
+		return ""
+	}
+	return failure.Hook + " failed"
 }
 
 func workspaceExpiry(entry *provider.Workspace, now time.Time) string {

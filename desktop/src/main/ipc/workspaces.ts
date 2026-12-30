@@ -6,6 +6,10 @@ import {
   runIdentityFromContext,
   runIdFromPayload,
 } from "../../shared/cli-error.js"
+import type {
+  StartupPlan,
+  StartupPlanRequest,
+} from "../../shared/startup-plan.js"
 import type { LogRunExportResult } from "../../shared/workspace-logs.js"
 import type { WorkspaceActivity } from "../../shared/workspace-operation.js"
 import {
@@ -211,6 +215,15 @@ export function registerWorkspaceIpc(
   }
 
   // ── Workspaces ──
+  ipcMain.handle(
+    "workspace_startup_plan",
+    (_event, args: StartupPlanRequest) => {
+      const cliArgs = ["config", "plan", "--workspace-folder", args.folder]
+      if (args.config) cliArgs.push("--config", args.config)
+      return cli.run<StartupPlan>(cliArgs)
+    },
+  )
+
   ipcMain.handle("workspace_list", () => state.workspaceList())
   ipcMain.handle(
     "workspace_snapshot",
@@ -238,17 +251,19 @@ export function registerWorkspaceIpc(
         "15s",
       ]
       if (args.recovery) cliArgs.push("--recovery")
+      const workspace = state
+        .workspaceList()
+        .find(({ id }) => id === args.workspaceId)
+      if (workspace?.context) cliArgs.push("--context", workspace.context)
       const generation = workspaceJobs.generation(args.workspaceId)
       const raw = await cli.runRaw(cliArgs)
       if (
         !args.recovery &&
+        workspace &&
         generation === workspaceJobs.generation(args.workspaceId)
       ) {
         const status = normalizeWorkspaceStatus(raw)
-        if (status && state.updateWorkspaceStatus(args.workspaceId, status)) {
-          // The watcher owns renderer broadcasts; this update still keeps
-          // main-process consumers current for explicit status requests.
-        }
+        if (status) state.updateWorkspaceStatus(workspace, status)
       }
       return raw
     },
@@ -268,21 +283,17 @@ export function registerWorkspaceIpc(
   )
 
   ipcMain.handle(
-    "workspace_expire",
-    async (
-      _event,
-      args: { workspaceId: string; hours: number; onExpiry?: string },
-    ) => {
+    "workspace_extend",
+    async (_event, args: { workspaceId: string; hours: number }) => {
       await cli.runRaw([
         "workspace",
         "expire",
         args.workspaceId,
-        "--expires-after",
+        "--extend",
         `${args.hours}h`,
-        ...(args.onExpiry ? ["--on-expiry", args.onExpiry] : []),
       ])
       await deps.refreshWorkspaces?.().catch((error) => {
-        mainLog.warn("[workspace-expire] workspace refresh failed", error)
+        mainLog.warn("[workspace-extend] workspace refresh failed", error)
       })
     },
   )

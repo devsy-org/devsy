@@ -1,0 +1,120 @@
+---
+title: "Stop, restart, and delete a workspace"
+sidebar_label: "Stop, restart, and delete a workspace"
+---
+
+## List workspaces
+
+Run `devsy workspace list` (or `devsy workspace ls`) to see workspace names and IDs, sources, providers and last use. Expiry appears when set. If a retained setup run has a known failure, the list shows the failed hook and a command to read that run's output. A missing failure does not mean setup passed. The human-readable table no longer shows Machine, IDE, Age or Platform. Use `--result-format json` for scripts or `devsy workspace describe <id>` for details.
+
+## Stop a workspace
+
+Stopping pauses a workspace so it stops using CPU and memory. Depending on the provider, Devsy stops the container or shuts down the VM it runs on. Workspace data is kept unless the provider discards disk state on shutdown, as microsandbox does with `ephemeral` enabled.
+
+In Devsy 1.36.0 and later, open the workspace in Desktop and select **Stop** at the top of the page. From the CLI, run:
+
+```sh
+devsy workspace stop my-workspace
+```
+
+To start it again, run:
+
+```sh
+devsy workspace up my-workspace
+```
+
+Some providers stop idle workspaces on their own. See [Auto-inactivity timeout](./inactivity-timeout.mdx).
+
+## Delete a workspace
+
+Deleting removes the workspace and its local workspace data. Depending on the provider, Devsy removes the container or deletes the VM.
+
+<Callout type="warn">
+Back up or push your work before deleting the workspace. Deletion can remove unpushed work.
+</Callout>
+
+In Devsy Desktop, open the workspace, choose **More actions > Delete**, and confirm with **Delete**. From the CLI, run:
+
+```sh
+devsy workspace delete my-workspace
+```
+
+For aliases, Compose volumes, and a failed delete, see [Delete options](#delete-options).
+
+## Expire a workspace
+
+Expiry needs Devsy 1.32.0 or later. Give a workspace a time limit when you create or start it:
+
+```sh
+devsy workspace up github.com/org/repo --expires-after 8h
+```
+
+`devsy workspace list` shows the expiry time. Devsy has no background service that watches it. Expired workspaces are stopped when you run this command, or by `devsy mcp serve`, which checks every minute:
+
+```sh
+devsy workspace prune --expired
+```
+
+Add `--dry-run` to see what would happen. A busy workspace is skipped and picked up by a later run. Schedule the command with cron or a similar tool to enforce expiry without the MCP server.
+
+To delete the workspace instead of stopping it, pass `--on-expiry delete`:
+
+```sh
+devsy workspace up github.com/org/repo --expires-after 8h --on-expiry delete
+```
+
+<Callout type="warn">
+A workspace set to `delete` is removed after it expires, including work that was not pushed.
+</Callout>
+
+To change the time, pass `--expires-after` again on `devsy workspace up`. The new time counts from now. `--on-expiry` changes only the action of an expiry that has not passed.
+
+The commands in this part, and expiry in Devsy Desktop, need Devsy 1.33.0 or later.
+
+To change the time limit without starting the workspace, run:
+
+```sh
+devsy workspace expire my-workspace --expires-after 24h --on-expiry delete
+```
+
+To add time to the limit a workspace already has, keeping what happens when it expires, run this (Devsy 1.38.0 or later):
+
+```sh
+devsy workspace expire my-workspace --extend 168h
+```
+
+Name workspaces to limit a run to them, and add `--stop-only` to stop expired workspaces without deleting any:
+
+```sh
+devsy workspace prune --expired --stop-only my-workspace
+```
+
+Devsy Desktop's Inbox shows expiry reminders within seven days of the deadline, including the exact local date and time. Once the deadline passes, the reminder says the workspace has expired; it does not confirm that the workspace has been stopped or deleted. Choose **Keep a week longer** to extend the deadline while keeping the expiry action. Extensions count from the existing deadline if it is still in the future, or from now if it has passed.
+
+Devsy Desktop also enforces expiry while it is open. It warns you 30 minutes before it deletes a workspace and offers to extend it by a day. It stops the workspace and asks before deleting if you could not have seen that warning, for example because the app was closed. It does not delete a workspace with an open session without asking.
+
+`devsy workspace up` on an expired workspace starts it and removes the expiry. Platform workspaces from a proxy provider cannot have an expiry. Imported workspaces are stopped but never deleted.
+
+## Delete options
+
+Build and lifecycle output in [setup history](../troubleshooting/setup-history.mdx) stays in the local store until retention prunes it. If deletion fails in Desktop, the workspace page shows the error. Use **View logs** on the operation to open **Output**.
+
+Stopping or deleting a workspace first cancels its running `devsy workspace up --detach` task. To cancel a task yourself, run `devsy workspace operation cancel <task-id>`.
+
+`devsy workspace down` and `devsy workspace rm` are aliases for the same command. Scripts can add `--ignore-not-found` so that a missing workspace counts as success. For Docker Compose workspaces, add `--remove-volumes` to remove named volumes too.
+
+For a workspace created from an [existing container](./create-a-workspace.mdx#devsy-cli), delete stops the container but does not remove it.
+
+If the provider is unreachable, force the delete:
+
+```sh
+devsy workspace delete my-workspace --force
+```
+
+With `--force`, Devsy continues past several teardown errors:
+
+- Container deletion, including machine providers without `autoDelete`: Devsy ignores a failed container teardown and logs errors other than a deadline timeout. If Devsy cannot check the machine status, it skips the container teardown.
+- Auto-delete machines: Devsy logs a failed machine delete command and continues.
+- Daemon-backed workspaces: Devsy still tries to delete the instance. It logs delete request errors other than NotFound and continues. Waiting for deletion can still return an error.
+
+Provider resources can remain after a forced delete.

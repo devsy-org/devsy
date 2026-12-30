@@ -18,11 +18,13 @@ import (
 const (
 	standardInterpreter = "standard"
 	bundledInterpreter  = "bundled"
+	previousInterpreter = "previous"
 )
 
 type installerShellCase struct {
 	name, flag, selected string
 	standard, bundled    bool
+	previous             bool
 }
 
 func (s *BootstrapSuite) TestInstallerShellSelection() {
@@ -33,6 +35,10 @@ func (s *BootstrapSuite) TestInstallerShellSelection() {
 			standard: true, bundled: true, selected: standardInterpreter,
 		},
 		{name: "dockerless bundled", flag: strconv.FormatBool(true), bundled: true, selected: bundledInterpreter},
+		{
+			name: "dockerless previous builder", flag: strconv.FormatBool(true),
+			previous: true, selected: previousInterpreter,
+		},
 		{name: "ordinary missing standard", bundled: true},
 		{name: "disabled dockerless", flag: "false", bundled: true},
 		{name: "missing both", flag: strconv.FormatBool(true)},
@@ -78,7 +84,7 @@ func (s *BootstrapSuite) TestInstallerShellSelection() {
 			} else {
 				s.Equal(os.FileMode(0o755), info.Mode().Perm())
 			}
-			for _, name := range []string{standardInterpreter, bundledInterpreter} {
+			for _, name := range []string{standardInterpreter, bundledInterpreter, previousInterpreter} {
 				_, statErr := os.Stat(filepath.Join(root, name+"-used"))
 				s.Equal(name == tc.selected, statErr == nil)
 			}
@@ -95,7 +101,8 @@ func installerShellFixture(t *testing.T, script, root string, tc installerShellC
 		available        bool
 	}{
 		{"INSTALLER_SHELL=/bin/sh", standardInterpreter, tc.standard},
-		{"DOCKERLESS_SHELL=/.dockerless/bin/sh", bundledInterpreter, tc.bundled},
+		{"\nDOCKERLESS_SHELL=/busybox/sh", bundledInterpreter, tc.bundled},
+		{"PREVIOUS_DOCKERLESS_SHELL=/.dockerless/bin/sh", previousInterpreter, tc.previous},
 	} {
 		fixture := filepath.Join(root, interpreter.name+" shell '")
 		if interpreter.available {

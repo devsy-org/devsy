@@ -1,0 +1,2 @@
+desktop/scripts/*.sh text eol=lf
+sdk/conformance/testdata/goal-evidence/*.txt text eol=lf

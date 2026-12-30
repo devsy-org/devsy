@@ -38,11 +38,7 @@ func TestMaskMachineOptions_RedactsPasswordAndRemovesHidden(t *testing.T) {
 	if _, ok := machineConfig.Provider.Options["HIDDEN"]; ok {
 		t.Error("hidden provider option was not removed from machine config")
 	}
-	if v := machineConfig.Provider.Options["ABSENT"].Value; v != "no-matching-provider-option" {
-		t.Errorf(
-			"option with no matching provider entry changed: got %q, want %q",
-			v,
-			"no-matching-provider-option",
-		)
+	if v := machineConfig.Provider.Options["ABSENT"].Value; v != "***" {
+		t.Errorf("unknown option value not masked: got %q, want %q", v, "***")
 	}
 }

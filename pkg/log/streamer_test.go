@@ -2,13 +2,13 @@ package log
 
 import (
 	"bytes"
+	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -227,16 +227,12 @@ func TestJSONLogStreamerCaptureBytesTruncatesOversizedLine(t *testing.T) {
 
 func TestJSONLogStreamerFormattedOutputHasNoNestedEnvelope(t *testing.T) {
 	var output bytes.Buffer
-	previous := sugar.Load()
-	encoderConfig := zap.NewDevelopmentEncoderConfig()
-	encoderConfig.EncodeLevel = zapcore.CapitalLevelEncoder
-	core := zapcore.NewCore(
-		zapcore.NewConsoleEncoder(encoderConfig),
-		zapcore.AddSync(&output),
-		zapcore.DebugLevel,
-	)
-	sugar.Store(zap.New(core).Sugar())
-	t.Cleanup(func() { sugar.Store(previous) })
+	prevLevel := levelVar.Level()
+	levelVar.Set(slog.LevelDebug)
+	t.Cleanup(func() { levelVar.Set(prevLevel) })
+	previous := current.Load()
+	current.Store(slog.New(&consoleHandler{out: &output}))
+	t.Cleanup(func() { current.Store(previous) })
 
 	streamer := NewJSONLogStreamer(StreamerOptions{FallbackLevel: LevelInfo})
 	_, err := streamer.Write([]byte(`{"level":"debug","msg":"credential request received"}` + "\n"))

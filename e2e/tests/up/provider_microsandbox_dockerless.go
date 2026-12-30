@@ -312,7 +312,7 @@ func (fixture *microsandboxDockerlessFixtureState) up(
 	gomega.Expect(output).NotTo(gomega.ContainSubstring("docker credentials disabled"))
 	if mustBuild {
 		gomega.Expect(output).To(gomega.ContainSubstring(
-			"Wrote docker credentials helper to /.dockerless/.docker/docker-credentials-"))
+			"Wrote docker credentials helper to /kaniko/.docker/docker-credentials-"))
 		gomega.Expect(output).To(gomega.ContainSubstring("starting dockerless build"))
 		gomega.Expect(output).To(gomega.ContainSubstring("dockerless build completed"))
 	} else {
@@ -367,7 +367,7 @@ func (fixture *microsandboxDockerlessFixtureState) verify(ctx context.Context, u
 func (fixture *microsandboxDockerlessFixtureState) verifyImageEnvironment(ctx context.Context) {
 	var image v1.ConfigFile
 	framework.ExpectNoError(
-		json.Unmarshal([]byte(fixture.ssh(ctx, "cat /.dockerless/image.json")), &image),
+		json.Unmarshal([]byte(fixture.ssh(ctx, "cat /kaniko/image.json")), &image),
 	)
 	gomega.Expect(image.Config.Env).To(gomega.ContainElement("PATH=" + microsandboxDockerlessPath))
 	gomega.Expect(image.Config.Env).
@@ -382,7 +382,7 @@ func (fixture *microsandboxDockerlessFixtureState) verifyImageEnvironment(ctx co
 		To(gomega.Equal(microsandboxDockerlessRoot + "/docker-config"))
 	fixture.ssh(
 		ctx,
-		"for dir in /.dockerless/.docker/docker-credentials-*; do test ! -e \"$dir\" || exit 1; done",
+		"for dir in /kaniko/.docker/docker-credentials-*; do test ! -e \"$dir\" || exit 1; done",
 	)
 }
 

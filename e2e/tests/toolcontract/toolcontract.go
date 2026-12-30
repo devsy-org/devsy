@@ -3,6 +3,7 @@ package toolcontract
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -28,6 +29,7 @@ type tool struct {
 	contract  toolcontract.Contract
 	workspace string
 	sshConfig string
+	setupRun  string
 }
 
 var _ = ginkgo.Describe(
@@ -64,10 +66,100 @@ var _ = ginkgo.Describe(
 			caller.delete(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
+		ginkgo.It("creates once and refuses to reuse the workspace", func(ctx context.Context) {
+			args := []string{
+				workspaceCommand, "up", project, "--create-only", "--id", caller.workspace,
+				"--ide-launch", "skip", "--ssh-config", caller.sshConfig, "--no-status",
+			}
+			first := lastObject(caller.succeed(ctx, args...))
+			gomega.Expect(first["outcome"]).To(gomega.Equal("success"))
+			caller.succeed(ctx, workspaceCommand, "stop", caller.workspace)
+			for _, extra := range [][]string{nil, {"--detach"}} {
+				refused := caller.run(ctx, append(args, extra...)...)
+				gomega.Expect(refused.exit).NotTo(gomega.BeZero())
+				gomega.Expect(refused.stderr).To(gomega.ContainSubstring("already exists"))
+				caller.expectState(ctx, "Stopped")
+			}
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
+		ginkgo.It("forks only the reviewed workspace commit", func(ctx context.Context) {
+			caller.create(ctx, project)
+			const dest = "contract-fork"
+			ginkgo.DeferCleanup(func(ctx context.Context) {
+				caller.succeed(ctx, workspaceCommand, "delete", dest, "--ignore-not-found")
+			})
+			sha := strings.TrimSpace(
+				caller.succeed(ctx, workspaceCommand, "ssh", caller.workspace, "--command",
+					"git init -q && echo committed > version && git add -A && "+
+						"git -c user.name=e2e -c user.email=e2e@example.com commit -qm start && "+
+						"echo dirty > version && git rev-parse HEAD"),
+			)
+			folder := filepath.Join(ginkgo.GinkgoT().TempDir(), "fork")
+			args := []string{
+				workspaceCommand, "fork", caller.workspace, "--id", dest, "--to", "docker",
+				"--workspace-folder", folder, "--require-commit",
+			}
+			refused := caller.run(ctx, append(args, strings.Repeat("a", 40))...)
+			gomega.Expect(refused.exit).NotTo(gomega.BeZero())
+			gomega.Expect(folder).NotTo(gomega.BeADirectory())
+			out := lastObject(caller.succeed(ctx, append(args, sha)...))
+			caller.expectOutput("forkResult", out)
+			gomega.Expect(out["commit"]).To(gomega.Equal(sha))
+			gomega.Expect(caller.succeed(ctx, workspaceCommand, "ssh", dest, "--command", "cat version")).
+				To(
+					gomega.Equal("committed\n"))
+			gomega.Expect(caller.succeed(ctx, workspaceCommand, "ssh", caller.workspace, "--command", "cat version")).
+				To(
+					gomega.Equal("dirty\n"))
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
+		ginkgo.It("streams workspace changes", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.watch(ctx)
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
 		ginkgo.It("runs an agent task", func(ctx context.Context) {
 			caller.create(ctx, project)
 			caller.startAgent(ctx)
+			caller.checkInbox(ctx)
+			caller.checkReviewedKeep(ctx)
+			caller.expectEmptyInbox(ctx)
 			caller.reviewAndKeep(ctx)
+			caller.waitWithLongLog(ctx)
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
+		ginkgo.It("discards only the reviewed agent change", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.startAgent(ctx)
+			caller.checkReviewedDiscard(ctx)
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
+		ginkgo.It("stops waiting without stopping the agent", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.succeed(ctx, "agent", "start", caller.workspace, "--name", "gated",
+				"--task", "wait for a file", "--timeout", "2m",
+				"--agent", "gated=until test -e /tmp/release-agent; do sleep 1; done")
+			got := caller.run(ctx, "agent", "wait", caller.workspace, "gated", "--timeout", "500ms")
+			gomega.Expect(got.exit).To(gomega.Equal(1), got.stderr)
+			gomega.Expect(got.stdout).To(gomega.BeEmpty())
+			gomega.Expect(lastObject(got.stderr)["code"]).To(gomega.Equal("deadline_exceeded"))
+			gomega.Expect(caller.agentTask(ctx, "gated")["status"]).To(gomega.Equal("running"))
+			caller.succeed(
+				ctx,
+				"workspace",
+				"ssh",
+				caller.workspace,
+				"--command",
+				"touch /tmp/release-agent",
+			)
+			caller.succeed(ctx, "agent", "wait", caller.workspace, "gated", "--timeout", "1m")
+			caller.expectDone(ctx, "gated")
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
+		ginkgo.It("replies to a built-in agent in its own session", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.startBuiltInAgent(ctx)
+			caller.replyToBuiltInAgent(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 	},
 )
@@ -135,6 +227,7 @@ func (t *tool) create(ctx context.Context, project string) {
 	t.expectOutput("upResult", result)
 	gomega.Expect(result["kind"]).To(gomega.Equal("result"))
 	gomega.Expect(result["outcome"]).To(gomega.Equal("success"))
+	t.setupRun, _ = result["runId"].(string)
 }
 
 func (t *tool) inspect(ctx context.Context) {
@@ -202,31 +295,124 @@ func (t *tool) delete(ctx context.Context) {
 	t.succeed(ctx, "workspace", "delete", t.workspace, "--ignore-not-found")
 }
 
+func (t *tool) waitWithLongLog(ctx context.Context) {
+	const task = "long-log"
+	t.succeed(
+		ctx,
+		"agent",
+		"start",
+		t.workspace,
+		"--name",
+		task,
+		"--task",
+		"write a log",
+		"--agent",
+		`logger=echo first; yes 12345678901234567890123456789012 | head -n 9000; echo last`,
+	)
+	t.succeed(ctx, "agent", "wait", t.workspace, task)
+	log := t.succeed(ctx, "agent", "logs", t.workspace, task)
+	gomega.Expect(log).To(gomega.HavePrefix("first\n"))
+	gomega.Expect(strings.Count(log, "\n")).To(gomega.Equal(9002))
+	gomega.Expect(log).To(gomega.HaveSuffix("last\n"))
+}
+
 func (t *tool) startAgent(ctx context.Context) {
 	t.succeed(ctx, "workspace", "ssh", t.workspace, "--command",
 		"git init -q && git add -A && "+
 			"git -c user.name=e2e -c user.email=e2e@example.com commit -qm start")
+	bad := t.run(
+		ctx,
+		"agent",
+		"start",
+		t.workspace,
+		"--task",
+		"must not run",
+		"--name",
+		standInTask,
+		"--agent",
+		standInTask+"=touch unexpected",
+		"--require-setup=00000000-0000-4000-8000-000000000000",
+	)
+	gomega.Expect(bad.exit).NotTo(gomega.BeZero())
+	gomega.Expect(t.setupRun).NotTo(gomega.BeEmpty())
 	started := decode[map[string]any](t.succeed(ctx, "agent", "start", t.workspace,
-		"--task", "write a file", "--name", "stand-in",
-		"--agent", "stand-in=echo done > result.txt"))
+		"--require-setup", t.setupRun, "--setup-timeout", "1m",
+		"--task", "write a file", "--name", standInTask,
+		"--agent", standInTask+"=echo done > result.txt"))
 	t.expectOutput("agentTask", started)
+	waited := decode[map[string]any](
+		t.succeed(ctx, "agent", "wait", t.workspace, standInTask, "--timeout", "1m"),
+	)
+	t.expectOutput("agentTask", waited)
+	gomega.Expect(waited["name"]).To(gomega.Equal(standInTask))
+	gomega.Expect(waited["status"]).To(gomega.Equal("done"))
+}
+
+const (
+	claudeStandIn = `#!/bin/sh
+printf '{"type":"system","subtype":"init","session_id":"stand-in-session"}\n'
+printf '%s\n' "$*" >> calls.txt
+case "$*" in
+*--resume*) reply='done' ;;
+*) reply='` + claudeQuestion + `' ;;
+esac
+printf '{"type":"result","result":"%s"}\n' "$reply"
+`
+	claudeQuestion = `<devsy-question>{\"question\":\"Which?\",` +
+		`\"options\":[\"a\",\"b\"]}</devsy-question>`
+)
+
+func (t *tool) startBuiltInAgent(ctx context.Context) {
+	install := "echo " + base64.StdEncoding.EncodeToString([]byte(claudeStandIn)) +
+		" | base64 -d > /tmp/claude && chmod +x /tmp/claude && " +
+		"$(command -v sudo) mv /tmp/claude /usr/local/bin/claude"
+	t.succeed(ctx, "workspace", "ssh", t.workspace, "--command", install)
+	t.succeed(ctx, "agent", "start", t.workspace,
+		"--task", "write a file", "--name", "built-in", "--agent", "claude")
 	gomega.Eventually(func(g gomega.Gomega) {
-		task := t.agentTask(ctx)
+		task := t.agentTask(ctx, "built-in")
+		g.Expect(task["status"]).To(gomega.Equal("waiting"), "%v", task)
+		g.Expect(task["question"]).To(gomega.Equal("Which?"))
+		g.Expect(task["questionId"]).To(gomega.HavePrefix("built-in-1-"))
+		g.Expect(task["options"]).To(gomega.Equal([]any{"a", "b"}))
+	}).WithContext(ctx).WithPolling(time.Second).WithTimeout(time.Minute).Should(gomega.Succeed())
+}
+
+func (t *tool) replyToBuiltInAgent(ctx context.Context) {
+	result := t.run(ctx, "agent", "wait", t.workspace, "built-in", "--timeout", "1m")
+	gomega.Expect(result.exit).To(gomega.Equal(1), result.stderr)
+	waiting := decode[map[string]any](result.stdout)
+	t.expectOutput("agentTask", waiting)
+	gomega.Expect(waiting["status"]).To(gomega.Equal("waiting"))
+	gomega.Expect(waiting["question"]).To(gomega.Equal("Which?"))
+	asked, ok := waiting["questionId"].(string)
+	gomega.Expect(ok).To(gomega.BeTrue())
+	t.succeed(ctx, "agent", "answer", t.workspace, "now the tests",
+		"--name", "built-in", "--question-id", asked)
+	t.expectDone(ctx, "built-in")
+	calls := t.succeed(ctx, "workspace", "ssh", t.workspace, "--command", "cat calls.txt")
+	gomega.Expect(calls).To(gomega.ContainSubstring("--resume stand-in-session"))
+	gomega.Expect(calls).To(gomega.ContainSubstring("-- now the tests"))
+}
+
+func (t *tool) expectDone(ctx context.Context, name string) {
+	gomega.Eventually(func(g gomega.Gomega) {
+		task := t.agentTask(ctx, name)
 		g.Expect(task["status"]).To(gomega.Equal("done"), "%v", task)
 	}).WithContext(ctx).WithPolling(time.Second).WithTimeout(time.Minute).Should(gomega.Succeed())
 }
 
-func (t *tool) agentTask(ctx context.Context) map[string]any {
-	tasks := decode[[]map[string]any](t.succeed(ctx, "agent", "status", t.workspace, "stand-in"))
+func (t *tool) agentTask(ctx context.Context, name string) map[string]any {
+	tasks := decode[[]map[string]any](t.succeed(ctx, "agent", "status", t.workspace, name))
 	gomega.Expect(tasks).To(gomega.HaveLen(1))
 	t.expectOutput("agentTask", tasks[0])
 	return tasks[0]
 }
 
 func (t *tool) reviewAndKeep(ctx context.Context) {
-	gomega.Expect(t.succeed(ctx, "agent", "diff", t.workspace, "stand-in")).
+	gomega.Expect(t.succeed(ctx, "agent", "diff", t.workspace, standInTask)).
 		To(gomega.ContainSubstring("result.txt"))
-	kept := decode[map[string]any](t.succeed(ctx, "agent", "keep", t.workspace, "stand-in"))
+	kept := decode[map[string]any](t.succeed(ctx, "agent", "keep", t.workspace, standInTask))
 	t.expectOutput("agentTask", kept)
 	gomega.Expect(kept["kept"]).To(gomega.BeTrue())
 }

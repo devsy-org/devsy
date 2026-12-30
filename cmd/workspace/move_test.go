@@ -18,6 +18,16 @@ func TestMoveSuite(t *testing.T) {
 	suite.Run(t, new(MoveSuite))
 }
 
+func (s *MoveSuite) TestRejectsUndoWithResume() {
+	s.T().Setenv("DEVSY_HOME", s.T().TempDir())
+	config.ResetPathManager()
+	s.T().Cleanup(config.ResetPathManager)
+	cmd := NewMoveCmd(&flags.GlobalFlags{})
+	cmd.SetArgs([]string{"project", "--undo", "--resume"})
+
+	s.ErrorContains(cmd.ExecuteContext(s.T().Context()), "flags in the group [undo resume]")
+}
+
 func (s *MoveSuite) TestRejectsUndoWithFinish() {
 	s.T().Setenv("DEVSY_HOME", s.T().TempDir())
 	config.ResetPathManager()

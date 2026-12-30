@@ -19,7 +19,7 @@ const (
 	microsandboxResourceBuiltin        = provider.DeprecatedMicrosandboxSource
 	osLinux                            = "linux"
 	osDarwin                           = "darwin"
-	microsandboxExternalProvider       = "github.com/devsy-org/devsy-provider-microsandbox@v1.4.0"
+	microsandboxExternalProvider       = "github.com/devsy-org/devsy-provider-microsandbox@v1.4.1"
 	microsandboxExternalMinimumVersion = "0.8.7"
 	microsandboxRootUser               = "root"
 )

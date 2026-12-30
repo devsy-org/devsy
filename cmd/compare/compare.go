@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,7 +21,6 @@ import (
 	"github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/internal/table"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/spf13/cobra"
 )
 
@@ -41,12 +41,12 @@ const example = `- Three tries of one agent, tested with the project's tests:
     $ devsy agent compare run fix-login --task-file task.md \
         --agent codex --agent mine='./tools/agent.sh "$DEVSY_TASK"'
 
-- Compare, then keep one as a branch and remove the copies:
+- Choose a candidate. Copy its full tree ID from JSON status into tree_id.
+  Read the diff for that tree before deciding whether to keep it:
 
-    $ devsy agent compare status fix-login
-    $ devsy agent compare diff fix-login claude-2
-    $ devsy agent compare keep fix-login claude-2
-    $ devsy agent compare delete fix-login`
+    $ devsy agent compare status fix-login --result-format=json
+    $ devsy agent compare diff fix-login claude-2 --require-tree "$tree_id"
+    $ devsy agent compare keep fix-login claude-2 --require-tree "$tree_id"`
 
 func NewCompareCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	compareCmd := &cobra.Command{
@@ -59,26 +59,36 @@ func NewCompareCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		newRunCmd(globalFlags),
 		newStatusCmd(globalFlags),
 		newDiffCmd(globalFlags),
+		newCheckCmd(globalFlags),
+		newMatrixCmd(globalFlags),
 		newAnswerCmd(globalFlags),
 		newKeepCmd(globalFlags),
+		newExportCmd(globalFlags),
 		newCancelCmd(globalFlags),
+		newRemapProviderCmd(globalFlags),
 		newDeleteCmd(globalFlags),
 	)
 	return compareCmd
 }
 
 type session struct {
-	flags   *flags.GlobalFlags
-	context string
-	store   compare.Store
+	flags           *flags.GlobalFlags
+	context         string
+	defaultProvider string
+	store           compare.Store
 }
 
 func newSession(globalFlags *flags.GlobalFlags) (*session, error) {
-	devsyConfig, err := config.LoadConfig(globalFlags.Context, globalFlags.Provider)
+	pm := config.NewReadOnlyPathManager()
+	devsyConfig, err := config.LoadConfigWithPathManager(
+		pm,
+		globalFlags.Context,
+		globalFlags.Provider,
+	)
 	if err != nil {
 		return nil, err
 	}
-	workspaces, err := provider.GetWorkspacesDir(devsyConfig.DefaultContext)
+	workspaces, err := pm.WorkspacesDir(devsyConfig.DefaultContext)
 	if err != nil {
 		return nil, err
 	}
@@ -87,9 +97,10 @@ func newSession(globalFlags *flags.GlobalFlags) (*session, error) {
 		return nil, fmt.Errorf("find the comparison directory: %w", err)
 	}
 	return &session{
-		flags:   globalFlags,
-		context: devsyConfig.DefaultContext,
-		store:   compare.Store{Root: root},
+		flags:           globalFlags,
+		context:         devsyConfig.DefaultContext,
+		defaultProvider: devsyConfig.Current().DefaultProvider,
+		store:           compare.Store{Root: root},
 	}, nil
 }
 
@@ -98,14 +109,16 @@ func (s *session) runner() (*compare.Runner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("find the devsy program: %w", err)
 	}
-	global := []string{names.FlagValue(names.Context, s.context)}
-	if s.flags.Provider != "" {
-		global = append(global, names.FlagValue(names.Provider, s.flags.Provider))
-	}
 	return &compare.Runner{
-		Store:      s.store,
-		Secret:     s.secret,
-		Workspaces: batch.CLIWorkspaces{Binary: binary, Global: global},
+		Store:  s.store,
+		Secret: s.secret,
+		Workspaces: func(provider string) batch.Workspaces {
+			global := []string{names.FlagValue(names.Context, s.context)}
+			if provider = cmp.Or(provider, s.flags.Provider); provider != "" {
+				global = append(global, names.FlagValue(names.Provider, provider))
+			}
+			return batch.CLIWorkspaces{Binary: binary, Global: global}
+		},
 		Progress: func(candidate compare.Candidate, step string) {
 			_, _ = fmt.Fprintf(os.Stderr, "%s: %s\n", candidate.ID, step)
 		},
@@ -169,8 +182,8 @@ func (s *session) print(w io.Writer, c *compare.Comparison) error {
 	var hints []string
 	for _, candidate := range c.Candidates {
 		rows = append(rows, []string{
-			candidate.ID, string(candidate.State), changes(candidate), tests(candidate),
-			seconds(candidate.AgentSeconds), batch.Printable(note(c, candidate)),
+			candidate.ID, c.ProviderFor(candidate), string(candidate.State), changes(candidate),
+			tests(candidate), seconds(candidate.AgentSeconds), batch.Printable(note(c, candidate)),
 		})
 		if hint := hint(s.store, c, candidate); hint != "" {
 			hints = append(hints, candidate.ID+": "+batch.Printable(hint))
@@ -180,7 +193,17 @@ func (s *session) print(w io.Writer, c *compare.Comparison) error {
 		hints = append(hints, "Note: "+c.Warning)
 	}
 	_, err = fmt.Fprintln(w, strings.TrimRight(table.Render(
-		[]string{"Candidate", "State", "Changes", "Tests", "Agent time", "Note"}, rows), "\n"))
+		[]string{
+			"Candidate",
+			"Provider",
+			"State",
+			"Changes",
+			"Tests",
+			"Agent time",
+			"Note",
+		},
+		rows,
+	), "\n"))
 	for _, line := range hints {
 		if err == nil {
 			_, err = fmt.Fprintln(w, line)

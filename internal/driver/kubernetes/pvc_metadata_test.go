@@ -98,6 +98,11 @@ func TestRecreatedTopologyControlsRepeatAndResume(t *testing.T) {
 			require.NoError(t, err)
 			assertPreservedVolume(t, volume, current)
 			assert.Equal(t, next, info.Options)
+			pod, err := c.k.getPod(ctx, testPodID)
+			require.NoError(t, err)
+			// A build deletes the builder image's own working directory.
+			wantDir := map[bool]string{true: "/"}[dockerless]
+			assert.Equal(t, wantDir, pod.Spec.Containers[0].WorkingDir)
 		})
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/telemetry"
 	"github.com/devsy-org/devsy/pkg/log"
 	sdkplugin "github.com/devsy-org/devsy/runtime-sdk/plugin"
 	"github.com/devsy-org/devsy/runtime-sdk/runtimev1"
@@ -57,6 +58,14 @@ func (h *Host) call(
 		return errors.New("invalid gRPC client")
 	}
 	log.Debugf("External runtime %s startup completed in %s", operation, time.Since(started))
+	called := time.Now()
+	defer func() {
+		telemetry.RecordProviderOperation(
+			telemetry.ProviderKindExternal,
+			operation,
+			time.Since(called),
+		)
+	}()
 	return rpc(runtimeClient)
 }
 

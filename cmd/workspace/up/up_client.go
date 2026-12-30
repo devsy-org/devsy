@@ -104,6 +104,9 @@ func (cmd *UpCmd) prepareClient(
 	// The early existence check can be stale: only a workspace this call created may be
 	// removed on failure, so anything resolved with another UID counts as existing.
 	existed = existed || !createdByUs(client, params.UID)
+	if cmd.createOnly && existed {
+		return nil, fmt.Errorf("workspace %q already exists; choose an unused ID", presentationID)
+	}
 	cmd.createdWorkspace = !existed
 	cmd.restoreFeatures(client.WorkspaceConfig())
 	if err := cmd.postResolveWorkspace(ctx, devsyConfig, client, existed); err != nil {
@@ -171,6 +174,9 @@ func (cmd *UpCmd) validateTarget(
 	id string,
 	existed bool,
 ) error {
+	if cmd.createOnly && existed {
+		return fmt.Errorf("workspace %q already exists; choose an unused ID", id)
+	}
 	if err := cmd.checkNewWorkspaceID(devsyConfig, id, existed); err != nil {
 		return err
 	}
@@ -498,6 +504,7 @@ func (cmd *UpCmd) resolveParams(
 		IDEOptions:          cmd.IDEOptions,
 		Args:                args,
 		DesiredID:           cmd.ID,
+		CreateOnly:          cmd.createOnly,
 		DesiredMachine:      cmd.Machine,
 		ProviderUserOptions: cmd.ProviderOptions,
 		MachineProfile:      cmd.MachineProfile,

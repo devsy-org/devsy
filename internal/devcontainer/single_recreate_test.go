@@ -218,3 +218,13 @@ func TestRequireExistingRefusesScheduledRecreation(t *testing.T) {
 	require.False(t, params.options.Recreate)
 	require.False(t, d.deleteCalled)
 }
+
+func TestOutdatedBuilderIsRecreated(t *testing.T) {
+	for _, outdated := range []bool{false, true} {
+		r, params, _ := newSecretMigrationRunner()
+		details := runningContainerDetails()
+		details.OutdatedBuilder = outdated
+		require.NoError(t, r.prepareContainerRecreation(t.Context(), details, params))
+		require.Equal(t, outdated, params.options.Recreate)
+	}
+}

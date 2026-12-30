@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -18,6 +17,7 @@ import (
 	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/envfile"
 	"github.com/devsy-org/devsy/internal/platform"
+	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -145,16 +145,7 @@ func BuildExecEnv(
 	cliEnv []string,
 	probedEnv map[string]string,
 ) map[string]string {
-	env := make(map[string]string, len(probedEnv))
-	maps.Copy(env, probedEnv)
-
-	if result != nil && result.MergedConfig != nil {
-		remoteEnv := result.MergedConfig.RemoteEnv
-		applyRemoteEnv(env, remoteEnv)
-		if result.DefaultRemotePath {
-			devcconfig.MergePATH(env, remoteEnv, probedEnv, devcconfig.GetRemoteUser(result))
-		}
-	}
+	env := devcconfig.RemoteEnvironment(result, probedEnv)
 
 	for _, e := range cliEnv {
 		if k, v, ok := strings.Cut(e, "="); ok {
@@ -163,16 +154,6 @@ func BuildExecEnv(
 	}
 
 	return env
-}
-
-func applyRemoteEnv(env map[string]string, remoteEnv map[string]*string) {
-	for k, v := range remoteEnv {
-		if v == nil {
-			delete(env, k)
-		} else {
-			env[k] = *v
-		}
-	}
 }
 
 func probeShellFlag(probe devcconfig.UserEnvProbe) string {
@@ -538,6 +519,7 @@ func probeEnvWithCommand(ctx context.Context, probe string, run probeCommand) ma
 // workspace's running container.
 type ExecOneShotOptions struct {
 	WorkspaceName         string
+	LocalOnly             bool
 	Command               []string
 	Workdir               string
 	Env                   map[string]string
@@ -652,6 +634,11 @@ func findWorkspaceContainer(
 	extraLabels []string,
 ) (*devcconfig.ContainerDetails, error) {
 	runnerID := devcontainer.GetRunnerIDFromWorkspace(workspaceConfig)
+	if _, ok := runtime.(*tunnelRuntime); ok {
+		// The tunnel matches the workspace by ID, and not every driver records
+		// the runner label on its containers.
+		return runtime.FindRunning(ctx, runnerID, extraLabels)
+	}
 	labels := append(devcconfig.GetDockerLabelForID(runnerID), extraLabels...)
 	return runtime.FindRunning(ctx, runnerID, labels)
 }
@@ -670,11 +657,7 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 		return resolvedExecTarget{}, fmt.Errorf("load config: %w", err)
 	}
 
-	client, err := Get(ctx, GetOptions{
-		DevsyConfig: devsyConfig,
-		Args:        []string{opts.WorkspaceName},
-		Owner:       opts.Owner,
-	})
+	client, err := openExecWorkspace(ctx, devsyConfig, opts)
 	if err != nil {
 		return resolvedExecTarget{}, fmt.Errorf("resolve workspace: %w", err)
 	}
@@ -689,6 +672,9 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 	if err != nil {
 		unlock()
 		return resolvedExecTarget{}, err
+	}
+	if local, ok := runtime.(*DockerRuntime); ok && opts.LocalOnly {
+		local.helper.Elevator = local.helper.Elevator.NonInteractive()
 	}
 
 	containerDetails, execResult, err := resolveExecContainer(
@@ -714,6 +700,19 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 		envMap:  envMap,
 		unlock:  unlock,
 	}, nil
+}
+
+func openExecWorkspace(
+	ctx context.Context, cfg *config.Config, opts ExecOneShotOptions,
+) (client2.BaseWorkspaceClient, error) {
+	if opts.LocalOnly {
+		return OpenLocal(cfg, opts.WorkspaceName)
+	}
+	return Get(ctx, GetOptions{
+		DevsyConfig: cfg,
+		Args:        []string{opts.WorkspaceName},
+		Owner:       opts.Owner,
+	})
 }
 
 type buildExecTargetEnvParams struct {

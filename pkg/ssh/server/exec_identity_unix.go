@@ -38,6 +38,20 @@ func prepareExecIdentity(cmd *exec.Cmd, spec string) (bool, error) {
 	return prepareExecIdentityWithLookups(cmd, spec, systemExecIdentityLookups())
 }
 
+func prepareWorkspaceExecIdentity(cmd *exec.Cmd, spec string) (bool, error) {
+	if spec == "" {
+		return false, nil
+	}
+	identity, handled, err := parseRequestedExecIdentity(spec)
+	if err != nil {
+		return true, err
+	}
+	if !handled {
+		identity = requestedExecIdentity{user: spec}
+	}
+	return true, applyExecIdentity(cmd, spec, identity, systemExecIdentityLookups())
+}
+
 func prepareExecIdentityForAccount(cmd *exec.Cmd, spec string, account *user.User) (bool, error) {
 	return prepareExecIdentityForAccountWithLookups(cmd, spec, account, systemExecIdentityLookups())
 }
@@ -61,12 +75,21 @@ func prepareExecIdentityWithLookups(
 	if !handled || err != nil {
 		return handled, err
 	}
+	return true, applyExecIdentity(cmd, spec, identity, lookups)
+}
+
+func applyExecIdentity(
+	cmd *exec.Cmd,
+	spec string,
+	identity requestedExecIdentity,
+	lookups execIdentityLookups,
+) error {
 	if cmd == nil {
-		return true, fmt.Errorf("prepare execution identity %q: command is nil", spec)
+		return fmt.Errorf("prepare execution identity %q: command is nil", spec)
 	}
 	credentials, err := resolveExecCredentials(identity, lookups)
 	if err != nil {
-		return true, fmt.Errorf("resolve execution identity %q: %w", spec, err)
+		return fmt.Errorf("resolve execution identity %q: %w", spec, err)
 	}
 	if !execCredentialsMatchCurrentProcess(credentials) {
 		if cmd.SysProcAttr == nil {
@@ -86,7 +109,7 @@ func prepareExecIdentityWithLookups(
 		"HOME=" + home, "USER=" + username, "LOGNAME=" + username,
 	}, nil)
 	cmd.Dir = home
-	return true, nil
+	return nil
 }
 
 func execCredentialsMatchCurrentProcess(credentials *execCredentials) bool {

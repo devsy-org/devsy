@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -46,6 +48,32 @@ func (job ghJob) isWindows() bool {
 	return slices.ContainsFunc(job.Labels, func(label string) bool {
 		return strings.HasPrefix(label, "windows")
 	})
+}
+
+const timeLimitExceeded = "The job has exceeded the maximum execution time"
+
+func (c rerunCommand) markTimedOut(
+	ctx context.Context,
+	opts rerunOptions,
+	run ghRun,
+	jobs []ghJob,
+) error {
+	if run.Attempt != 1 || run.Event != pullRequestEvent || run.Conclusion != cancelledState {
+		return nil
+	}
+	for i := range jobs {
+		if opts.ignore[jobs[i].Name] || !jobs[i].wedgedSetup() {
+			continue
+		}
+		pages, err := c.annotations(ctx, opts, jobs[i].ID)
+		if err != nil {
+			return fmt.Errorf("read why job %d was cancelled: %w", jobs[i].ID, err)
+		}
+		jobs[i].timedOut = slices.ContainsFunc(slices.Concat(pages...), func(a jobAnnotation) bool {
+			return strings.HasPrefix(a.Message, timeLimitExceeded)
+		})
+	}
+	return nil
 }
 
 // wedgedSetup reports a Windows job cancelled while one of its WSL2 setup

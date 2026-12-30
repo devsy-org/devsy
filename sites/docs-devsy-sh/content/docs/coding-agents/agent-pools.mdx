@@ -1,0 +1,270 @@
+---
+title: "Agent pools"
+sidebar_label: "Agent pools"
+---
+
+Use a pool to run coding agents or other commands in disposable containers.
+Each job gets a fresh workspace built from your repository's dev container. You
+can restrict network access and save the job's changes as a patch.
+
+<Callout type="warn" title="Experimental">
+Pools are experimental and run on one Linux host. Commands and the pool file format can change between releases. There is no support for several hosts or Kubernetes.
+</Callout>
+
+## Requirements
+
+- Linux with a native Docker Engine. Docker Desktop, Colima, OrbStack and Lima do not work.
+- A user that is not root and belongs to the `docker` group.
+- `git` on the host, with access to the repository you want to clone.
+
+## Write a pool file
+
+Save this as `pool.yaml`. For completions and checks while you type, [set up your YAML editor](./pool-file.mdx).
+
+```yaml
+apiVersion: devsy.sh/v1alpha1
+kind: Pool
+metadata:
+  name: my-agents
+spec:
+  source:
+    repo: https://github.com/my-org/my-repo
+    ref: main
+  provider:
+    name: docker
+  capacity:
+    maxConcurrent: 2
+    maxQueued: 4
+  lifecycle:
+    ttl: 8h
+    jobTimeout: 1h
+  egress:
+    allow:
+      - host: registry.npmjs.org
+        ports: [443]
+  agents:
+    test:
+      command: [npm, test]
+```
+
+- `maxConcurrent` is the number of jobs that run at the same time.
+- `maxQueued` is the number of further jobs that wait for a free slot. A job beyond that limit is refused.
+- `agents` are the commands you can run. A job's prompt or input is passed on standard input.
+
+Check the file without starting anything:
+
+```sh
+devsy pool validate -f pool.yaml
+```
+
+## Check a project before building it
+
+If you have a local checkout, check its dev container against the pool rules before starting Docker:
+
+```sh
+devsy pool validate -f pool.yaml --check-source /path/to/repo
+```
+
+Use `--check-source .` from the project root. Devsy reads the files on disk, **including uncommitted changes**. It uses `spec.source.devcontainerPath` if set. Otherwise it looks for `.devcontainer/devcontainer.json`, then `.devcontainer.json`. It follows local `extends` and reports settings that the pool refuses or ignores.
+
+This does not clone the repository, run project commands, build images, or check the Docker host. It does not verify that the directory matches `spec.source.ref`. Commit the files you want the pool to use. `pool up` checks the checkout again before building the workspace image.
+
+With `--result-format json`, a successful project check adds `sourceChecked: true` and a `warnings` list if any settings were ignored. The version hashes still describe the pool file, not the checkout. Without `--check-source`, validation checks only the pool file.
+
+## Start the pool
+
+<Callout type="warn">
+Image builds, features and create commands run with normal network access. Start a pool only on commits you trust. The egress rules apply to jobs.
+</Callout>
+
+```sh
+devsy pool up -f pool.yaml
+```
+
+The pool clones `spec.source.repo` at `spec.source.ref`, builds its dev container and copies the checkout into the workspace image. It then serves jobs until you press Ctrl+C. Restart it to pick up new commits or a changed pool file.
+
+To build from a repository on this machine, add `--local-checkout /path/to/repo`. The pool reads `spec.source.ref` from that repository, so `main` means its local `main` branch. Uncommitted changes are not included.
+
+## Run a job
+
+In a second terminal, as the same user:
+
+```sh
+devsy pool run my-agents -f pool.yaml --agent test
+```
+
+The command prints the job's output while the job runs, and exits with its exit code. If you stop the pool while a job runs, the job is interrupted: `pool run` says that the pool shut down, and exits with code 130. A job also ends when its `pool run` command is stopped or loses its connection to the pool. If the pool refuses a job, the error carries a code such as `pool_full`, which `--log-format json` reports in the `code` field of the error it writes to stderr.
+
+- `--prompt-file task.txt` sends a file to the agent on standard input.
+- `--patch changes.patch` writes the agent's file changes to a file. Apply it with `git apply changes.patch`. New files that `.gitignore` excludes are left out, and a patch is limited to 16 MiB. Review a patch before you apply it, as you would any change from someone you do not trust.
+
+## List, inspect, and cancel sessions
+
+These commands need Devsy 1.38.0 or later. In a second terminal, as the same user, list sessions and copy the ID of the
+one you want to inspect or cancel:
+
+```sh
+devsy pool list my-agents
+devsy pool status my-agents <session-id>
+devsy pool cancel my-agents <session-id>
+```
+
+The pool must be running. These commands use its local socket and do not need a
+pool file. The list includes ended sessions that the pool still records. It
+shows active sessions first and newest first within each group. The pool
+returns at most 1,000 records.
+
+In text output, `STATE` describes the workspace. A `deleted` workspace can belong to a job that passed, failed or timed out. Read `END REASON` and `EXIT` to see what happened. A dash means the pool hasn't recorded that value. Status shows the end time when available.
+
+If you supply a request ID when starting a job, use it to check the job from another terminal:
+
+```sh
+devsy pool run my-agents -f pool.yaml --agent test --request-id build-42
+devsy pool status my-agents --request-id build-42
+```
+
+Use a different ID for each new job. Reusing an ID with `pool run` can replay the earlier run. `pool status` only reads the record. Use either a session ID or `--request-id`, not both. To cancel the job, use the session ID from status.
+
+On Linux, open **Pools** in Desktop, enter the pool name and select **Show sessions**. Enter the original request ID under **Find by exact request ID**. This reads the saved record even if the session is outside the displayed list. It never resubmits the job. Check **Exit** and the end reason separately from the workspace state.
+
+Use `--result-format json` for scripts or `--result-format text` for readable
+output. With the default `auto`, the CLI uses text in a terminal and JSON when
+piped. The JSON list has `sessions` and `truncated` fields; `truncated` is true
+if the pool left out records. Status returns one session record.
+
+Cancel waits for the run's outcome and reports the session ID, end reason, and
+job exit code. If the session has already ended, it reports the recorded
+outcome. `pool cancel` itself exits successfully when the pool returns an
+outcome, even if the job was interrupted and exited with code 130.
+
+## Wait for a session
+
+Use `pool wait` in a script to block until a session has an outcome, for
+example for a job that another terminal or process started:
+
+```sh
+devsy pool wait my-agents <session-id> --timeout 30m
+```
+
+With Devsy 1.39.0 or later, you can use the request ID passed to `pool run`
+instead of the session ID:
+
+```sh
+devsy pool wait my-agents --request-id build-42 --timeout 30m
+```
+
+The request ID must identify a job the pool has already accepted. If the ID is
+unknown or has expired, `pool wait` fails just like `pool status`. Once it finds
+the session, it waits for that same session even if the request ID is reused.
+
+It checks the session's status once a second and prints one status record, in
+the same formats as `pool status`. Without `--timeout` it has no time limit.
+Waiting only reads the record: timing out or pressing Ctrl+C leaves the job
+running.
+
+`pool wait` exits with code 0 once it sees that the session ended, even if the
+job failed. It exits with an error if the timeout expires, you interrupt it or a
+status request fails, for example because the pool stopped. Check the record to
+decide whether the job passed:
+
+```sh
+result=$(devsy pool wait my-agents <session-id> --result-format json) &&
+  printf '%s' "$result" | jq -e '.end_reason == "completed" and .exit_code == 0'
+```
+
+`completed` means the program exited, even if it exited with an error. Check
+`exit_code` for success. If a job was interrupted or timed out, its record can
+have `end_reason` set to `interrupted` or `job_timeout` without an `exit_code`.
+The `pool run` command reports 130 or 124 in those cases.
+
+`state` describes the workspace. It can still be `reclaiming` or `orphaned`
+while cleanup is pending, so `pool wait` does not wait for `deleted`. Some
+older records show an ended session without an `end_reason`. `pool wait`
+returns those immediately too. Treat their outcome as unknown.
+
+## Give an agent an API key
+
+A key stays outside the workspace. The pool adds it to requests on the way to the service, so the job can use the key but cannot read it.
+
+Store the key on the host:
+
+```sh
+devsy secret set ANTHROPIC_API_KEY --stdin < key.txt
+```
+
+Then add a credential and name it in the agent:
+
+```yaml
+spec:
+  credentials:
+    - name: anthropic
+      mode: inject
+      secret: local:local/ANTHROPIC_API_KEY
+      route:
+        name: anthropic
+        upstream: https://api.anthropic.com
+        header: x-api-key
+  agents:
+    claude:
+      command: [claude, -p]
+      env:
+        ANTHROPIC_BASE_URL: "{{route.anthropic}}"
+      credentials: [anthropic]
+```
+
+`{{route.anthropic}}` becomes the address of a route that adds the key. Only agents that list the credential can use it. For a service that expects `Authorization: Bearer`, set `header: Authorization` and `prefix: "Bearer "`.
+
+The pool reads secrets when it starts. It supports `inject` credentials only.
+
+Without `allow`, a route forwards every request to its upstream, so a job can do anything the key can do there. To limit that, list the requests the job needs:
+
+```yaml
+      route:
+        name: anthropic
+        upstream: https://api.anthropic.com
+        header: x-api-key
+        allow:
+          - methods: [POST]
+            paths: [/v1/messages]
+          - methods: [GET]
+            paths: ["/v1/models/*"]
+```
+
+A request must match one rule, or the route answers `403` and the key is not sent. A path matches exactly, or everything below it when it ends in `/*`. Leave out `methods` to allow every method. With `allow` set, the route also refuses paths that contain `%` escapes, `..` or empty segments, because a service could read those differently than the rule does. Rules do not look at the query string or the request body.
+
+Still use a key with only the permissions the job needs, and an upstream you trust not to send request headers back in its responses.
+
+The agent's program must be part of the dev container, for example through a feature or a Dockerfile.
+
+## What a pool refuses
+
+A pool shares one Docker host between jobs, so it refuses dev container settings that would weaken the isolation between a job and the host. These include:
+
+- privileged mode, added capabilities and Docker-in-Docker features
+- bind mounts
+- Docker Compose
+- `initializeCommand`
+- most `runArgs`
+
+Named volumes and `tmpfs` mounts are allowed. CPU, memory and process limits come from `spec.workspace.limits`, not from the dev container.
+
+## Audit records
+
+The pool records sessions and network decisions. By default the records are in `~/.devsy/pools/<name>/audit`, and `spec.audit.dir` sets another absolute path. Read them with:
+
+```sh
+devsy pool audit --dir ~/.devsy/pools/my-agents/audit
+```
+
+Use `--session` to select one session, `--since` to include records at or after a start time, and `--until` to include records before an end time. Each filter is optional. If you give both times, `--until` must be later than `--since`.
+
+Both time flags accept an RFC3339 timestamp or a `YYYY-MM-DD` date, which means midnight UTC at the start of that date. For example, this reads one UTC day's records for a session:
+
+```sh
+devsy pool audit --dir ~/.devsy/pools/my-agents/audit \
+  --session p-my-agents-abcdefghij --since 2026-11-23 --until 2026-11-24
+```
+
+Adjacent reports can use the same end and start time: a record exactly at that time appears only in the second report. With any filter, the command stops at the first invalid audit record, even if that record would fall outside the filter.
+
+If a pool refuses to start because of files in its directory, see [Pool records](../troubleshooting/pool-records.mdx). That page also covers CPU, memory, and process limits.

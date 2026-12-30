@@ -21,20 +21,31 @@ import type {
 } from "$lib/types/index.js"
 import type {
   AgentTaskList,
+  AgentTaskReview,
   AgentTaskStartRequest,
 } from "$shared/agent-tasks.js"
 import type { AppNavigationAcknowledgment } from "$shared/app-route.js"
-import type { CompareStartRequest, Comparison } from "$shared/compare.js"
+import type {
+  CompareCheckRequest,
+  CompareCheckResult,
+  CompareMatrixRequest,
+  CompareMatrixResult,
+  ComparePlan,
+  CompareStartRequest,
+  Comparison,
+} from "$shared/compare.js"
 import type { ExpiryChoice, ExpiryPrompt } from "$shared/expiry.js"
 import type {
   LinuxDesktopIntegrationResult,
   LinuxDesktopIntegrationStatus,
 } from "$shared/linux-desktop-integration.js"
 import type { MachineDiagnosticsCache } from "$shared/machine-diagnostics-types.js"
+import type { PoolList } from "$shared/pools.js"
 import type {
   ProviderIconReply,
   ProviderIconRequest,
 } from "$shared/provider-icon.js"
+import type { StartupPlan, StartupPlanRequest } from "$shared/startup-plan.js"
 import type {
   LatestRunHooks,
   LogIndexResponse,
@@ -70,6 +81,12 @@ function unwrapEnvelope(result: CommandEnvelope): void {
   }
   if (result.cliError) err.cliError = result.cliError
   throw err
+}
+
+export function workspaceStartupPlan(
+  request: StartupPlanRequest,
+): Promise<StartupPlan> {
+  return invoke("workspace_startup_plan", { ...request })
 }
 
 // Workspace commands
@@ -348,6 +365,14 @@ export async function getHostPlatform(): Promise<string> {
 /** Supported `os/arch` platforms for an image ref, via the registry manifest. */
 export async function getImagePlatforms(ref: string): Promise<string[]> {
   return invoke<string[]>("image_inspect_platforms", { ref })
+}
+
+export async function stateReload(): Promise<void> {
+  return invoke("state_reload")
+}
+
+export async function logsOpen(): Promise<void> {
+  return invoke("logs_open")
 }
 
 // Machine commands
@@ -753,12 +778,31 @@ export async function compareDiff(
   name: string,
   candidate: string,
   other?: string,
+  tree?: string,
 ): Promise<string> {
-  return invoke<string>("compare_diff", { name, candidate, other })
+  return invoke<string>("compare_diff", { name, candidate, other, tree })
+}
+
+export async function compareCheck(
+  request: CompareCheckRequest,
+): Promise<CompareCheckResult> {
+  return invoke<CompareCheckResult>("compare_check", { ...request })
+}
+
+export async function compareMatrix(
+  request: CompareMatrixRequest,
+): Promise<CompareMatrixResult> {
+  return invoke<CompareMatrixResult>("compare_matrix", { ...request })
 }
 
 export async function compareLog(name: string): Promise<string> {
   return invoke<string>("compare_log", { name })
+}
+
+export async function comparePlan(
+  request: CompareStartRequest,
+): Promise<ComparePlan> {
+  return invoke<ComparePlan>("compare_plan", { ...request })
 }
 
 export async function compareStart(
@@ -777,8 +821,9 @@ export async function compareResume(
 export async function compareKeep(
   name: string,
   candidate: string,
+  tree: string,
 ): Promise<void> {
-  return invoke<void>("compare_keep", { name, candidate })
+  return invoke<void>("compare_keep", { name, candidate, tree })
 }
 
 export async function compareAnswer(
@@ -822,8 +867,14 @@ export async function agentTaskAnswer(
   workspace: string,
   name: string,
   text: string,
+  questionId?: string,
 ): Promise<void> {
-  return invoke<void>("agent_task_answer", { workspace, name, text })
+  return invoke<void>("agent_task_answer", {
+    workspace,
+    name,
+    text,
+    questionId,
+  })
 }
 
 export async function agentTaskResume(
@@ -843,22 +894,24 @@ export async function agentTaskStop(
 export async function agentTaskDiscard(
   workspace: string,
   name: string,
+  reviewId: string,
 ): Promise<void> {
-  return invoke<void>("agent_task_discard", { workspace, name })
+  return invoke<void>("agent_task_discard", { workspace, name, reviewId })
 }
 
 export async function agentTaskKeep(
   workspace: string,
   name: string,
+  reviewId: string,
 ): Promise<void> {
-  return invoke<void>("agent_task_keep", { workspace, name })
+  return invoke<void>("agent_task_keep", { workspace, name, reviewId })
 }
 
-export async function agentTaskDiff(
+export async function agentTaskReview(
   workspace: string,
   name: string,
-): Promise<string> {
-  return invoke<string>("agent_task_diff", { workspace, name })
+): Promise<AgentTaskReview> {
+  return invoke("agent_task_review", { workspace, name })
 }
 
 export async function agentTaskOutput(
@@ -868,10 +921,23 @@ export async function agentTaskOutput(
   return invoke<string>("agent_task_output", { workspace, name })
 }
 
-export async function workspaceExpire(
+export async function workspaceExtend(
   workspaceId: string,
   hours: number,
-  onExpiry?: string,
 ): Promise<void> {
-  return invoke<void>("workspace_expire", { workspaceId, hours, onExpiry })
+  return invoke<void>("workspace_extend", { workspaceId, hours })
+}
+
+export function poolSessions(pool: string): Promise<PoolList> {
+  return invoke<PoolList>("pool_list", { pool })
+}
+
+export async function wslSupported(): Promise<boolean> {
+  return invoke<boolean>("wsl_supported")
+}
+
+export async function wslWorkspacesList(): Promise<
+  import("$shared/wsl.js").WslSnapshot
+> {
+  return invoke<import("$shared/wsl.js").WslSnapshot>("wsl_workspaces_list")
 }

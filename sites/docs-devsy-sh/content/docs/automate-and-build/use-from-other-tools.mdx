@@ -1,0 +1,289 @@
+---
+title: "Use Devsy from another tool"
+sidebar_label: "Use Devsy from another tool"
+---
+
+Use the Devsy CLI from a script, editor or orchestrator to create a workspace, run commands in it and delete it. The interfaces on this page are supported from Devsy 1.34.0.
+
+## Run commands
+
+Pass `--result-format json` to read results from standard output. Add `--no-status` to leave progress lines out. Errors and logs go to standard error.
+
+Help groups commands by the work you want to do. The headings and next steps printed by `agent status` are for people and can change. Use the JSON fields below in scripts.
+
+```sh
+devsy --result-format json --no-status workspace up <source> --id <id> --ide-launch skip
+devsy --result-format json workspace list
+devsy --result-format json workspace status <id>
+devsy --result-format json workspace describe <id>
+devsy workspace ssh <id> --command 'make test'
+devsy --result-format json --no-status workspace stop <id>
+devsy --result-format json --no-status workspace up <id> --ide-launch skip
+devsy --result-format json --no-status workspace delete <id> --ignore-not-found
+```
+
+If a job needs its own workspace, use `devsy workspace up <source> --id <unused-id> --create-only`. Devsy checks the ID under the creation lock and refuses to resume an existing workspace, even if it is stopped. An explicit `--uid` cannot be used with this flag. With `--detach`, check the final operation outcome too. If another job claimed the ID, pick a new ID rather than deleting its workspace.
+
+`workspace up` ends with one result line:
+
+```json
+{"kind":"result","outcome":"success","containerId":"3f2c","remoteUser":"vscode","remoteWorkspaceFolder":"/workspaces/app"}
+```
+
+Without `--no-status`, `up`, `stop` and `delete` also print one JSON object per line with `"kind":"status"`. Read these as progress only. The names of phases and steps can change.
+
+`workspace status` returns `state` as `Running`, `Stopped`, `Busy` or `NotFound`.
+
+## Fork a running workspace
+
+To try the same Git commit on another provider, choose a new local folder and workspace ID. The folder's parent must exist. Use the commit you reviewed, or read the current one from the running workspace:
+
+```sh
+commit=$(devsy workspace exec api -- git rev-parse HEAD)
+devsy workspace fork api --id api-check --to incus --workspace-folder ./api-check \
+  --require-commit "$commit" --result-format json
+```
+
+The new checkout has a local `fork` branch and no configured remote. Devsy transfers the checked-out commit and its history, without uncommitted edits, untracked files, other branches, installed packages, running processes or workspace secrets. Use a trusted project and provider. Startup runs the project setup in restricted mode without forwarding host credentials. Setup can change files after checkout. This is not a filesystem snapshot.
+
+The result contains `id`, `provider`, `folder` and `commit`. Keep the folder while you use the workspace. If the commit changed or the folder exists, Devsy refuses the fork. A failed startup leaves the checkout for inspection. Check `workspace list` before retrying or removing any workspace.
+
+## Wait for a background start
+
+`workspace up --detach --result-format json` returns a task object. Save its
+`id` as the operation ID. To find retained operations for an exact workspace ID,
+check an operation by ID, or wait without streaming logs:
+
+```sh
+devsy workspace operation list --workspace "$workspace_id" --result-format json
+devsy workspace operation status "$id" --result-format json
+devsy workspace operation wait "$id" --timeout 10m --result-format json
+```
+
+`list` returns records with `id` and `status`, plus `workspaceId`, `command`
+and `runId` when recorded. For a completed operation, `status` and `wait`
+report the same outcome without starting another job. On success, stdout
+contains one `result` object like the final line of `workspace up`, with the
+same `runId` as the task and list entry when setup history was recorded. On
+failure, both commands exit nonzero and report the error on stderr without a
+result on stdout.
+
+A timeout or interrupt stops the wait and leaves the operation running. Wait
+again with the same ID, or use `devsy workspace operation logs "$id" --follow`
+to see progress. Omitting `--timeout` or passing `0` waits without a deadline.
+
+The result covers `workspace up`. Later lifecycle hooks can still be running.
+Use `devsy workspace logs --source setup --run "$run_id"` with the returned
+`runId` when you need the hook results.
+
+For one machine-readable verdict without the logs, run `devsy workspace setup-status <workspace> --run "$run_id" --timeout 5m --result-format json`. Use the exact `runId` from `workspace up`. Omitting the timeout or passing zero checks once. A positive timeout waits for capture to finish. Expiry stops the wait, not the setup.
+
+To start work only when that run passes, add `--require-setup "$run_id" --setup-timeout 5m` to `agent start` or to `workspace exec <workspace>` before `--`. Both check the named workspace's identity and the exact retained run. They refuse a failed, missing or incomplete result. The default is to check once. The setup timeout is separate from the agent's own `--timeout`. A refusal does not retry setup or submit the task. Use the run from the startup you depend on: an older success does not tell you whether a later startup passed.
+
+Require exit 0 and `passed: true`. The verdict includes `runId`, `commandState`, `captureState`, `complete`, and two lists of invocation IDs: `failed` (including canceled steps) and `unresolved`. A skipped hook does not by itself fail setup. A failed command, incomplete capture, failed hook or unresolved step returns a nonzero exit with the verdict. A lookup error, interruption or timeout can leave no verdict. Do not resubmit work just because setup is still pending.
+
+## Follow changes
+
+Instead of asking for the status again and again, keep one process running and read what changes. This needs Devsy 1.38.0 or later.
+
+```sh
+devsy workspace watch
+```
+
+It prints one JSON object per line until you stop it. Every line has a `kind` and `"schemaVersion": 1`. It first prints every local workspace in the current context, then a `synced` line, then only changes.
+
+| `kind` | Content |
+| --- | --- |
+| `workspace` | `workspace` holds `id`, `context`, `provider`, `state` and `lastOperation`. If `statusError` is present, `state` is the last known state, or is omitted if no check has succeeded. |
+| `workspaceRemoved` | `context` and `id` of a workspace no longer being watched. |
+| `agentTasks` | `context`, `workspace` and `tasks`, the full list of its agent tasks in the form `agent status` prints. A workspace that cannot be asked has one entry with `unreachable`. |
+| `synced` | Every workspace has been reported once. |
+
+Use the context and workspace ID together to track each workspace. Changes that Devsy makes show at once. A local Docker or Podman container event prompts a check when it identifies a watched workspace. Devsy also checks on a timer, including for providers that do not stream container events. Agent tasks are read every 10 seconds while one is running, and every minute otherwise. Ignore kinds and fields that you do not know. Pass `--exit-with-stdin` to stop the stream when your program closes its standard input.
+
+## Handle errors
+
+A failed command ends standard error with one JSON object:
+
+```json
+{"kind":"error","outcome":"error","code":"workspace_not_found","message":"workspace app not found"}
+```
+
+Decide what to do from `code` and the exit code. The text of `message` and `hint` can change.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Any other failure |
+| 69 | The workspace is not running (`workspace_not_running`) |
+| 75 | The workspace does not exist (`workspace_not_found`) |
+| 76 | The connection was lost (`connection_lost`) |
+| 79 | The build failed and `--recovery` can help (`BUILD_FAILED_RECOVERABLE`) |
+
+`workspace ssh --command` and `workspace exec` exit with the code of your command, which can be one of the numbers above. A nonzero exit then adds an error line with the code `UNKNOWN` to standard error.
+
+## Connect over SSH
+
+`workspace up` adds the host `<id>.devsy` to your SSH configuration, so any SSH client can connect:
+
+```sh
+ssh <id>.devsy 'make test'
+```
+
+The exit code is the remote command's. Pass `--ssh-config <path>` to write the host to a file of your own, or `--ssh-configure=false` to write none. To build your own `ProxyCommand`, use `devsy workspace ssh <id> --stdio --user <user>`.
+
+## Limit a workspace
+
+| To | Use |
+| --- | --- |
+| Stop or delete it after a time | `--expires-after 8h --on-expiry delete` on `workspace up` or `workspace expire` |
+| Keep your computer's credentials out | `--no-host-credentials` on every command |
+| Keep your SSH agent out of one session | `--agent-forwarding=false` on `workspace ssh` |
+| Start no credential services for one session | `--start-services=false` on `workspace ssh` |
+
+Devsy has no flags that limit a workspace's CPU, memory or network access. No background service watches an expiry. Run `devsy workspace prune --expired` on a schedule, or see [expire a workspace](../workspaces/stop-and-delete-a-workspace#expire-a-workspace) for what else enforces it.
+
+A tool that creates workspaces from local folders should pass `--trust` only when its user has agreed. See [workspace trust](../workspaces/workspace-trust).
+
+## Find agent tasks
+
+```sh
+devsy inbox --result-format json
+devsy inbox my-workspace --group review --result-format json
+```
+
+`inbox` and the `agent_inbox` MCP tool return an object with two arrays. `items` holds the latest task per workspace if it needs attention or is running, plus earlier unanswered questions. `unreachable` lists workspace IDs that could not be checked, even when filtering by group. An empty `items` array with a nonempty `unreachable` array is a partial result. A failed lookup of a single named workspace returns an error instead.
+
+Each item includes `workspace`, `name`, `task`, `status`, `turn`, `files`, `added`, `removed` and `group`. It may also include `agent`, `question`, `questionId`, `options` or `error`. Use `waiting` for questions, failed or interrupted tasks and missing sign-ins, `review` for completed edits awaiting a decision, and `working` for running tasks. Use `agent status` for the full history. The CLI queue covers agent tasks only. Desktop also shows setup, comparison and expiry notices.
+
+Use the item's workspace and name for the next call. Reply to the specific `questionId` or fetch a fresh `agent review` before acting on edits. The queue does not authorize a Keep or Discard.
+
+## Run an agent task
+
+With Devsy 1.35.0 or later, a tool can [leave a coding agent working in a running workspace](../coding-agents/background-agents) and come back for the result. Agent tasks are experimental. The flags and JSON fields listed in `contract.yaml` follow the same rules as the rest of this page.
+
+```sh
+devsy --result-format json agent start <id> --name fix --agent claude --pass-env ANTHROPIC_API_KEY --task 'Fix the login redirect'
+devsy --result-format json agent status <id> fix
+devsy --result-format json agent answer <id> --name fix --question-id=<question-id> 'Use the second approach'
+devsy --result-format json agent review <id> fix
+devsy --result-format json agent keep <id> fix --review-id=<review-id> --branch agent/fix --source <local repository>
+```
+
+`start`, `answer` and `keep` print one task object. `status` prints a list of them. The `status` field of a task is `running`, `waiting`, `done`, `failed`, `no_login`, `stopped` or `interrupted`. A `waiting` task has a `question` and a `questionId`, and may list `options`. Pass the ID to `agent answer --question-id` (`question_id` in MCP) to have a reply to an older question refused. If the workspace helper cannot check the ID, Devsy refuses the reply. Run `devsy workspace up <workspace>` to update the helper.
+
+To approve a specific change, run `devsy --result-format json agent review <id> fix` on an inactive task. Show the returned `diff`. Once approved, pass the same response's `id` to `agent keep <id> fix --review-id=<review-id>` or `agent discard <id> fix --review-id=<review-id>`. The `state` object describes the task. If the diff exceeds 200 KiB, the response contains a preview and no `id`. Stop there. If the task, turn or files change, get a fresh review and ask for approval again. Never retry without the flag. An older helper may need `devsy workspace up <id>` first.
+
+A successful `discard` prints a list containing one task object with `discarded: true`. The workspace keeps the discarded result at `refs/devsy/agent-tasks/<task>/discarded`. With `--review-id`, you must name the task and supply a nonempty ID.
+
+`keep --branch` brings the branch to your local repository, also from a remote machine or a workspace made from a Git URL, and `deliveredTo` says where. Then [`devsy branch merge`](../coding-agents/land-agent-results) can take it.
+
+Start, status, answer, review and keep are also [MCP tools](./mcp-server) (`agent_start`, `agent_status`, `agent_answer`, `agent_review`, `agent_keep`) and methods of the [SDKs](./go-sdk#agent-tasks). The MCP tools pass only the built-in agents' sign-in variables to an agent.
+
+### Wait for a task
+
+```sh
+devsy --result-format json agent wait my-workspace fix --timeout 10m
+```
+
+`wait` prints one task object from the final poll. Exit 0 means `done`.
+Other task states return exit 1 **with** the object. If `status` is `waiting`,
+use its `questionId` when answering. A timeout or connection error that ends
+the wait returns a nonzero exit **without** a task object. Waiting does not
+stop the task.
+
+With `--result-format auto`, piped stdout now gets JSON. An interrupted JSON
+wait exits nonzero. Pass `--result-format text` for the previous behavior:
+no task on stdout, and interrupting the wait exits successfully.
+
+## Verify a goal's evidence
+
+To verify a goal from its local Git evidence ref instead of a state folder, run `devsy agent verify <repository> --from-git <goal-id> --result-format json --no-status`. It uses the same verdict, exit codes and delivery checks. A missing ref or a record for another ID is an operational error. No fetch, checkout or live check runs.
+
+From Devsy 1.39.0, use `agent verify` with the `evidenceDir` returned by
+[`agent run`](../coding-agents/deliver-a-goal):
+
+```sh
+devsy agent verify "$evidence_dir" --result-format json --no-status
+```
+
+Stdout contains one JSON object for a readable record:
+
+```json
+{"id":"fix","outcome":"delivered","matches":true,"problems":[]}
+```
+
+| Exit code | Result |
+| --- | --- |
+| 0 | `matches` is `true` and `problems` is `[]`. `outcome` is the recorded outcome and may be `delivered`, `rejected` or `needs_person`. |
+| 2 | `matches` is `false`. Read the strings in `problems` for what did not match. |
+| 1 | The record could not be read or parsed. The error is on stderr and there is no verdict on stdout. |
+
+Treat the change as delivered only if `matches` is `true` and `outcome` is
+`delivered`. With the default `auto` format, non-terminal stdout now gets JSON.
+Scripts that relied on the old prose can pass `--result-format text`.
+
+For a shell check that requires delivery, use:
+
+```sh
+devsy agent verify "$evidence_dir" --require-delivered --result-format json --no-status
+```
+
+This flag keeps the same JSON verdict. Exit `0` requires both matching evidence
+and a `delivered` outcome. Exit `3` means the evidence matches but the recorded
+outcome is not `delivered`. Evidence problems still take precedence (exit `2`),
+and record errors still exit `1` without a verdict.
+
+To require delivery of a specific commit, pass its full Git hash:
+
+```sh
+devsy agent verify "$evidence_dir" --require-commit "$expected_commit" --result-format json --no-status
+```
+
+Use exactly 40 or 64 lowercase hexadecimal characters. An empty, abbreviated,
+or otherwise invalid value exits `1` without a verdict. `--require-commit`
+already requires delivery, so you can use it with or without `--require-delivered`.
+Exit `0` requires intact evidence of delivery for that exact commit. Exit `3`
+means the evidence is intact but records a different commit or a non-delivery
+outcome. Evidence problems still exit `2`, and record errors still exit `1`
+without a verdict. The JSON verdict has the same fields and values as it does
+without the flag, even when the command exits `3`.
+
+## Read a pool job
+
+On the Linux host running the [pool](../coding-agents/agent-pools), use
+`list` to discover sessions and `status` or `wait` to read one. These read
+commands are part of the tool contract from Devsy 1.40.0. The runner itself
+is experimental.
+
+```sh
+devsy --result-format json pool list jobs
+devsy --result-format json pool status jobs --request-id=build-42
+devsy --result-format json pool wait jobs --request-id=build-42 --timeout 30m
+```
+
+`list` returns `sessions` and `truncated`. When `truncated` is true, a job
+missing from the list may still exist. Pass either a session ID after the
+pool name or `--request-id` to `status` and `wait`. Both return one session
+with `id`, `pool`, `state`, `created` and `updated`. A session may also have
+`reason`, `end_reason`, `ended_at` and `exit_code`.
+
+A successful `wait` means Devsy observed an outcome. Check `end_reason` and
+`exit_code` for the job's result. A missing exit code is not zero, and
+`deleted` describes cleanup. A timeout stops the wait without cancelling the job.
+
+## What can change
+
+The full list of supported commands, flags, JSON fields, error codes and exit codes is in [`contract.yaml`](https://github.com/devsy-org/devsy/blob/main/internal/toolcontract/contract.yaml). Devsy's CI checks the contract.
+
+These are breaking changes. A release that makes one says so in its release notes, and the change edits `contract.yaml`:
+
+- A listed command or flag is removed or renamed, or a flag changes its type or default.
+- A listed JSON field is removed, renamed or changes its type.
+- A listed MCP tool or input is removed or renamed, or a tool needs a new input.
+- A listed exit code, error code, workspace state or agent task state is removed or changes its meaning.
+- The `<id>.devsy` SSH host form changes.
+
+These are not breaking, so write your tool to accept them: new commands, flags, JSON fields, error codes and states.
+
+Not covered: human-readable output, log lines, message texts, progress phase names and anything not listed. Other `devsy agent` commands can still change.

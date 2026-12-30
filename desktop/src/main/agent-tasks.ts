@@ -33,28 +33,79 @@ export function mergeTasks(
   })
 }
 
+interface PollUpdates {
+  touched: Set<string>
+  listed?: Set<string>
+}
+
 export class AgentTaskMonitor {
   private list: AgentTaskList = { tasks: [] }
+  private context = ""
+  private contextRevision = 0
+  private pollUpdates: PollUpdates | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private inflight: Promise<void> | undefined
   private stopped = false
+  private followed = false
 
   constructor(private deps: AgentTaskMonitorDeps) {
     try {
       const saved = JSON.parse(readFileSync(deps.file, "utf8")) as AgentTaskList
-      if (Array.isArray(saved.tasks)) this.list = saved
+      if (typeof saved.context === "string" && Array.isArray(saved.tasks))
+        this.list = {
+          ...saved,
+          tasks: saved.tasks.map((task) => ({ ...task, stale: true })),
+        }
     } catch {
       return
     }
   }
 
   snapshot(): AgentTaskList {
-    return this.list
+    return this.list.context === this.context ? this.list : { tasks: [] }
   }
 
   start(): void {
     this.stopped = false
-    void this.refresh()
+    if (this.context) void this.refresh()
+  }
+
+  setContext(context: string): void {
+    if (this.context === context) return
+    this.context = context
+    this.contextRevision++
+    if (this.list.context === context) this.deps.broadcast(this.list)
+    else this.publish({ context, tasks: [] })
+    if (!this.stopped) void this.refresh()
+  }
+
+  follow(streaming: boolean): void {
+    if (this.followed === streaming) return
+    this.followed = streaming
+    clearTimeout(this.timer)
+    if (!streaming && !this.stopped) void this.refresh()
+  }
+
+  apply(context: string, workspace: string, reported: Reported[]): void {
+    if (context !== this.context) return
+    this.pollUpdates?.touched.add(workspace)
+    const known = this.list.tasks.filter((task) => task.workspace === workspace)
+    const others = this.list.tasks.filter(
+      (task) => task.workspace !== workspace,
+    )
+    this.accept([...others, ...mergeTasks(known, reported)])
+  }
+
+  forget(context: string, workspace: string): void {
+    this.apply(context, workspace, [])
+  }
+
+  retain(context: string, workspaces: string[]): void {
+    if (context !== this.context) return
+    const listed = new Set(workspaces)
+    if (this.pollUpdates) this.pollUpdates.listed = listed
+    const tasks = this.list.tasks.filter((task) => listed.has(task.workspace))
+    this.publish({ ...this.list, tasks })
   }
 
   stop(): void {
@@ -72,22 +123,34 @@ export class AgentTaskMonitor {
 
   private async poll(): Promise<void> {
     clearTimeout(this.timer)
+    const context = this.context
+    if (!context) return
+    const revision = this.contextRevision
+    const updates: PollUpdates = { touched: new Set() }
+    this.pollUpdates = updates
     try {
-      const reported = await this.deps.cli.run<Reported[]>(["agent", "status"])
-      const tasks = mergeTasks(this.list.tasks, reported ?? [])
-      const notices = agentTaskNotices(
-        this.list.tasks,
-        tasks,
-        this.deps.getLevel(),
-      )
-      this.publish({ ...this.list, tasks })
-      if (!this.deps.isAppFocused())
-        for (const notice of notices)
-          this.deps.notify(notice.workspace, notice.body)
+      const reported = await this.deps.cli.run<Reported[]>([
+        "agent",
+        "status",
+        "--context",
+        context,
+      ])
+      if (revision === this.contextRevision)
+        this.acceptPoll(reported ?? [], updates)
     } catch {
-      this.publish(this.list)
+      if (revision === this.contextRevision)
+        this.publish({
+          ...this.list,
+          refreshFailed: true,
+          tasks: this.list.tasks.map((task) =>
+            updates.touched.has(task.workspace)
+              ? task
+              : { ...task, stale: true },
+          ),
+        })
     } finally {
-      if (!this.stopped) {
+      this.pollUpdates = undefined
+      if (!this.stopped && !this.followed) {
         const busy = this.list.tasks.some((task) => task.status === "running")
         this.timer = setTimeout(
           () => void this.refresh(),
@@ -95,6 +158,35 @@ export class AgentTaskMonitor {
         )
       }
     }
+  }
+
+  private acceptPoll(
+    reported: Reported[],
+    { touched, listed }: PollUpdates,
+  ): void {
+    const current = this.list.tasks.filter((task) =>
+      touched.has(task.workspace),
+    )
+    const eligible = reported.filter(
+      ({ workspace }) =>
+        !touched.has(workspace) && (!listed || listed.has(workspace)),
+    )
+    this.accept([...current, ...mergeTasks(this.list.tasks, eligible)], false)
+  }
+
+  private accept(
+    tasks: AgentTask[],
+    refreshFailed = this.list.refreshFailed,
+  ): void {
+    const notices = agentTaskNotices(
+      this.list.tasks,
+      tasks,
+      this.deps.getLevel(),
+    )
+    this.publish({ ...this.list, tasks, refreshFailed })
+    if (!this.deps.isAppFocused())
+      for (const notice of notices)
+        this.deps.notify(notice.workspace, notice.body)
   }
 
   private publish(next: AgentTaskList): void {

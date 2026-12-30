@@ -1,6 +1,7 @@
 package toolcontract_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -11,11 +12,15 @@ import (
 	"github.com/devsy-org/devsy/cmd"
 	"github.com/devsy-org/devsy/cmd/agent"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
+	"github.com/devsy-org/devsy/cmd/workspace"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/exitcode"
+	"github.com/devsy-org/devsy/internal/goal"
 	"github.com/devsy-org/devsy/internal/toolcontract"
 	"github.com/devsy-org/devsy/internal/types"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
+	"github.com/devsy-org/devsy/internal/workspacewatch"
 	"github.com/devsy-org/devsy/pkg/client"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -56,6 +61,8 @@ func (s *ContractSuite) TestExitCodes() {
 	s.Equal(map[string]int{
 		"success":                exitcode.Success,
 		"failure":                exitcode.Failure,
+		"goalEvidenceMismatch":   exitcode.GoalEvidenceMismatch,
+		"goalNotDelivered":       exitcode.GoalNotDelivered,
 		"workspaceNotRunning":    exitcode.WorkspaceNotRunning,
 		"workspaceNotFound":      exitcode.Retryable,
 		"connectionLost":         exitcode.ConnectionLost,
@@ -114,6 +121,8 @@ func (s *ContractSuite) TestWorkspaceStates() {
 		client.StatusStopped,
 		client.StatusBusy,
 		client.StatusNotFound,
+		client.StatusProvisioning,
+		client.StatusFailed,
 	}, s.contract.WorkspaceStates, broken)
 }
 
@@ -131,19 +140,38 @@ func (s *ContractSuite) TestAgentTaskStates() {
 
 func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 	outputs := map[string]any{
+		"forkResult":      workspace.ForkResult{},
 		"upResult":        devcconfig.ResultEnvelope{},
 		"statusLine":      devcconfig.StatusEnvelope{},
 		"error":           devcconfig.ErrorEnvelope{},
 		"workspaceStatus": client.WorkspaceStatus{},
+		"setupVerdict":    workspacelogs.SetupVerdict{Failed: []string{}, Unresolved: []string{}},
 		"workspaceListEntry": provider.WorkspaceListEntry{Workspace: &provider.Workspace{
 			CreationTimestamp: types.Now(),
 			LastUsedTimestamp: types.Now(),
 		}},
-		"agentTask": agent.View{State: &agenttask.State{}},
+		"agentInbox":       agent.Inbox{Items: []agent.InboxItem{}, Unreachable: []string{}},
+		"inboxItem":        agent.InboxItem{},
+		"agentTask":        agent.View{State: &agenttask.State{}},
+		"agentReview":      agenttask.Review{State: &agenttask.State{}},
+		"deliveryBundle":   goal.DeliveryBundle{},
+		"agentVerify":      goal.Verification{Problems: []string{}},
+		"watchedWorkspace": workspacewatch.Status{},
 	}
 	for name, value := range outputs {
 		s.NoError(s.contract.CheckOutput(name, s.filled(value)), broken)
 	}
+}
+
+func (s *ContractSuite) TestDetachedTaskOutput() {
+	var stdout bytes.Buffer
+	s.Require().NoError(devcconfig.WriteTaskRunJSON(&stdout, "operation-one", "run-one"))
+	var result map[string]any
+	s.Require().NoError(json.Unmarshal(stdout.Bytes(), &result))
+	s.NoError(s.contract.CheckOutput("detachedTask", result), broken)
+	s.Equal("task", result["kind"], broken)
+	s.Equal("operation-one", result["id"], broken)
+	s.Equal("run-one", result["runId"], broken)
 }
 
 func statuses(names []string) []agenttask.Status {

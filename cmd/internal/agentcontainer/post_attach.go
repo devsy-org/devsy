@@ -67,6 +67,10 @@ func (cmd *PostAttachCmd) Run(ctx context.Context) (retErr error) {
 	ctx = session.Context(ctx)
 	defer func() { session.Finish(retErr, false) }()
 
+	if err := fillContainerEnv(setupInfo); err != nil {
+		return err
+	}
+
 	log.Debugf("running postAttachCommand hooks")
 	// Mount values aren't in this process's env; read them back for redaction.
 	if err := setup.RunPostAttachHooks(ctx, setupInfo, setup.PostAttachOptions{

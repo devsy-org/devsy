@@ -1,8 +1,10 @@
 <script lang="ts">
 import {
   GitCompareArrows,
+  ClipboardCheck,
   LayoutDashboard,
   Box,
+  Boxes,
   Plug,
   Server,
   KeyRound,
@@ -12,10 +14,26 @@ import {
   Plus,
   Settings,
   SquareTerminal,
+  Monitor,
+  Play,
+  Square,
 } from "@lucide/svelte"
 import { goto } from "$lib/router.js"
+import { showPools } from "$lib/utils/pools.js"
 import { paletteOpen } from "$lib/stores/command-palette.js"
-import { workspaces } from "$lib/stores/workspaces.js"
+import { agentTasks } from "$lib/stores/agent-tasks.js"
+import { activeContext } from "$lib/stores/contexts.js"
+import { inboxItems } from "$lib/stores/inbox.js"
+import { workspaceJobs, workspaces } from "$lib/stores/workspaces.js"
+import {
+  availableActions,
+  openWorkspaceEditor,
+  openWorkspaceTerminal,
+  startWorkspace,
+  stopWorkspace,
+  type WorkspaceActions,
+} from "$lib/utils/workspaceActions.js"
+import type { Workspace } from "$lib/types/index.js"
 import { preferredSshHost, workspaceLabel } from "$lib/utils/workspaceLabel.js"
 import { providers } from "$lib/stores/providers.js"
 import { machines } from "$lib/stores/machines.js"
@@ -23,16 +41,19 @@ import { secrets } from "$lib/stores/secrets.js"
 import { envVars } from "$lib/stores/env.js"
 import type { PaletteItem } from "$lib/stores/command-palette.js"
 import * as Command from "$lib/components/ui/command/index.js"
+import { paletteFilter } from "$lib/utils/paletteFilter.js"
+import { routeShortcutLabel } from "$lib/utils/app-shortcuts.js"
+import { newWorkspaceRoute } from "$shared/app-route.js"
+import { DECISION_CATEGORY, paletteDecisions } from "./paletteDecisions.js"
 
-// Using typeof to match the lucide icon component type
 const CATEGORY_ICONS: Record<string, typeof LayoutDashboard> = {
-  Navigation: LayoutDashboard,
+  [DECISION_CATEGORY]: ClipboardCheck,
   Workspaces: Box,
   Providers: Plug,
   Machines: Server,
   Secrets: Lock,
-  "Environment Variables": Braces,
-  "SSH Keys": KeyRound,
+  "Environment variables": Braces,
+  "SSH keys": KeyRound,
 }
 
 const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
@@ -46,108 +67,124 @@ const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
   "nav-secrets": Lock,
   "nav-env": Braces,
   "nav-terminals": SquareTerminal,
+  "nav-pools": Boxes,
   "nav-ssh-keys": KeyRound,
   "nav-compare": GitCompareArrows,
+  "nav-evidence": ClipboardCheck,
   "nav-settings": Settings,
 }
 
-// Build items list from navigation + dynamic resources
-let allItems = $derived.by(() => {
-  const items: PaletteItem[] = [
-    {
-      id: "nav-dashboard",
-      label: "Inbox",
-      description: "What needs you",
-      category: "Navigation",
-      href: "/",
-    },
-    {
-      id: "nav-workspaces",
-      label: "Workspaces",
-      description: "View all workspaces",
-      category: "Navigation",
-      href: "/workspaces",
-    },
-    {
-      id: "nav-new-workspace",
-      label: "New Workspace",
-      description: "Create a workspace",
-      category: "Navigation",
-      href: "/workspaces?create=true",
-    },
-    {
-      id: "nav-providers",
-      label: "Providers",
-      description: "View all providers",
-      category: "Navigation",
-      href: "/providers",
-    },
-    {
-      id: "nav-add-provider",
-      label: "Add Provider",
-      description: "Add a new provider",
-      category: "Navigation",
-      href: "/providers/add",
-    },
-    {
-      id: "nav-machines",
-      label: "Machines",
-      description: "View all machines",
-      category: "Navigation",
-      href: "/machines",
-    },
-    {
-      id: "nav-contexts",
-      label: "Contexts",
-      description: "Manage contexts",
-      category: "Navigation",
-      href: "/contexts",
-    },
-    {
-      id: "nav-secrets",
-      label: "Secrets",
-      description: "Manage secrets",
-      category: "Navigation",
-      href: "/variables?tab=secrets",
-    },
-    {
-      id: "nav-env",
-      label: "Environment Variables",
-      description: "Manage environment variables",
-      category: "Navigation",
-      href: "/variables?tab=env",
-    },
-    {
-      id: "nav-terminals",
-      label: "Terminals",
-      description: "Terminal sessions",
-      category: "Navigation",
-      href: "/terminals",
-    },
-    {
-      id: "nav-compare",
-      label: "Compare agents",
-      description: "Run several agents on one task",
-      category: "Navigation",
-      href: "/compare",
-    },
-    {
-      id: "nav-ssh-keys",
-      label: "SSH Keys",
-      description: "Manage SSH keys",
-      category: "Navigation",
-      href: "/ssh-keys",
-    },
-    {
-      id: "nav-settings",
-      label: "Settings",
-      description: "App settings",
-      category: "Navigation",
-      href: "/settings",
-    },
-  ]
+const ACTIONS: {
+  key: keyof WorkspaceActions
+  label: (name: string) => string
+  icon: typeof LayoutDashboard
+  run: (workspace: Workspace) => Promise<void>
+}[] = [
+  {
+    key: "editor",
+    label: (name) => `Open ${name} in editor`,
+    icon: Monitor,
+    run: openWorkspaceEditor,
+  },
+  {
+    key: "terminal",
+    label: (name) => `Open terminal in ${name}`,
+    icon: SquareTerminal,
+    run: openWorkspaceTerminal,
+  },
+  {
+    key: "start",
+    label: (name) => `Start ${name}`,
+    icon: Play,
+    run: startWorkspace,
+  },
+  {
+    key: "stop",
+    label: (name) => `Stop ${name}`,
+    icon: Square,
+    run: stopWorkspace,
+  },
+]
 
-  for (const ws of $workspaces) {
+const RECENT_LIMIT = 5
+
+function page(
+  id: string,
+  label: string,
+  description: string,
+  href: string,
+  category = "Go to",
+): PaletteItem {
+  return { id: `nav-${id}`, label, description, href, category }
+}
+
+const CREATE_ITEMS = [
+  page("new-workspace", "New workspace", "", newWorkspaceRoute(), "Create"),
+  page("add-provider", "Add provider", "", "/providers/add", "Create"),
+]
+
+const PAGE_ITEMS = [
+  page("dashboard", "Inbox", "What needs you", "/"),
+  page(
+    "evidence",
+    "Verify",
+    "Verify delivery evidence from a local Git ref",
+    "/evidence",
+  ),
+  page("workspaces", "Workspaces", "", "/workspaces"),
+  page("terminals", "Terminals", "", "/terminals"),
+  ...(showPools
+    ? [page("pools", "Pools", "Inspect local agent sessions", "/pools")]
+    : []),
+  page("compare", "Compare", "Compare agents working on one task", "/compare"),
+  page("providers", "Providers", "", "/providers"),
+  page("machines", "Machines", "", "/machines"),
+  page("contexts", "Contexts", "", "/contexts"),
+  page("secrets", "Secrets", "", "/variables?tab=secrets"),
+  page("env", "Environment variables", "", "/variables?tab=env"),
+  page("ssh-keys", "SSH keys", "", "/ssh-keys"),
+  page("settings", "Settings", "", "/settings"),
+]
+
+let query = $state("")
+
+$effect(() => {
+  if (!$paletteOpen) query = ""
+})
+
+let actionItems = $derived(
+  $workspaces.flatMap((ws) => {
+    const can = availableActions(ws, $workspaceJobs[ws.id])
+    return ACTIONS.filter((action) => can[action.key]).map(
+      (action): PaletteItem => ({
+        id: `act-${action.key}-${ws.id}`,
+        label: action.label(workspaceLabel(ws)),
+        keywords: [ws.id],
+        category: "Actions",
+        icon: action.icon,
+        action: () => void action.run(ws),
+      }),
+    )
+  }),
+)
+
+let decisions = $derived(
+  $paletteOpen
+    ? paletteDecisions(
+        $inboxItems,
+        { active: $activeContext, tasks: $agentTasks.context },
+        query,
+      )
+    : [],
+)
+
+let allItems = $derived.by(() => {
+  const items: PaletteItem[] = [...decisions]
+
+  const recent = [...$workspaces].sort(
+    (a, b) => Date.parse(b.lastUsed ?? "") - Date.parse(a.lastUsed ?? "") || 0,
+  )
+  for (const ws of query.trim() ? recent : recent.slice(0, RECENT_LIMIT)) {
     items.push({
       id: `ws-${ws.id}`,
       label: workspaceLabel(ws),
@@ -159,6 +196,10 @@ let allItems = $derived.by(() => {
       href: `/workspaces/${ws.id}`,
     })
   }
+
+  if (query.trim()) items.push(...actionItems)
+
+  items.push(...CREATE_ITEMS, ...PAGE_ITEMS)
 
   for (const p of $providers) {
     items.push({
@@ -195,7 +236,7 @@ let allItems = $derived.by(() => {
       id: `env-${e.context}-${e.name}`,
       label: e.name,
       description: "Environment variable",
-      category: "Environment Variables",
+      category: "Environment variables",
       href: "/variables?tab=env",
     })
   }
@@ -203,7 +244,6 @@ let allItems = $derived.by(() => {
   return items
 })
 
-// Group items by category
 let grouped = $derived.by(() => {
   const groups: { category: string; items: PaletteItem[] }[] = []
   const seen = new Set<string>()
@@ -220,20 +260,21 @@ let grouped = $derived.by(() => {
 })
 
 function selectItem(item: PaletteItem) {
+  if (item.category === DECISION_CATEGORY && !decisions.includes(item)) return
   if (item.href) goto(item.href)
   if (item.action) item.action()
   paletteOpen.set(false)
 }
 </script>
 
-<Command.Dialog bind:open={$paletteOpen} title="Command Palette" description="Search for a command to run...">
-  <Command.Input placeholder="Type a command or search..." />
+<Command.Dialog bind:open={$paletteOpen} title="Command Palette" description="Search for a command to run..." filter={paletteFilter}>
+  <Command.Input bind:value={query} placeholder="Search or run an action..." />
   <Command.List>
     <Command.Empty>No results found.</Command.Empty>
     {#each grouped as group}
       <Command.Group heading={group.category}>
         {#each group.items as item (item.id)}
-          {@const Icon = NAV_ICONS[item.id] ?? CATEGORY_ICONS[item.category ?? ""]}
+          {@const Icon = item.icon ?? NAV_ICONS[item.id] ?? CATEGORY_ICONS[item.category ?? ""]}
           <Command.Item
             value="{item.label} {item.description ?? ''} {(item.keywords ?? []).join(' ')}"
             onSelect={() => selectItem(item)}
@@ -241,14 +282,13 @@ function selectItem(item: PaletteItem) {
             {#if Icon}
               <Icon class="h-4 w-4 shrink-0 text-muted-foreground" />
             {/if}
-            <div class="min-w-0 flex-1">
-              <div class="truncate font-medium">{item.label}</div>
-              {#if item.description}
-                <div class="truncate text-xs text-muted-foreground">
-                  {item.description}
-                </div>
-              {/if}
-            </div>
+            <span class="min-w-0 flex-1 truncate font-medium" title={item.label}>{item.label}</span>
+            {#if item.description}
+              <span class="max-w-[45%] truncate text-xs text-muted-foreground" title={item.description}>{item.description}</span>
+            {/if}
+            {#if item.href && routeShortcutLabel(item.href)}
+              <Command.Shortcut>{routeShortcutLabel(item.href)}</Command.Shortcut>
+            {/if}
           </Command.Item>
         {/each}
       </Command.Group>

@@ -3,6 +3,7 @@ package ssh
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -74,6 +75,30 @@ func TestRepairConfigRemovesEntriesWithAddedLines(t *testing.T) {
 		assert.Equal(t, []string{repairHost}, result.Removed, name)
 		assert.Equal(t, strings.TrimSpace(ownEntry), strings.TrimSpace(out), name)
 	}
+}
+
+func TestRepairConfigPreservesDotfilesSymlink(t *testing.T) {
+	if runtime.GOOS == windowsGOOS {
+		t.Skip("creating symlinks may require additional permissions on Windows")
+	}
+
+	dir := t.TempDir()
+	targetName := "managed config"
+	target := filepath.Join(dir, targetName)
+	link := filepath.Join(dir, "config")
+	content := ownEntry + repairBlock(` --workdir "/w/%h"`, "vscode")
+	require.NoError(t, os.WriteFile(target, []byte(content), 0o600))
+	require.NoError(t, os.Symlink(targetName, link))
+
+	result, err := RepairConfig(link)
+	require.NoError(t, err)
+	assert.Equal(t, []string{repairHost}, result.Rewritten)
+	gotTarget, err := os.Readlink(link)
+	require.NoError(t, err)
+	assert.Equal(t, targetName, gotTarget)
+	got, err := os.ReadFile(filepath.Clean(target))
+	require.NoError(t, err)
+	assert.Equal(t, ownEntry+repairBlock("", "vscode"), string(got))
 }
 
 func TestRepairConfigIgnoresMissingFile(t *testing.T) {

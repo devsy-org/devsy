@@ -2,9 +2,12 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agenttask"
@@ -23,6 +26,7 @@ func taskArg(args []string) string {
 
 func newLogsCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	var follow bool
+	var tail int
 	c := &cobra.Command{
 		Use:   "logs <workspace> [task]",
 		Short: "Show an agent task's output (the latest task by default)",
@@ -32,36 +36,88 @@ func newLogsCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if follow {
-				return c.watch(cobraCmd.Context(), args[0], taskArg(args), os.Stdout)
-			}
-			_, err = c.follow(
-				cobraCmd.Context(),
-				[2]string{args[0], taskArg(args)},
-				os.Stdout,
-				false,
-			)
-			return err
+			target := [2]string{args[0], taskArg(args)}
+			return c.logs(cobraCmd.Context(), target, logsOptions{follow: follow, tail: tail})
 		},
 	}
-	cliflags.Add(c, cliflags.Bool(&follow, names.Follow, false,
-		"Keep showing output until the agent stops, through lost connections").Shorthand("f"))
+	cliflags.Add(c,
+		cliflags.Bool(&follow, names.Follow, false,
+			"Keep showing output until the agent stops, through lost connections").Shorthand("f"),
+		cliflags.Int(&tail, names.Tail, 0, "Start with only the last N lines of output"),
+	)
 	return c
 }
 
+type logsOptions struct {
+	follow bool
+	tail   int
+}
+
+func (c *client) logs(ctx context.Context, target [2]string, options logsOptions) error {
+	switch {
+	case options.tail < 0:
+		return errors.New("--tail takes a number of lines above zero")
+	case options.tail == 0 && options.follow:
+		return c.watch(ctx, target[0], target[1], os.Stdout)
+	case options.tail == 0:
+		_, err := c.follow(ctx, target, os.Stdout, false)
+		return err
+	}
+	f, err := c.tail(ctx, target, options, os.Stdout)
+	if err != nil || !options.follow {
+		return err
+	}
+	f.out, f.untilDone = os.Stdout, true
+	return watchFollower(ctx, f, nil)
+}
+
 func newWaitCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return &cobra.Command{
+	var timeout time.Duration
+	cmd := &cobra.Command{
 		Use:   "wait <workspace> [task]",
 		Short: "Wait until an agent task stops; exits 0 only when it finished",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			if timeout < 0 {
+				return fmt.Errorf("%s cannot be negative", names.Flag(names.Timeout))
+			}
 			c, err := newClient(globalFlags)
 			if err != nil {
 				return err
 			}
-			return c.watch(cobraCmd.Context(), args[0], taskArg(args), nil)
+			target := [2]string{args[0], taskArg(args)}
+			return c.wait(cobraCmd.Context(), target, timeout, cobraCmd.OutOrStdout())
 		},
 	}
+	cliflags.Add(cmd, cliflags.Duration(&timeout, names.Timeout, 0,
+		"Stop waiting after this duration without stopping the agent (0 means no limit)"))
+	return cmd
+}
+
+func (c *client) wait(
+	ctx context.Context,
+	target [2]string,
+	timeout time.Duration,
+	out io.Writer,
+) error {
+	isJSON, err := c.jsonMode()
+	if err != nil {
+		return err
+	}
+	if !isJSON {
+		out = nil
+	}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	err = watchFollower(ctx, c.follower(target, nil, true), out)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("stopped waiting for the task in %s without stopping the agent: %w",
+			target[0], err)
+	}
+	return err
 }
 
 func newAnswerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -78,6 +134,7 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 	var name string
 	var passEnv []string
 	var follow bool
+	var questionID string
 	c := &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -94,8 +151,11 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 			if _, err := c.heldKeys(args[0], passEnv); err != nil {
 				return err
 			}
-			request := agenttask.Request{Name: name, Env: env}
+			request := agenttask.Request{Name: name, Env: env, QuestionID: questionID}
 			if count > 1 {
+				if err := checkAnswer(args[1]); err != nil {
+					return err
+				}
 				request.Answer = args[1]
 			}
 			state, err := c.request(cobraCmd.Context(), args[0], "continue", request)
@@ -114,20 +174,105 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 			"Host environment variable the agent receives; its value is not saved"),
 		cliflags.Bool(&follow, names.Follow, false, "Stay and show the agent's output"),
 	)
+	if count > 1 {
+		cliflags.Add(c, cliflags.String(&questionID, names.QuestionID, "",
+			"Only answer if the task still asks this question"))
+	}
 	return c
 }
 
+func checkAnswer(answer string) error {
+	if strings.TrimSpace(answer) == "" {
+		return errors.New("the answer is empty")
+	}
+	return nil
+}
+
 func newStopCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return namedCmd(globalFlags, "stop", "Stop a running agent task; its edits so far stay")
+	return &cobra.Command{
+		Use:   "stop <workspace> [task]",
+		Short: "Stop a running agent task, or drop its question; its edits so far stay",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			state, err := c.named(cmd.Context(), args[0], "stop", taskArg(args))
+			if err != nil {
+				return err
+			}
+			return c.print(os.Stdout, []View{{Workspace: args[0], State: state}})
+		},
+	}
 }
 
 func newDiscardCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	return namedCmd(globalFlags, "discard",
-		"Return the folder to how it was when the task started; the result is kept under a git ref")
+	var reviewID string
+	c := &cobra.Command{
+		Use:   "discard <workspace> [task]",
+		Short: "Return the folder to how it was when the task started; the result is kept under a git ref",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ref := TaskRef{Workspace: args[0], Name: taskArg(args)}
+			if cmd.Flags().Changed(names.ReviewID) {
+				if strings.TrimSpace(reviewID) == "" {
+					return errors.New("--review-id cannot be empty")
+				}
+				if ref.Name == "" {
+					return errors.New("--review-id requires a task name")
+				}
+			}
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			return c.discard(cmd.Context(), ref, reviewID)
+		},
+	}
+	cliflags.Add(c, cliflags.String(&reviewID, names.ReviewID, "",
+		"Discard only the named task and change shown by agent review"))
+	return c
+}
+
+func newReviewCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	return &cobra.Command{
+		Use:   "review <workspace> <task>",
+		Short: "Show a task's diff and the review ID for keeping or discarding exactly that change",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			tasks, err := Open(globalFlags)
+			if err != nil {
+				return err
+			}
+			ref := TaskRef{Workspace: args[0], Name: args[1]}
+			review, err := tasks.Review(cmd.Context(), ref)
+			if err != nil {
+				return err
+			}
+			return tasks.client.printReview(cmd.OutOrStdout(), review)
+		},
+	}
+}
+
+func (c *client) printReview(out io.Writer, review *agenttask.Review) error {
+	isJSON, err := c.jsonMode()
+	if err != nil {
+		return err
+	}
+	if isJSON {
+		return printJSON(out, review)
+	}
+	if review.ID == "" {
+		_, err = fmt.Fprintf(out, "%s\nDiff truncated. No review ID available.\n", review.Diff)
+	} else {
+		_, err = fmt.Fprintf(out, "%s\nReview ID: %s\n", review.Diff, review.ID)
+	}
+	return err
 }
 
 func newKeepCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	var branch, source string
+	var request KeepRequest
 	c := &cobra.Command{
 		Use:   "keep <workspace> [task]",
 		Short: "Mark a task's result as kept and record it as a commit, optionally on a new branch",
@@ -139,45 +284,28 @@ the branch is also brought to your local repository, where 'devsy branch merge' 
 take it. Nothing is checked out and an existing branch is never changed.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			if cobraCmd.Flags().Changed(names.ReviewID) &&
+				strings.TrimSpace(request.ReviewID) == "" {
+				return errors.New("--review-id cannot be empty")
+			}
 			c, err := newClient(globalFlags)
 			if err != nil {
 				return err
 			}
-			return c.keep(cobraCmd.Context(), [2]string{args[0], taskArg(args)}, branch, source)
+			request.TaskRef = TaskRef{Workspace: args[0], Name: taskArg(args)}
+			return c.keep(cobraCmd.Context(), request)
 		},
 	}
 	cliflags.Add(c,
-		cliflags.String(&branch, names.Branch, "",
-			"Also make this branch from the result, in the workspace and in your local repository"),
-		cliflags.String(&source, names.Source, "",
-			"Local git repository that receives the branch (default: the current folder, "+
-				"when it holds the commit the task started from)"),
+		cliflags.String(&request.ReviewID, names.ReviewID, "",
+			"Keep only the task and change shown by agent review"),
+		cliflags.String(&request.Branch, names.Branch, "",
+			"Keep the result as this branch in the workspace and bring a copy to this machine"),
+		cliflags.String(&request.Source, names.Source, "",
+			"Local Git repository that receives the branch (default: the current repository if it "+
+				"holds the start commit, otherwise Devsy's repository for the workspace origin)"),
 	)
 	return c
-}
-
-func namedCmd(globalFlags *flags.GlobalFlags, verb, short string) *cobra.Command {
-	return &cobra.Command{
-		Use:   verb + " <workspace> [task]",
-		Short: short,
-		Args:  cobra.RangeArgs(1, 2),
-		RunE: func(cobraCmd *cobra.Command, args []string) error {
-			c, err := newClient(globalFlags)
-			if err != nil {
-				return err
-			}
-			state, err := c.named(cobraCmd.Context(), args[0], verb, taskArg(args))
-			if err != nil {
-				return err
-			}
-			if verb == "discard" {
-				_, _ = fmt.Fprintf(os.Stderr,
-					"The discarded result can be recovered inside the workspace from %s\n",
-					agenttask.DiscardedRef(state.Name))
-			}
-			return c.print(os.Stdout, []View{{Workspace: args[0], State: state}})
-		},
-	}
 }
 
 func newDiffCmd(globalFlags *flags.GlobalFlags) *cobra.Command {

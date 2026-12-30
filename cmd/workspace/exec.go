@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -33,12 +34,14 @@ type ExecCmd struct {
 	WorkspaceFolder     string
 	ContainerID         string
 	DockerPath          string
+	User                string
 	RemoteEnv           []string
 	DefaultUserEnvProbe string
 	IDLabels            []string
 	ContainerDataFolder string
 	SkipPostCreate      bool
 	statusReporter      status.Reporter
+	setup               cliflags.SetupGate
 }
 
 func NewExecCmd(f *flags.GlobalFlags) *cobra.Command {
@@ -88,18 +91,27 @@ func NewExecCmd(f *flags.GlobalFlags) *cobra.Command {
 	}
 
 	addExecFlags(execCmd, cmd)
+	cmd.setup.Register(execCmd)
+	execCmd.PreRunE = cmd.setup.Validate
 
 	return execCmd
 }
 
 func addExecFlags(execCmd *cobra.Command, cmd *ExecCmd) {
-	cliflags.Add(execCmd,
+	cliflags.Add(
+		execCmd,
 		cliflags.String(&cmd.WorkspaceFolder, names.WorkspaceFolder, "",
 			"Path to the workspace folder"),
 		cliflags.String(&cmd.ContainerID, names.ContainerID, "",
 			"Target a specific container by ID"),
 		cliflags.String(&cmd.DockerPath, names.DockerPath, "",
 			"Path to the docker/podman executable (defaults to 'docker')"),
+		cliflags.String(
+			&cmd.User,
+			names.User,
+			"",
+			"Run as this user instead of the workspace remote user",
+		),
 		cliflags.StringSlice(&cmd.RemoteEnv, names.RemoteEnv, nil,
 			"Environment variables to set in the container (KEY=VALUE format)"),
 		cliflags.Bool(&cmd.SkipPostCreate, names.SkipPostCreate, false,
@@ -152,6 +164,9 @@ func (cmd *ExecCmd) warnUnsupportedFlags() {
 }
 
 func (cmd *ExecCmd) validateExecFlags() error {
+	if cmd.setup.Run != "" && cmd.WorkspaceName == "" {
+		return fmt.Errorf("%s requires a named workspace", names.Flag(names.RequireSetup))
+	}
 	if err := cmd.validateRemoteEnv(); err != nil {
 		return err
 	}
@@ -196,6 +211,9 @@ func (cmd *ExecCmd) runWithWorkspace(ctx context.Context, args []string) error {
 		return fmt.Errorf("resolve workspace: %w", err)
 	}
 
+	if err := cmd.checkSetup(ctx, devsyConfig, client); err != nil {
+		return err
+	}
 	workspaceConfig := client.WorkspaceConfig()
 	runtime, err := workspace2.NewWorkspaceRuntime(devsyConfig, client, cmd.DockerPath)
 	if err != nil {
@@ -211,7 +229,7 @@ func (cmd *ExecCmd) runWithWorkspace(ctx context.Context, args []string) error {
 
 	result := workspace2.LoadExecResult(workspaceConfig, containerDetails)
 	workdir := workspace2.ResolveExecWorkdir(result, client.Workspace())
-	user := devcconfig.GetRemoteUser(result)
+	user := cmp.Or(cmd.User, devcconfig.GetRemoteUser(result))
 	userEnvProbe := resolveUserEnvProbe(result, cmd.DefaultUserEnvProbe)
 
 	target := workspace2.ContainerTarget{
@@ -306,7 +324,7 @@ func (cmd *ExecCmd) runWithContainerID(ctx context.Context, args []string) error
 	userEnvProbe := cmd.DefaultUserEnvProbe
 	target := workspace2.ContainerTarget{
 		ContainerID: containerDetails.ID,
-		User:        "",
+		User:        cmd.User,
 	}
 	probedEnv := runtime.ProbeEnv(ctx, target, userEnvProbe)
 	envMap := workspace2.BuildExecEnv(nil, cmd.RemoteEnv, probedEnv)
@@ -320,6 +338,7 @@ func (cmd *ExecCmd) runWithContainerID(ctx context.Context, args []string) error
 		envMap:  envMap,
 	}, args, devcconfig.ResultEnvelope{
 		ContainerID:           containerDetails.ID,
+		RemoteUser:            cmd.User,
 		RemoteWorkspaceFolder: workdir,
 	})
 }

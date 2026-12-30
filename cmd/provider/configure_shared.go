@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 
 	"github.com/devsy-org/devsy/internal/flags/names"
 	options2 "github.com/devsy-org/devsy/internal/options"
@@ -77,12 +79,6 @@ func configureProviderOptions(
 	if err != nil {
 		return nil, err
 	}
-
-	cfg.UserOptions = options2.InheritOptionsFromEnvironment(
-		cfg.UserOptions,
-		cfg.Provider.Options,
-		config.EnvProviderPrefix+cfg.Provider.Name+"_",
-	)
 
 	options, err := parseAndMergeOptions(cfg, devsyConfig)
 	if err != nil {
@@ -207,10 +203,23 @@ func parseAndMergeOptions(
 		return nil, err
 	}
 
+	inheritProviderOptions(options, cfg.Provider)
 	if !cfg.DiscardPriorValues {
 		mergeExistingOptions(options, devsyConfig.ProviderOptions(cfg.Provider.Name))
 	}
 	return options, nil
+}
+
+func inheritProviderOptions(options map[string]string, provider *provider2.ProviderConfig) {
+	prefix := strings.ToUpper(config.EnvProviderPrefix + provider.Name + "_")
+	for name := range provider.Options {
+		if _, explicit := options[name]; explicit {
+			continue
+		}
+		if value, ok := os.LookupEnv(prefix + name); ok {
+			options[name] = value
+		}
+	}
 }
 
 // writeDefaultProvider reloads the config for the given context and writes providerName

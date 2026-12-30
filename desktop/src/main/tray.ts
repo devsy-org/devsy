@@ -96,8 +96,10 @@ const STATE_TEXT: Record<TrayWorkspaceState, string> = {
 // the normalized workspace status rather than the tray row state: a retained
 // failed job marks the row failed without making the workspace stop running.
 export function countRunningWorkspaces(workspaces: Workspace[]): number {
-  return workspaces.filter((workspace) =>
-    isActiveWorkspaceStatus(normalizeWorkspaceStatus(workspace.status ?? "")),
+  return workspaces.filter(
+    (workspace) =>
+      !workspace.statusError &&
+      isActiveWorkspaceStatus(normalizeWorkspaceStatus(workspace.status ?? "")),
   ).length
 }
 
@@ -136,7 +138,9 @@ export function buildTrayMenuTemplate(
     {
       label:
         running === 0
-          ? "Devsy - No running workspaces"
+          ? model.workspaces.some(({ statusError }) => statusError)
+            ? "Devsy - No confirmed running workspaces"
+            : "Devsy - No running workspaces"
           : `Devsy - ${running} running workspace${running === 1 ? "" : "s"}`,
       enabled: false,
     },
@@ -184,8 +188,16 @@ export function buildTrayMenuTemplate(
           click: () => actions.showWorkspaceLogs(workspace.id),
         })
       }
+      const statusLabel =
+        jobLabel && (state === "busy" || state === "failed")
+          ? jobLabel
+          : workspace.statusError
+            ? workspace.status
+              ? `Last known: ${STATE_TEXT[state]}`
+              : "Status unavailable"
+            : STATE_TEXT[state]
       return {
-        label: `${workspaceLabel(workspace)} (${jobLabel && (state === "busy" || state === "failed") ? jobLabel : STATE_TEXT[state]})`,
+        label: `${workspaceLabel(workspace)} (${statusLabel})`,
         submenu,
       }
     },

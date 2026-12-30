@@ -1,4 +1,11 @@
 <script lang="ts">
+import PageLayout from "$lib/components/layout/PageLayout.svelte"
+import { appShortcutList } from "$lib/utils/app-shortcuts.js"
+import {
+  terminalShortcutLabel,
+  type TerminalAction,
+} from "$lib/utils/terminal-shortcuts.js"
+import { highlightSetting } from "$lib/utils/highlight-setting.js"
 import { querystring } from "$lib/router.js"
 import SecretSecuritySheet from "$lib/components/variables/SecretSecuritySheet.svelte"
 import {
@@ -59,9 +66,46 @@ import type { LogLevel, TrayNotificationLevel } from "$shared/app-settings.js"
 import * as Select from "$lib/components/ui/select/index.js"
 import UpdatesPanel from "$lib/components/update/UpdatesPanel.svelte"
 import RemoteAccessSettings from "$lib/components/gateway/RemoteAccessSettings.svelte"
+import WslSettings from "$lib/components/settings/WslSettings.svelte"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import { trackEngagement } from "$lib/analytics.js"
 import { usageDataBlockedBy } from "$lib/ipc/commands.js"
+
+const SECTION_HEADERS: Record<string, { title: string; description: string }> =
+  {
+    general: {
+      title: "General",
+      description: "Build, startup and shortcut preferences for this app.",
+    },
+    appearance: {
+      title: "Appearance",
+      description: "Theme and size of the interface.",
+    },
+    notifications: {
+      title: "Notifications",
+      description: "Choose when Devsy sends system notifications.",
+    },
+    updates: {
+      title: "Updates",
+      description: "Check for new versions and choose how they install.",
+    },
+    "remote-access": {
+      title: "Remote access",
+      description: "Share workspaces with other computers over SSH.",
+    },
+    network: {
+      title: "Network and proxy",
+      description: "Proxy servers used to reach the network.",
+    },
+    diagnostics: {
+      title: "Diagnostics",
+      description: "Logging detail for troubleshooting.",
+    },
+    privacy: {
+      title: "Privacy",
+      description: "Secret encryption and usage data.",
+    },
+  }
 
 const THEMES: { value: Theme; label: string }[] = [
   { value: "light", label: "Light" },
@@ -147,11 +191,24 @@ const ON_BUILD_FAILURE_OPTIONS: { value: OnBuildFailure; label: string }[] = [
   { value: "nothing", label: "Do nothing" },
 ]
 
-const shortcuts = [
-  { keys: "Cmd/Ctrl + K", action: "Open command palette" },
-  { keys: "Cmd/Ctrl + N", action: "New workspace" },
-  { keys: "Cmd/Ctrl + 1-3, 0", action: "Navigate sections" },
-  { keys: "Escape", action: "Close dialogs and palette" },
+const TERMINAL_ACTIONS: [TerminalAction, string][] = [
+  ["find", "Find"],
+  ["copy", "Copy"],
+  ["paste", "Paste"],
+  ["font-larger", "Larger text"],
+  ["font-smaller", "Smaller text"],
+  ["font-reset", "Reset text size"],
+]
+
+const shortcutGroups = [
+  { title: "App", shortcuts: appShortcutList() },
+  {
+    title: "In a terminal",
+    shortcuts: TERMINAL_ACTIONS.map(([id, action]) => ({
+      action,
+      keys: terminalShortcutLabel(id),
+    })),
+  },
 ]
 
 const NOTIFICATION_OPTIONS: { value: TrayNotificationLevel; label: string }[] =
@@ -192,15 +249,23 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
 let section = $derived(
   new URLSearchParams($querystring ?? "").get("section") ?? "general",
 )
+let header = $derived(
+  SECTION_HEADERS[section] ?? { title: "Settings", description: "" },
+)
+let focus = $derived(new URLSearchParams($querystring ?? "").get("focus"))
+let content = $state<HTMLElement>()
+
+$effect(() => {
+  if (!content || !focus) return
+  return highlightSetting(content, focus)
+})
 </script>
 
-<div class="space-y-6">
-  <h1 class="text-2xl font-bold">Settings</h1>
-
-  <div class="min-w-0 max-w-3xl space-y-6">
+<PageLayout title={header.title} description={header.description} width="form">
+  <div bind:this={content} class="min-w-0 space-y-6">
       {#if section === "general"}
       <section id="general" aria-labelledby="general-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
-        <h2 id="general-heading" class="text-lg font-semibold">General</h2>
+        <h2 id="general-heading" class="text-lg font-semibold">Workspaces and Git</h2>
       {#if loading}
         <div class="mt-4 space-y-6">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -231,7 +296,7 @@ let section = $derived(
       <div class="mt-4 space-y-6">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <Label for="setting-on-build-failure">On Build Failure</Label>
+            <Label for="setting-on-build-failure">On build failure</Label>
             <p class="text-xs text-muted-foreground">What to do when a dev container build fails</p>
           </div>
           <Select.Root
@@ -256,7 +321,7 @@ let section = $derived(
         </div>
 
         <div class="space-y-2">
-          <Label for="setting-ssh-key-for-git-commit-signing">SSH Key for Git Commit Signing</Label>
+          <Label for="setting-ssh-key-for-git-commit-signing">SSH key for Git commit signing</Label>
           <p class="text-xs text-muted-foreground">Path to SSH key for signing Git commits</p>
           <Input id="setting-ssh-key-for-git-commit-signing"
             value={local.sshKeyPath}
@@ -267,22 +332,23 @@ let section = $derived(
           />
         </div>
 
-        <Separator />
-
-        <div class="space-y-2">
-          <h2 class="text-lg font-semibold">Keyboard Shortcuts</h2>
-          <div class="rounded-md border divide-y">
-            {#each shortcuts as shortcut}
-              <div class="flex items-center justify-between px-4 py-2 text-sm">
-                <span class="text-muted-foreground">{shortcut.action}</span>
-                <kbd class="rounded border bg-muted px-2 py-0.5 text-xs font-mono">{shortcut.keys}</kbd>
-              </div>
-            {/each}
-          </div>
-        </div>
-
       </div>
       {/if}
+      </section>
+
+      <section id="shortcuts" aria-labelledby="setting-shortcuts" class="rounded-lg border p-4 sm:p-6">
+          <h2 id="setting-shortcuts" class="text-lg font-semibold">Keyboard shortcuts</h2>
+          {#each shortcutGroups as group}
+            <h3 class="mt-4 text-sm font-medium">{group.title}</h3>
+            <div class="mt-2 rounded-md border divide-y">
+              {#each group.shortcuts as shortcut}
+                <div class="flex items-center justify-between gap-4 px-4 py-2 text-sm">
+                  <span class="text-muted-foreground">{shortcut.action}</span>
+                  <kbd class="rounded border bg-muted px-2 py-0.5 text-xs font-mono">{shortcut.keys}</kbd>
+                </div>
+              {/each}
+            </div>
+          {/each}
       </section>
 
       <section id="startup" aria-labelledby="startup-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
@@ -290,10 +356,10 @@ let section = $derived(
         <div class="mt-4 space-y-6">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <Label>Run at Startup</Label>
+              <Label>Run at startup</Label>
               <p class="text-xs text-muted-foreground">Launch Devsy automatically after you sign in</p>
             </div>
-            <Switch aria-label="Run at Startup"
+            <Switch aria-label="Run at startup"
               checked={$runAtStartup}
               onCheckedChange={(v) => updateDesktopSettings({ runAtStartup: v })}
               disabled={loading}
@@ -306,10 +372,10 @@ let section = $derived(
 
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <Label>Open to Tray on Startup</Label>
+              <Label>Open to tray on startup</Label>
               <p class="text-xs text-muted-foreground">Start in the system tray without opening a window. Applies only when Devsy starts automatically; clicking Devsy yourself always opens the window.</p>
             </div>
-            <Switch aria-label="Open to Tray on Startup"
+            <Switch aria-label="Open to tray on startup"
               checked={$openToTrayOnStartup}
               onCheckedChange={(v) => updateDesktopSettings({ openToTrayOnStartup: v })}
               disabled={loading || !$runAtStartup}
@@ -317,6 +383,8 @@ let section = $derived(
           </div>
         </div>
       </section>
+
+      <WslSettings />
 
       {#if $integrationStatus?.supported}
         <section id="desktop-launcher" aria-labelledby="desktop-launcher-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
@@ -359,12 +427,11 @@ let section = $derived(
       {/if}
 
       {#if section === "notifications"}
-      <section id="notifications" aria-labelledby="notifications-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
-        <h2 id="notifications-heading" class="text-lg font-semibold">Notifications</h2>
-        <div class="mt-4 space-y-6">
+      <section id="notifications" aria-label="Notifications" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
+        <div class="space-y-6">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <Label for="setting-workspace-notifications">Workspace Notifications</Label>
+              <Label for="setting-workspace-notifications">Workspace notifications</Label>
               <p class="text-xs text-muted-foreground">System notifications when workspace start and stop operations finish</p>
             </div>
             <Select.Root
@@ -393,11 +460,10 @@ let section = $derived(
       {/if}
 
       {#if section === "appearance"}
-      <section id="appearance" aria-labelledby="appearance-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
-        <h2 id="appearance-heading" class="text-lg font-semibold">Appearance</h2>
-        <div class="mt-4 space-y-6">
+      <section id="appearance" aria-label="Appearance" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
+        <div class="space-y-6">
         <div class="space-y-2">
-          <h2 class="text-lg font-semibold">Theme</h2>
+          <h2 id="setting-theme" class="text-lg font-semibold">Theme</h2>
           <div class="flex flex-wrap gap-2">
             {#each THEMES as t (t.value)}
               <Button
@@ -414,7 +480,7 @@ let section = $derived(
 
 
         <div class="space-y-2">
-          <h2 class="text-lg font-semibold">UI Scale</h2>
+          <h2 id="setting-ui-scale" class="text-lg font-semibold">UI scale</h2>
           <p class="text-xs text-muted-foreground">Adjust the overall size of text and interface elements</p>
           <div class="flex flex-wrap gap-2">
             {#each UI_SCALES as s (s.value)}
@@ -449,7 +515,7 @@ let section = $derived(
 
       {#if section === "privacy"}
       <section id="privacy" aria-labelledby="privacy-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
-        <h2 id="privacy-heading" class="text-lg font-semibold">Privacy</h2>
+        <h2 id="privacy-heading" class="text-lg font-semibold">Usage data</h2>
         <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <Label>Send usage data</Label>
@@ -471,20 +537,18 @@ let section = $derived(
       {/if}
 
       {#if section === "updates"}
-      <section id="updates" aria-labelledby="updates-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
-        <h2 id="updates-heading" class="text-lg font-semibold">Updates</h2>
-        <div class="mt-4">
+      <section id="updates" aria-label="Updates" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
+        <div>
           <UpdatesPanel />
         </div>
       </section>
       {/if}
       {#if section === "network"}
-      <section id="network" aria-labelledby="network-heading" class="rounded-lg border p-4 sm:p-6">
-        <h2 id="network-heading" class="text-lg font-semibold">Network and proxy</h2>
-        <div class="mt-4 space-y-6">
+      <section id="network" aria-label="Network and proxy" class="rounded-lg border p-4 sm:p-6">
+        <div class="space-y-6">
         <div class="space-y-4">
           <div class="space-y-2">
-            <Label for="setting-http-proxy">HTTP Proxy</Label>
+            <Label for="setting-http-proxy">HTTP proxy</Label>
             <Input id="setting-http-proxy"
               value={local.httpProxy}
               placeholder="http://proxy:8080"
@@ -494,7 +558,7 @@ let section = $derived(
             />
           </div>
           <div class="space-y-2">
-            <Label for="setting-https-proxy">HTTPS Proxy</Label>
+            <Label for="setting-https-proxy">HTTPS proxy</Label>
             <Input id="setting-https-proxy"
               value={local.httpsProxy}
               placeholder="https://proxy:8443"
@@ -504,7 +568,7 @@ let section = $derived(
             />
           </div>
           <div class="space-y-2">
-            <Label for="setting-no-proxy">No Proxy</Label>
+            <Label for="setting-no-proxy">No proxy</Label>
             <Input id="setting-no-proxy"
               value={local.noProxy}
               placeholder="localhost,127.0.0.1,.internal"
@@ -518,12 +582,11 @@ let section = $derived(
       </section>
       {/if}
       {#if section === "diagnostics"}
-      <section id="diagnostics" aria-labelledby="diagnostics-heading" class="rounded-lg border p-4 sm:p-6">
-        <h2 id="diagnostics-heading" class="text-lg font-semibold">Diagnostics</h2>
-        <div class="mt-4 space-y-6">
+      <section id="diagnostics" aria-label="Diagnostics" class="rounded-lg border p-4 sm:p-6">
+        <div class="space-y-6">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <Label for="setting-desktop-application-logging">Desktop Application Logging</Label>
+            <Label for="setting-desktop-application-logging">Desktop application logging</Label>
             <p class="text-xs text-muted-foreground">Controls diagnostic detail emitted by the desktop application</p>
           </div>
           <Select.Root
@@ -542,7 +605,7 @@ let section = $derived(
 
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <Label for="setting-cli-capture-logging">CLI Capture Logging</Label>
+            <Label for="setting-cli-capture-logging">CLI capture logging</Label>
             <p class="text-xs text-muted-foreground">Controls diagnostic detail captured from CLI commands launched by the desktop</p>
           </div>
           <Select.Root type="single" value={$cliCaptureLogLevel} onValueChange={(v) => { if (v) updateDesktopSettings({ cliCaptureLogLevel: v as LogLevel }) }}>
@@ -556,4 +619,4 @@ let section = $derived(
       </section>
       {/if}
   </div>
-</div>
+</PageLayout>

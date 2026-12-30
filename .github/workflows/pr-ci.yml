@@ -180,7 +180,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -532,6 +532,13 @@ jobs:
           go vet -tags microsandbox_integration ./internal/driver/microsandbox/...
           go vet -tags integration ./internal/agent/delivery/...
           go vet -tags profile ./cmd/...
+
+      - name: go vet (macOS)
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go vet ./...
 
       # golangci-lint runs dupl per package and per build tag. Running standalone
       # dupl across all non-test, non-generated Go files catches cross-package and

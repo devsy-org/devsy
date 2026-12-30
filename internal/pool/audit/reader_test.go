@@ -70,6 +70,30 @@ func (s *ReaderSuite) TestSinceKeepsMatchingTimestampInEarlierDayFile() {
 	s.Equal([]string{earlierFile, want}, got)
 }
 
+func (s *ReaderSuite) TestWindowMatchesTimestampsInFileOrder() {
+	until := s.now.Add(time.Second)
+	s.appendEvent(dayOne, readerSession, until)
+	inside := s.appendEvent(dayOne, readerSession, s.now.Add(time.Millisecond))
+	s.appendEvent(dayTwo, "p-test-pool-ignoresess", s.now)
+	s.appendEvent(readerFutureDay, readerSession, s.now.Add(-time.Millisecond))
+	start := s.appendEvent(readerFutureDay, readerSession, s.now)
+	got, err := s.scan(ReaderFilter{Session: readerSession, Since: &s.now, Until: &until})
+	s.Require().NoError(err)
+	s.Equal([]string{inside, start}, got)
+}
+
+func (s *ReaderSuite) TestUntilValidatesRecordsOutsideTheWindow() {
+	first := s.appendEvent(dayTwo, readerSession, s.now.Add(-time.Second))
+	outside := s.appendEvent(readerFutureDay, readerSession, s.now.Add(time.Second))
+	bad := strings.Replace(outside, `{"v":1`, `{"extra":1,"v":1`, 1)
+	s.Require().NotEqual(outside, bad)
+	s.writeDay(readerFutureDay, outside+"\n"+bad+"\n")
+	got, err := s.scan(ReaderFilter{Until: &s.now})
+	s.Require().ErrorIs(err, errReaderInvalidRecord)
+	s.checkLocation(err, readerFutureDay, len(outside)+1)
+	s.Equal([]string{first}, got)
+}
+
 func (s *ReaderSuite) TestInvalidEnvelopeFailsEvenForNonmatchingSession() {
 	const canary = "private-timestamp-canary"
 	first := s.appendEvent(dayTwo, readerSession, s.now)

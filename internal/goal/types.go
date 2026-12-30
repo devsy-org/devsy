@@ -53,15 +53,20 @@ type Task struct {
 
 	Workspace *WorkspaceSpec `json:"workspace,omitempty"`
 	Plan      *Plan          `json:"plan,omitempty"`
+
+	subpath string
 }
 
 type WorkspaceSpec struct {
 	Devsy         string   `json:"devsy,omitempty"`
 	FallbackImage string   `json:"fallbackImage,omitempty"`
 	Provider      string   `json:"provider,omitempty"`
+	CheckProvider string   `json:"checkProvider,omitempty"`
 	Context       string   `json:"context,omitempty"`
 	Tools         []string `json:"tools,omitempty"`
 	AgentsOnHost  bool     `json:"agentsOnHost,omitempty"`
+	Keys          []string `json:"keys,omitempty"`
+	AllowHosts    []string `json:"allowHosts,omitempty"`
 }
 
 type DeployCommands struct {
@@ -121,26 +126,39 @@ type Deployment struct {
 }
 
 type Record struct {
-	ID          string      `json:"id"`
-	Goal        string      `json:"goal"`
-	Outcome     string      `json:"outcome"`
-	Reason      string      `json:"reason"`
-	Question    string      `json:"question,omitempty"`
-	Writer      string      `json:"writer"`
-	Branch      string      `json:"branch,omitempty"`
-	Commit      string      `json:"commit,omitempty"`
-	BaseCommit  string      `json:"baseCommit"`
-	Attempts    int         `json:"attempts"`
-	AttemptLog  []Attempt   `json:"attemptLog,omitempty"`
-	Gates       []Gate      `json:"gates"`
-	Deployment  *Deployment `json:"deployment,omitempty"`
-	EvidenceDir string      `json:"evidenceDir"`
-	EvidenceRef string      `json:"evidenceRef,omitempty"`
-	Request     string      `json:"request,omitempty"`
-	Awaiting    string      `json:"awaiting,omitempty"`
-	Spent       *Spent      `json:"spent,omitempty"`
-	StartedAt   time.Time   `json:"startedAt"`
-	FinishedAt  time.Time   `json:"finishedAt"`
+	ID            string      `json:"id"`
+	Goal          string      `json:"goal"`
+	Outcome       string      `json:"outcome"`
+	Reason        string      `json:"reason"`
+	Question      string      `json:"question,omitempty"`
+	Writer        string      `json:"writer"`
+	CheckProvider string      `json:"checkProvider,omitempty"`
+	Branch        string      `json:"branch,omitempty"`
+	Repository    string      `json:"repository,omitempty"`
+	MergeCommand  string      `json:"mergeCommand,omitempty"`
+	Commit        string      `json:"commit,omitempty"`
+	BaseCommit    string      `json:"baseCommit"`
+	Attempts      int         `json:"attempts"`
+	AttemptLog    []Attempt   `json:"attemptLog,omitempty"`
+	Gates         []Gate      `json:"gates"`
+	Deployment    *Deployment `json:"deployment,omitempty"`
+	EvidenceDir   string      `json:"evidenceDir"`
+	EvidenceRef   string      `json:"evidenceRef,omitempty"`
+	Request       string      `json:"request,omitempty"`
+	Awaiting      string      `json:"awaiting,omitempty"`
+	Spent         *Spent      `json:"spent,omitempty"`
+	StartedAt     time.Time   `json:"startedAt"`
+	FinishedAt    time.Time   `json:"finishedAt"`
+
+	releaseSettled bool
+}
+
+type Verification struct {
+	ID       string   `json:"id"`
+	Outcome  string   `json:"outcome"`
+	Matches  bool     `json:"matches"`
+	Problems []string `json:"problems"`
+	Commit   string   `json:"-"`
 }
 
 type Plan struct {

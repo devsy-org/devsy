@@ -12,10 +12,31 @@ import (
 )
 
 const (
-	argName    = "name"
-	argCommand = "command"
-	argSource  = "source"
+	argTask      = "task"
+	argName      = "name"
+	argCommand   = "command"
+	argSource    = "source"
+	argWorkspace = "workspace"
 )
+
+func checkAgentLogTail(ctx context.Context, client *framework.MCPClient, workspace string) {
+	const taskName = "tail-check"
+	_, failed, err := client.CallTool(ctx, "agent_start", map[string]any{
+		argWorkspace: workspace, argName: taskName, argTask: "produce output",
+		"agent": "standin=printf first-last",
+	})
+	framework.ExpectNoError(err)
+	gomega.Expect(failed).To(gomega.BeFalse())
+	args := map[string]any{argWorkspace: workspace, argName: taskName, "max_bytes": 4}
+	gomega.Eventually(ctx, func(g gomega.Gomega) {
+		result, failed, err := client.CallTool(ctx, "agent_logs", args)
+		g.Expect(err).NotTo(gomega.HaveOccurred())
+		g.Expect(failed).To(gomega.BeFalse())
+		g.Expect(result["status"]).To(gomega.Equal("done"))
+		g.Expect(result["logs"]).To(gomega.Equal("last"))
+		g.Expect(result["truncated"]).To(gomega.BeTrue())
+	}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).Should(gomega.Succeed())
+}
 
 var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, func() {
 	var initialDir string
@@ -54,6 +75,7 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			gomega.Expect(isErr).To(gomega.BeFalse())
 			gomega.Expect(execResult["stdout"]).To(gomega.Equal("hello-from-mcp"))
 			gomega.Expect(execResult["exit_code"]).To(gomega.BeNumerically("==", 0))
+			checkAgentLogTail(ctx, client, filepath.Base(tempDir))
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
 	ginkgo.It("creates, stops, starts and deletes a workspace with its own tools",
@@ -99,7 +121,14 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 				return call("operation_status", task)["done"]
 			}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).
 				Should(gomega.BeTrue())
-			gomega.Expect(call("operation_status", task)["status"]).To(gomega.Equal("succeeded"))
+			status := call("operation_status", task)
+			gomega.Expect(status["status"]).To(gomega.Equal("succeeded"))
+			gomega.Expect(status["run_id"]).NotTo(gomega.BeEmpty())
+			logs := call("workspace_setup_logs", map[string]any{
+				argName: name, "run_id": status["run_id"],
+			})
+			gomega.Expect(logs["run_id"]).To(gomega.Equal(status["run_id"]))
+			checkMCPSetup(ctx, client, setupExpectation{name, status["run_id"], true})
 			gomega.Expect(state()).To(gomega.Equal("Running"))
 			call("workspace_delete", map[string]any{argName: name})
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
@@ -132,6 +161,7 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).
 				Should(gomega.BeTrue())
 			gomega.Expect(logs["failed"]).To(gomega.BeTrue())
+			checkMCPSetup(ctx, client, setupExpectation{name, logs["run_id"], false})
 			gomega.Expect(logs["steps"]).To(gomega.ContainElement(gomega.And(
 				gomega.HaveKeyWithValue("step", "postCreateCommand"),
 				gomega.HaveKeyWithValue("exit_code", gomega.BeNumerically("==", 4)),

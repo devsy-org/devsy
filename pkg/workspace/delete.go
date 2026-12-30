@@ -49,26 +49,11 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		client = loaded
 	}
 
-	rejected := false
-	defer func() {
-		if !rejected {
-			opener.KillBrowserTunnel(client.Context(), client.Workspace())
-		}
-	}()
-
 	quiesceIfWanted := func() error {
-		var stillWanted func() error
-		if opts.StillWanted != nil {
-			stillWanted = func() error {
-				err := opts.StillWanted()
-				rejected = err != nil
-				return err
-			}
-		}
 		return GuardedQuiesce{
 			Context:     client.Context(),
 			WorkspaceID: client.Workspace(),
-			StillWanted: stillWanted,
+			StillWanted: opts.StillWanted,
 			Quiesce:     opts.quiesce,
 		}.Run(ctx)
 	}
@@ -80,7 +65,7 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	}
 
 	if isImportedLocalDelete(opts, client) {
-		return deleteImportedLocal(ctx, client, opts)
+		return deleteImportedLocal(ctx, client, opts, quiesceIfWanted)
 	}
 
 	unlock, status, err := checkBeforeDelete(ctx, client, opts)
@@ -98,20 +83,12 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	}
 
 	stopIfRunning(ctx, client, status)
+	opener.KillBrowserTunnel(client.Context(), client.Workspace())
 
-	limits := limitsOf(client)
 	id, err := removeWorkspaceResources(ctx, client, opts)
 	if err != nil {
-		// The record can be gone while content cleanup failed. The UID would
-		// match again on a re-import, so the access is revoked either way.
-		revokeIfRecordRemoved(ctx, client)
-		if recordRemoved(client.Context(), client.Workspace()) {
-			discardLimits(ctx, limits)
-		}
 		return id, err
 	}
-	revokeGatewayAccess(ctx, client)
-	discardLimits(ctx, limits)
 	// Rename takes the presentation lock and then this workspace lock. The sweep
 	// below takes the presentation lock, so holding the workspace lock across it
 	// is an AB-BA deadlock. The record is gone and the sweep only touches
@@ -165,11 +142,22 @@ func deleteImportedLocal(
 	ctx context.Context,
 	client client2.BaseWorkspaceClient,
 	opts DeleteOptions,
+	quiesce func() error,
 ) (string, error) {
+	unlock, err := lockWorkspace(ctx, client)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if err := quiesce(); err != nil {
+		return "", err
+	}
+
 	limits, err := liftImportedLimits(ctx, client, opts)
 	if err != nil {
 		return "", err
 	}
+	opener.KillBrowserTunnel(client.Context(), client.Workspace())
 	id, err := removeImportedLocalWorkspace(ctx, client, opts)
 	if err != nil {
 		return id, err
@@ -189,10 +177,6 @@ func liftImportedLimits(
 	if limits == nil {
 		return nil, nil //nolint:nilnil // no state means there is nothing to remove
 	}
-	if err := client.Lock(ctx); err != nil {
-		return nil, err
-	}
-	defer client.Unlock()
 	if err := LiftLimit(ctx, client, limits); err != nil {
 		if !opts.Force {
 			return nil, fmt.Errorf("remove the workspace's limit: %w", err)
@@ -226,6 +210,7 @@ func removeWorkspaceResources(
 	client client2.BaseWorkspaceClient,
 	opts DeleteOptions,
 ) (string, error) {
+	limits := limitsOf(client)
 	var id string
 	err := progress.RunStep(
 		ctx,
@@ -237,7 +222,16 @@ func removeWorkspaceResources(
 			return err
 		},
 	)
-	return id, err
+	if err != nil {
+		revokeIfRecordRemoved(ctx, client)
+		if recordRemoved(client.Context(), client.Workspace()) {
+			discardLimits(ctx, limits)
+		}
+		return id, err
+	}
+	revokeGatewayAccess(ctx, client)
+	discardLimits(ctx, limits)
+	return id, nil
 }
 
 func cleanupDeletedWorkspaceFiles(ctx context.Context, opts DeleteOptions) error {
@@ -464,6 +458,7 @@ func forceDeleteFolder(
 		uid = ws.UID
 	}
 
+	opener.KillBrowserTunnel(contextName, workspaceID)
 	err := deleteWorkspaceFolder(
 		clientimplementation.DeleteWorkspaceFolderParams{
 			Context:     contextName,

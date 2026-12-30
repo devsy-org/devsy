@@ -68,6 +68,10 @@ func listSegments(dir string) ([]segment, error) {
 // reported as a nil record. A final line without a newline is not committed
 // yet and is ignored. fn returns false to stop.
 func scanSegment(path string, fn func(rec *Record) bool) error {
+	return scanLines(path, func(line []byte) bool { return fn(decodeLine(line)) })
+}
+
+func scanLines(path string, fn func(line []byte) bool) error {
 	if err := checkRegular(path); err != nil {
 		return err
 	}
@@ -87,7 +91,7 @@ func scanSegment(path string, fn func(rec *Record) bool) error {
 
 			return fmt.Errorf("read segment: %w", readErr)
 		}
-		if !fn(decodeLine(line)) {
+		if !fn(line) {
 			return nil
 		}
 	}

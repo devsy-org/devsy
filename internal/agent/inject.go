@@ -79,6 +79,10 @@ func (o *InjectOptions) ApplyDefaults() {
 	o.applyPathDefaults()
 	o.applyURLDefaults()
 	o.applyPreferDownloadDefaults()
+	if o.WorkspaceAgent && workspaceBinarySet() {
+		o.PreferDownloadFromRemoteUrl = new(false)
+		o.SkipVersionCheck = true
+	}
 }
 
 func (o *InjectOptions) Validate() error {
@@ -172,7 +176,9 @@ func (o *InjectOptions) binaryManager() (*BinaryManager, error) {
 
 func (o *InjectOptions) downloadURLs() *inject.DownloadURLs {
 	urls := inject.NewDownloadURLs(o.DownloadURL)
-	if o.WorkspaceAgent && hasWorkspaceAgentDownload(o.DownloadURL) {
+	if !hasWorkspaceAgentDownload(o.DownloadURL) {
+		urls.Base = ""
+	} else if o.WorkspaceAgent {
 		urls.PreferWorkspaceAgent(o.DownloadURL)
 	}
 	return urls

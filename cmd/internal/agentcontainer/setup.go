@@ -50,6 +50,7 @@ type SetupContainerCmd struct {
 	DotfilesRepo              string
 	DotfilesSubmodules        bool
 	DotfilesScript            string
+	DotfilesTargetPath        string
 }
 
 // NewSetupContainerCmd creates a new command.
@@ -267,6 +268,9 @@ func (cmd *SetupContainerCmd) registerDotfilesFlags(setupContainerCmd *cobra.Com
 			"",
 			"Dotfiles install script path",
 		),
+		cliflags.String(
+			&cmd.DotfilesTargetPath, names.DotfilesTargetPath, "", "Dotfiles target path",
+		),
 	)
 }
 
@@ -367,6 +371,7 @@ func (cmd *SetupContainerCmd) finalizeSetup(ctx context.Context, state *containe
 		Dotfiles: setup.DotfilesConfig{
 			Repository:    cmd.DotfilesRepo,
 			InstallScript: cmd.DotfilesScript,
+			TargetPath:    cmd.DotfilesTargetPath,
 			Submodules:    cmd.DotfilesSubmodules,
 			RemoteUser:    config.GetRemoteUser(state.setupInfo),
 		},
@@ -512,6 +517,7 @@ func (cmd *SetupContainerCmd) startDeferredHooks(
 				prebuild:           cmd.Prebuild,
 				dotfilesRepo:       cmd.DotfilesRepo,
 				dotfilesScript:     cmd.DotfilesScript,
+				dotfilesTargetPath: cmd.DotfilesTargetPath,
 				dotfilesSubmodules: cmd.DotfilesSubmodules,
 				secretsEnv:         state.secretsEnv,
 			})
@@ -534,6 +540,7 @@ type deferredHooksArgs struct {
 	prebuild           bool
 	dotfilesRepo       string
 	dotfilesScript     string
+	dotfilesTargetPath string
 	dotfilesSubmodules bool
 	secretsEnv         []string
 }
@@ -559,6 +566,9 @@ func buildDeferredHooksCmd(a deferredHooksArgs) (*exec.Cmd, error) {
 	}
 	if a.dotfilesScript != "" {
 		args = append(args, names.Flag(names.DotfilesScript), a.dotfilesScript)
+	}
+	if a.dotfilesTargetPath != "" {
+		args = append(args, names.Flag(names.DotfilesTargetPath), a.dotfilesTargetPath)
 	}
 	cmd := &exec.Cmd{
 		Path: binaryPath,

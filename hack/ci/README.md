@@ -136,6 +136,7 @@ pull request, or with no event, and any failure fail the gate.
 
 Confirmed macOS runner-acquisition failures receive up to five retries per head; superseded runs, runs a person cancelled and test failures do not qualify.
 The recovery workflow reruns failed jobs so CI Success evaluates the recovered attempt.
+It watches the Pull Request and Release workflows.
 
 A unit runner with `optional_without_runner: true` in `suites.yaml` does not
 block a pull request or main push when GitHub gives its job no runner: `ci
@@ -171,7 +172,9 @@ those jobs again.
 Windows podman suites set `job_timeout_minutes` to 12 (14 for `up-docker-wsl`).
 Healthy jobs take 3.5 to 8.6 minutes, so a longer limit only delays the
 cancel and rerun of a hung runner. A hung WSL2 setup step must still run more
-than `wedgeStepOverrun` when the limit cancels it. The test counts the retry
+than `wedgeStepOverrun` when the limit cancels it. A cancelled pull request run
+is retried for such a hang only when the job annotation says the time limit
+ended it. The test counts the retry
 step that docker-wsl runtime suites start after the first attempt times out.
 If a healthy Windows job ever runs past 10 minutes, raise its limit instead of
 rerunning.
@@ -184,6 +187,41 @@ Include direct compile dependencies in native host job filters.
 when the manifest names a label that no longer exists. New tests need no
 workflow edits.
 
+## Release retries
+
+A tag build started by Publish Release asks the default branch to check a failed
+attempt. The check waits for the build to finish. It shares the same retry rules
+and per-commit limit with the automatic check for completed workflows. If another
+attempt has started, the old request cannot retry it.
+
+To see what the check would do without starting any jobs:
+
+```sh
+go run ./hack/ci rerun-no-runner --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT" --dry-run
+```
+
+## Compare release times
+
+To see how long downloads took to finalize, pass one or more Release workflow run IDs. This reads GitHub Actions metadata with `gh api`. It does not retry jobs or change releases.
+
+```sh
+go run ./hack/ci release-timing 52389665876 52411296133
+```
+
+`--repo owner/name` defaults to `GITHUB_REPOSITORY` or `devsy-org/devsy`. Compare prereleases with prereleases and stable releases with stable releases. The stable path also publishes Homebrew packages.
+
+| Column | Wall time or count |
+| --- | --- |
+| Attempts | Workflow attempts, including the first |
+| No runner | Mac packaging jobs that failed or were cancelled with no runner or steps. This alone does not establish why. |
+| To request | From workflow creation to the first Mac packaging job request |
+| Wait/retry | From that request to the start of the successful Mac packaging job. Includes time between attempts and any failed builds. |
+| Mac build | Successful Mac packaging job, including signing |
+| After Mac | From the end of that job to the end of the first successful Finalize Release job |
+| Total | From workflow creation to successful finalization. Excludes later verification and SDK publishing. |
+
+A dash means a milestone is missing or its timestamps are inconsistent. A failed or running workflow can still have a total if it already finalized the downloads. The report recognizes `Build Desktop App (macos)` and `Finalize Release` by name. Update those names in the report if the workflow changes.
+
 ## Commands
 
 | Command | Purpose |
@@ -194,9 +232,10 @@ workflow edits.
 | `ci e2e run --label L --runner R` | Run a suite, with its focused checks, sudo and environment setup, and post checks. |
 | `ci setup host --label L --runner R` | Run the suite's `host_setup` actions: `remove-docker` and `insecure-registry`. |
 | `ci setup podman-linux ...` | Download, verify, and install the pinned static Podman build. |
+| `ci release-timing [--repo OWNER/REPO] ID...` | Compare release times across attempts, including the wait for Mac packaging. |
 | `ci cancel-stale --sha SHA` | Cancel the unfinished pull request runs of a commit whose pull request closed. |
 | `ci success --always-run JOBS` | Fold the `needs` results into the required `CI Success` check. |
-| `ci rerun-no-runner --run-id ID [--ignore JOBS] [--dry-run]` | Rerun the failed jobs of a run's first attempt once when every failure is a macOS job GitHub cancelled before assigning a runner, or a Windows job whose log shows a Go runtime fatal error (`fatal error:` or `0xc0000005`) and `XTILEDATA=True`. |
+| `ci rerun-no-runner --run-id ID [--attempt N] [--ignore JOBS] [--dry-run]` | Retry failed jobs only when every failure matches a known runner problem. Missing macOS runners have a budget of five retries per workflow and commit. A Windows Go runtime crash on an AMX host qualifies only on the first attempt. |
 | `ci lint-report [--report FILE] [--summary FILE]` | Run golangci-lint over the whole tree without only-new-issues, write the full JSON report, and append per-linter and per-file counts to the job summary. Findings do not fail it. A run that does not finish (config or build error, timeout, missing binary) does. Used by `.github/workflows/lint-report.yml`, which runs weekly and on manual dispatch. |
 | `ci cache-prune [--week YYYY-Www] [--dry-run]` | Delete the caches of closed pull requests, and main's `go-unit` caches from earlier weeks once a compatible cache exists for the current week: same OS, architecture, Go version and GitHub cache version. |
 

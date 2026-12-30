@@ -19,11 +19,14 @@ func NewAgentTaskCmd() *cobra.Command {
 	cmd.AddCommand(
 		agentTaskRequestCmd("start", agenttask.Store.Start),
 		agentTaskRequestCmd("continue", agenttask.Store.Continue),
+		agentTaskRequestCmd(agenttask.GuardedContinue, agenttask.Store.ContinueGuarded),
 		agentTaskSuperviseCmd(),
 		agentTaskStatusCmd(),
 		agentTaskPollCmd(),
 		agentTaskNamedCmd("stop", agenttask.Store.Stop),
 		agentTaskNamedCmd("discard", agenttask.Store.Discard),
+		agentTaskDiscardReviewedCmd(),
+		agentTaskReviewCmd(),
 		agentTaskKeepCmd(),
 		agentTaskBundleCmd(),
 		agentTaskDiffCmd(),
@@ -156,8 +159,41 @@ func agentTaskPollCmd() *cobra.Command {
 	return cmd
 }
 
+func agentTaskDiscardReviewedCmd() *cobra.Command {
+	var reviewID string
+	cmd := &cobra.Command{
+		Use:  agenttask.GuardedDiscard + " <name>",
+		Args: cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			state, err := store.DiscardReviewed(c.Context(), args[0], reviewID)
+			return agentTaskReply(agenttask.Reply{State: state}, err)
+		},
+	}
+	cmd.Flags().StringVar(&reviewID, "review-id", "", "Discard only the reviewed task and tree")
+	return cmd
+}
+
+func agentTaskReviewCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:  "review <name>",
+		Args: cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			review, err := store.Review(c.Context(), args[0])
+			return agentTaskReply(agenttask.Reply{Review: review}, err)
+		},
+	}
+}
+
 func agentTaskKeepCmd() *cobra.Command {
-	var branch string
+	var opts agenttask.KeepOptions
 	cmd := &cobra.Command{
 		Use:  "keep [name]",
 		Args: cobra.MaximumNArgs(1),
@@ -166,11 +202,12 @@ func agentTaskKeepCmd() *cobra.Command {
 			if err != nil {
 				return agentTaskReply(agenttask.Reply{}, err)
 			}
-			state, err := store.Keep(c.Context(), optionalName(args), branch)
+			state, err := store.Keep(c.Context(), optionalName(args), opts)
 			return agentTaskReply(agenttask.Reply{State: state}, err)
 		},
 	}
-	cmd.Flags().StringVar(&branch, "branch", "", "Also make this branch from the result")
+	cmd.Flags().StringVar(&opts.Branch, "branch", "", "Also make this branch from the result")
+	cmd.Flags().StringVar(&opts.ReviewID, "review-id", "", "Keep only the reviewed task and tree")
 	return cmd
 }
 

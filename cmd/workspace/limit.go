@@ -24,6 +24,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/ssh"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -198,6 +199,9 @@ func (cmd *LimitCmd) apply(ctx context.Context, target limitTarget) error {
 	if err := applyLimit(ctx, target, found, request); err != nil {
 		return err
 	}
+	if err := setSSHAgentForwarding(target.client, "no"); err != nil {
+		return fmt.Errorf("the workspace is limited, but SSH agent forwarding is still on: %w", err)
+	}
 	log.Infof("workspace %s is limited to %s", target.client.Workspace(), describeLimit(state))
 	return nil
 }
@@ -254,6 +258,12 @@ func enforce(
 			id, undoErr))
 	}
 	return discard(err)
+}
+
+func setSSHAgentForwarding(client client2.BaseWorkspaceClient, value string) error {
+	workspace := client.WorkspaceConfig()
+	return ssh.SetAgentForwarding(
+		client.Workspace(), workspace.SSHConfigPath, workspace.SSHConfigIncludePath, value)
 }
 
 func describeLimit(state *netlimit.State) string {
@@ -351,6 +361,13 @@ func (cmd *LimitCmd) remove(ctx context.Context, target limitTarget) error {
 		if err := forgetSingleLimit(ctx, target); err != nil {
 			return err
 		}
+	}
+	forwarding := "no"
+	if target.config.ContextOptionBool(config.ContextOptionSSHAgentForwarding) {
+		forwarding = "yes"
+	}
+	if err := setSSHAgentForwarding(target.client, forwarding); err != nil {
+		log.Warnf("restore SSH agent forwarding: %v", err)
 	}
 	log.Infof("workspace %s is no longer limited", id)
 	return nil

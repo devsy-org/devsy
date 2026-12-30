@@ -1,13 +1,18 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCacheRoundtrip(t *testing.T) {
@@ -82,7 +87,7 @@ func TestListVersionsForSourceCached_CachesResults(t *testing.T) {
 	t.Setenv("DEVSY_HOME", dir)
 
 	source := "github.com/foo/bar@v1.0.0"
-	hash := HashProviderSource(source)
+	hash := versionListSourceHash(source)
 
 	cached := ProviderVersionCache{
 		"myprov": {
@@ -113,7 +118,7 @@ func TestListVersionsForSourceCached_BypassesCache(t *testing.T) {
 	t.Setenv("DEVSY_HOME", dir)
 
 	source := "/local/path/provider.yaml"
-	hash := HashProviderSource(source)
+	hash := versionListSourceHash(source)
 	cached := ProviderVersionCache{
 		"myprov": {
 			SourceHash: hash,
@@ -135,6 +140,59 @@ func TestListVersionsForSourceCached_BypassesCache(t *testing.T) {
 			"expected ErrVersionListUnsupported when bypassing cache for local source, got %v",
 			err,
 		)
+	}
+}
+
+func TestListVersionsForSourceCached_RespectsPrereleaseFlag(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	config.ResetPathManager()
+	t.Cleanup(config.ResetPathManager)
+
+	const prerelease = "v2.0.0-rc1"
+	var fetches atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fetches.Add(1)
+		_ = json.NewEncoder(w).Encode(versionsManifest{Versions: []versionsManifestEntry{
+			{Tag: testTagV100},
+			{Tag: prerelease, Prerelease: true},
+		}})
+	}))
+	defer server.Close()
+	source := server.URL + "/provider.yaml"
+
+	for _, tt := range []struct {
+		name    string
+		warmAll bool
+		legacy  bool
+	}{
+		{name: "stable-first"},
+		{name: "prereleases-first", warmAll: true},
+		{name: "legacy-cache", warmAll: true, legacy: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.legacy {
+				require.NoError(t, SaveProviderVersionCache(ProviderVersionCache{
+					tt.name: {
+						SourceHash: HashProviderSource(source),
+						Versions:   []ProviderVersion{{Tag: testTagV100}},
+						FetchedAt:  time.Now(),
+					},
+				}))
+			}
+			before := fetches.Load()
+			for _, include := range []bool{tt.warmAll, !tt.warmAll} {
+				versions, err := ListVersionsForSourceCached(tt.name, source, ListVersionsOptions{
+					UseCache: true, IncludePrerelease: include,
+				})
+				require.NoError(t, err)
+				want := []ProviderVersion{{Tag: testTagV100}}
+				if include {
+					want = append(want, ProviderVersion{Tag: prerelease, Prerelease: true})
+				}
+				require.Equal(t, want, versions)
+			}
+			require.Equal(t, before+1, fetches.Load())
+		})
 	}
 }
 

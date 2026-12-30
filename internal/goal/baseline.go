@@ -40,7 +40,7 @@ func (l *loop) baseBuilds(ctx context.Context) error {
 	address, err := l.target.Preview(
 		ctx,
 		l.task.ID+"-base",
-		filepath.Join(l.baseDir, l.contract.Output),
+		l.output(l.baseDir),
 	)
 	if err != nil {
 		return fmt.Errorf("deploy the base: %w", err)
@@ -135,17 +135,35 @@ func (l *loop) askPlanner(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	l.countAgentRun(logPath, l.task.Planner)
-	const name = "the goal is turned into checks"
+	limit := l.countAgentRun(logPath, l.task.Planner)
 	checker := "planner " + l.task.PlannerName
 	plan, ok := parsePlan(res)
 	if !ok {
-		l.gate(finding{0, name, checker, false, fmt.Sprintf("exit %d", res.Exit)}, logPath)
+		l.gate(
+			finding{
+				0,
+				"the goal is turned into checks",
+				checker,
+				false,
+				fmt.Sprintf("exit %d", res.Exit),
+			},
+			logPath,
+		)
 		return ask(
 			"the planner could not turn the goal into checks: "+res.lastLine(),
 			"What should be true when this goal is done?",
 		)
 	}
+	if err := l.requireHostTrust(liveCommands(plan.Checks)); err != nil {
+		return err
+	}
+	if err := l.savePlan(plan, checker); err != nil {
+		return err
+	}
+	return limit
+}
+
+func (l *loop) savePlan(plan Plan, checker string) error {
 	raw, err := json.MarshalIndent(plan, "", "  ")
 	if err != nil {
 		return err
@@ -161,9 +179,15 @@ func (l *loop) askPlanner(ctx context.Context) error {
 		len(plan.Pages),
 	)
 	l.gate(
-		finding{0, name, checker, len(plan.Checks)+len(plan.Pages) > 0, detail},
+		finding{
+			0,
+			"the goal is turned into checks",
+			checker,
+			len(plan.Checks)+len(plan.Pages) > 0,
+			detail,
+		},
 		planPath,
-		logPath,
+		filepath.Join(l.dir, baselineFolder, "planner.log"),
 	)
 	return nil
 }

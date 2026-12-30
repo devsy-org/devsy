@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	comparecmd "github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/flags"
 	goalcmd "github.com/devsy-org/devsy/cmd/goal"
@@ -23,30 +25,36 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const long = `Leave a coding agent working in a workspace (experimental).
+const long = `Run coding agents and review their work (experimental).
 
-The agent runs inside the workspace, supervised by Devsy's helper there, so it
-keeps working after you close the terminal or lose the connection. Its output,
-state and questions are kept in the workspace; these commands only read them.
-The work happens on the machine the workspace is on: a workspace on your own
-computer needs it to stay awake, one on a remote machine does not.`
+Use start for a task in a running workspace. The agent keeps working after you
+close the terminal as long as the workspace and its host keep running. Use run
+for a goal whose result Devsy waits for and checks independently.`
 
-const example = `- Start a task and walk away:
+const example = `- Start a named task and check on it later:
 
-    $ devsy agent start my-workspace --task "Fix the login redirect" \
+    $ devsy agent start my-workspace --name fix-login --task "Fix the login redirect" \
         --agent claude --pass-env ANTHROPIC_API_KEY
+    $ devsy agent status my-workspace fix-login
+    $ devsy agent logs my-workspace fix-login --follow
 
-- See how it is doing, read its output, answer a question:
+- Wait for a goal with an independent check:
 
-    $ devsy agent status
-    $ devsy agent logs my-workspace --follow
-    $ devsy agent answer my-workspace "Use the second approach"
+    $ devsy agent run --goal "Fix the login redirect" --agent claude \
+        --test-check 'login=make test-login' --pass-env ANTHROPIC_API_KEY
 
-- Review what it changed, then keep it or discard it:
+- Inspect a named task. After reading the diff, set review_id to the printed
+  Review ID. If no ID is available, do not keep or discard it from this review.
 
-    $ devsy agent diff my-workspace
-    $ devsy agent keep my-workspace --branch agent/login-fix
-    $ devsy agent discard my-workspace`
+    $ devsy agent review my-workspace fix-login
+
+  To keep it:
+
+    $ devsy agent keep my-workspace fix-login --review-id "$review_id"
+
+  Or to discard it:
+
+    $ devsy agent discard my-workspace fix-login --review-id "$review_id"`
 
 const (
 	exitNotDone = 1
@@ -80,16 +88,19 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		newResumeCmd(globalFlags),
 		newStopCmd(globalFlags),
 		newDiffCmd(globalFlags),
+		newReviewCmd(globalFlags),
 		newKeepCmd(globalFlags),
 		newDiscardCmd(globalFlags),
 		comparecmd.NewCompareCmd(globalFlags),
 		goalcmd.NewRunCmd(globalFlags),
-		goalcmd.NewVerifyCmd(),
+		goalcmd.NewVerifyCmd(globalFlags),
+		goalcmd.NewBundleCmd(globalFlags),
 	)
 	return agentCmd
 }
 
 type startCmd struct {
+	setup       cliflags.SetupGate
 	provided    []string
 	task        string
 	taskFile    string
@@ -106,9 +117,10 @@ type startCmd struct {
 func newStartCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &startCmd{}
 	c := &cobra.Command{
-		Use:   "start <workspace>",
-		Short: "Start an agent on a task in a running workspace and return",
-		Args:  cobra.ExactArgs(1),
+		PreRunE: cmd.setup.Validate,
+		Use:     "start <workspace>",
+		Short:   "Start an agent on a task in a running workspace and return",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			return cmd.run(c.Context(), globalFlags, args[0])
 		},
@@ -134,6 +146,7 @@ func newStartCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		),
 		cliflags.Bool(&cmd.follow, names.Follow, false, "Stay and show the agent's output"),
 	)
+	cmd.setup.Register(c)
 	c.Flags().BoolVar(&cmd.replace, "replace", false,
 		"Start over a finished task of the same name; its output is removed")
 	return c
@@ -151,7 +164,9 @@ func (cmd *startCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, ws
 	if err != nil {
 		return err
 	}
+	c.setup = cmd.setup
 	state, err := c.request(ctx, ws, "start", request)
+	c.setup = cliflags.SetupGate{}
 	if err != nil {
 		return err
 	}
@@ -164,8 +179,12 @@ func (cmd *startCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, ws
 
 func (cmd *startCmd) request() (agenttask.Request, error) {
 	request := agenttask.Request{
-		Name: cmd.name, TimeoutSeconds: int(cmd.timeout.Seconds()), Replace: cmd.replace,
+		Name: cmd.name, Replace: cmd.replace,
 	}
+	if cmd.timeout < 0 {
+		return request, fmt.Errorf("%s cannot be negative", names.Flag(names.Timeout))
+	}
+	request.TimeoutSeconds = int(math.Ceil(cmd.timeout.Seconds()))
 	task, err := readTask(cmd.task, cmd.taskFile)
 	if err != nil {
 		return request, err
@@ -183,6 +202,7 @@ func (cmd *startCmd) request() (agenttask.Request, error) {
 	}
 	request.Task, request.Env = task, env
 	request.Agent, request.Command = agent.Name, agent.Command
+	request.ResumeCommand, request.SessionFormat = agent.Resume, agent.Session
 	request.WaitingExit, request.LoginExit = agent.WaitingExit, agent.LoginExit
 	request.LoginText = agent.LoginText
 	return request, agenttask.ValidName(request.Name)
@@ -220,10 +240,11 @@ func (c *client) started(ws string, state *agenttask.State) error {
 	if isJSON {
 		return printJSON(os.Stdout, View{Workspace: ws, State: state})
 	}
+	target := shellescape.Quote(ws) + " " + shellescape.Quote(state.Name)
 	_, _ = fmt.Fprintf(os.Stderr,
 		"Task %s is running in %s. You can close this terminal.\n"+
 			"  devsy agent status %s\n  devsy agent logs %s --follow\n",
-		state.Name, ws, ws, ws)
+		state.Name, ws, target, target)
 	if !state.KeepsAwake && state.Active() {
 		_, _ = fmt.Fprintln(os.Stderr,
 			"Note: the workspace's idle timer is not held; an inactivity timeout may stop it.")
@@ -261,17 +282,29 @@ func slug(task string) string {
 }
 
 func (c *client) watch(ctx context.Context, ws, name string, out io.Writer) error {
+	return watchFollower(ctx, c.follower([2]string{ws, name}, out, true), nil)
+}
+
+func watchFollower(ctx context.Context, f *follower, result io.Writer) error {
 	ctx, cancel := up.WithSignals(ctx)
 	defer cancel()
-	state, err := c.follow(ctx, [2]string{ws, name}, out, true)
-	if errors.Is(err, context.Canceled) {
+	state, err := f.run(ctx)
+	if errors.Is(err, context.Canceled) && result == nil {
 		_, _ = fmt.Fprintln(os.Stderr, "\nStopped watching. The agent keeps working.")
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return outcome(ws, state)
+	if result != nil {
+		if err := printJSON(result, View{Workspace: f.workspace, State: state}); err != nil {
+			return err
+		}
+		if state.Status == agenttask.StatusDone {
+			return nil
+		}
+	}
+	return outcome(f.workspace, state)
 }
 
 func outcome(ws string, state *agenttask.State) error {

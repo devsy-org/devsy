@@ -18,7 +18,7 @@ const (
 type lineWriter struct {
 	mu      sync.Mutex
 	out     io.Writer
-	secrets [][]byte
+	secrets []string
 	pending []byte
 	last    string
 	tail    []byte
@@ -28,7 +28,7 @@ func newLineWriter(out io.Writer, secrets []string) *lineWriter {
 	w := &lineWriter{out: out}
 	for _, secret := range secrets {
 		if len(secret) >= minSecretBytes {
-			w.secrets = append(w.secrets, []byte(secret))
+			w.secrets = append(w.secrets, secret)
 		}
 	}
 	return w
@@ -71,16 +71,28 @@ func (w *lineWriter) Flush() {
 	}
 }
 
+func (w *lineWriter) mask(text string) string {
+	for _, secret := range w.secrets {
+		text = strings.ReplaceAll(text, secret, maskText)
+	}
+	return text
+}
+
 func (w *lineWriter) emit(line []byte) {
 	for _, secret := range w.secrets {
-		line = bytes.ReplaceAll(line, secret, []byte(maskText))
+		line = bytes.ReplaceAll(line, []byte(secret), []byte(maskText))
 	}
 	_, _ = w.out.Write(line)
 	if text := strings.TrimSpace(string(line)); text != "" {
 		w.last = clip(text)
 	}
-	w.tail = append(w.tail, line...)
-	if len(w.tail) > tailBytes {
-		w.tail = append([]byte{}, w.tail[len(w.tail)-tailBytes:]...)
+	if w.tail == nil {
+		return
 	}
+	if len(line) >= tailBytes {
+		w.tail = append(w.tail[:0], line[len(line)-tailBytes:]...)
+		return
+	}
+	w.tail = append(w.tail, line...)
+	w.tail = w.tail[max(0, len(w.tail)-tailBytes):]
 }

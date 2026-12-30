@@ -11,7 +11,6 @@ import (
 
 	"github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/command"
-	"go.uber.org/zap/zapcore"
 )
 
 type Code string
@@ -125,21 +124,6 @@ func (e *CLIError) MarshalJSON() ([]byte, error) {
 		Hint    string            `json:"hint,omitempty"`
 		Context map[string]string `json:"context,omitempty"`
 	}{Code: e.Code, Message: e.Message, Hint: e.Hint, Context: e.Context})
-}
-
-func (e *CLIError) MarshalLogObject(enc zapcore.ObjectEncoder) error {
-	if e == nil {
-		return nil
-	}
-	enc.AddString("code", string(e.Code))
-	enc.AddString("message", e.Message)
-	if e.Hint != "" {
-		enc.AddString("hint", e.Hint)
-	}
-	if len(e.Context) > 0 {
-		enc.AddString("context", fmt.Sprint(e.Context))
-	}
-	return nil
 }
 
 var ErrRateLimited = errors.New("rate limited")

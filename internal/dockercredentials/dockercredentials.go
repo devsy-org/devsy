@@ -172,7 +172,7 @@ func buildHelperContent(binaryPath, shebang string, port int) []byte {
 }
 
 func ConfigureCredentialsDockerless(targetFolder string, port int) (string, error) {
-	return configureCredentialsInDir(targetFolder, port, "#!/.dockerless/bin/sh")
+	return configureCredentialsInDir(targetFolder, port, "#!/busybox/sh")
 }
 
 func ConfigureCredentialsMachine(targetFolder string, port int) (string, error) {
@@ -390,7 +390,8 @@ func GetAuthConfig(host string) (*Credentials, error) {
 		return nil, err
 	}
 
-	if host == "registry-1.docker.io" {
+	switch host {
+	case "registry-1.docker.io", "index.docker.io/v1":
 		host = "https://index.docker.io/v1/"
 	}
 	ac, err := dockerConfig.GetAuthConfig(host)

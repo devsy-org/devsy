@@ -1,0 +1,241 @@
+---
+title: "Go, TypeScript, and Python SDKs"
+sidebar_label: "Go, TypeScript, and Python SDKs"
+---
+
+Use the Go, TypeScript or Python SDK to create a workspace, run commands in it and delete it from your program. Each SDK runs the installed `devsy` command and uses the same providers and workspaces as your terminal.
+
+<Callout type="warn" title="Experimental">
+The APIs can change between releases. The SDKs need Devsy 1.33.0 or later.
+</Callout>
+
+## Run a command from Go
+
+Add a provider first, for example with `devsy provider add docker`. Then add the module to your program:
+
+```sh
+go get github.com/devsy-org/devsy/sdk/go@main
+```
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	devsy "github.com/devsy-org/devsy/sdk/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := devsy.New(devsy.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	workspace, err := client.Create(ctx, devsy.CreateOptions{
+		Name:   "task-42",
+		Source: "https://github.com/microsoft/vscode-remote-try-go",
+		Log:    os.Stderr,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() {
+		if err := client.Delete(ctx, workspace.Name, devsy.DeleteOptions{}); err != nil {
+			log.Print(err)
+		}
+	}()
+
+	err = client.Exec(ctx, workspace.Name, devsy.Command{
+		Args:   []string{"go", "version"},
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
+	})
+	if err != nil {
+		log.Print(err)
+	}
+}
+```
+
+## TypeScript
+
+The TypeScript SDK needs Node 22.18 or later. It is not on npm yet, so build it from a copy of the repository:
+
+```sh
+git clone https://github.com/devsy-org/devsy
+cd devsy/sdk/typescript
+npm ci && npm run build
+node examples/quickstart.ts https://github.com/microsoft/vscode-remote-try-go sdk-try
+```
+
+The [TypeScript README](https://github.com/devsy-org/devsy/tree/main/sdk/typescript) lists every call.
+
+## Python
+
+The Python SDK needs Python 3.10 or later. It is not on PyPI yet, so install it from the repository:
+
+```sh
+pip install "devsy-sdk @ git+https://github.com/devsy-org/devsy#subdirectory=sdk/python"
+```
+
+```python
+from devsy_sdk import Client
+
+client = Client()
+workspace = client.create("task-42", "https://github.com/microsoft/vscode-remote-try-go")
+try:
+    print(client.output(workspace.name, ["go", "version"]).decode())
+finally:
+    client.delete(workspace.name)
+```
+
+The [Python README](https://github.com/devsy-org/devsy/tree/main/sdk/python) lists every call.
+
+## Compare coding agents
+
+With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](../coding-agents/compare-coding-agents.mdx).
+
+## Agent tasks
+
+With Devsy 1.35.0 or later, all three SDKs can start an [agent that keeps working in a workspace](../coding-agents/background-agents.mdx). You can check its progress, answer its question, review its changes and keep them. In Go these are `AgentStart`, `AgentStatus`, `AgentAnswer`, `AgentDiff` and `AgentKeep`.
+
+### Require a setup run before starting
+
+Use a CLI and workspace helper that support the setup gate. Supply the exact run
+ID returned by workspace creation, not `latest`. Omit the setup option to retain
+an unguarded start. In Go, pass a `time.Duration` in whole milliseconds. In
+TypeScript and Python, pass the number of milliseconds. Omitting the timeout
+or setting it to zero checks once. Negative waits are rejected.
+
+| Language | Setup option on agent start |
+| --- | --- |
+| Go | `Setup: &devsy.AgentSetupOptions{RunID: runID, Timeout: 30 * time.Second}` |
+| TypeScript | `setup: { runId, timeoutMs: 30000 }` |
+| Python | `setup=AgentSetupOptions(run_id=run_id, timeout_ms=30000)` |
+
+Import `AgentSetupOptions` from `devsy_sdk` in Python. A refused setup or an old
+CLI or helper returns an error; the SDK does not retry without the guard.
+
+### Discard a reviewed change
+
+Show the review and obtain explicit approval before discarding. With a CLI and
+workspace helper that support guarded discard, pass the same workspace, task and
+nonblank review ID to `AgentDiscardReviewed` in Go, `agentDiscardReviewed` in
+TypeScript or `agent_discard_reviewed` in Python. The receipt confirms that the
+named task in that workspace was discarded. A stale review, old helper or
+mismatched receipt returns an error, with no unguarded retry. If the task or its
+files changed, review again and obtain new approval.
+
+### Read the agent inbox
+
+With a CLI that supports `devsy inbox` with JSON output, you can read the
+latest agent tasks and older unanswered questions. The inbox does not start
+or change tasks.
+
+| Language | Read the waiting group in `repo` |
+| --- | --- |
+| Go | `queue, err := client.AgentInbox(ctx, devsy.AgentInboxOptions{Workspace: "repo", Group: devsy.AgentInboxWaiting})` |
+| TypeScript | `const queue = await client.agentInbox({ workspace: "repo", group: "waiting" })` |
+| Python | `queue = client.agent_inbox(workspace="repo", group="waiting")` |
+
+Omit the workspace to scan all local workspaces. Omit the group to include
+`waiting`, `review` and `working`. In Go, pass `devsy.AgentInboxOptions{}` to
+omit both. Each item identifies its workspace, task name and turn.
+
+Check `queue.Unreachable` in Go (after checking `err`) or `queue.unreachable`
+in TypeScript and Python. It lists workspaces Devsy could not check, even
+when the item list is empty or filtered. A failed lookup for a named
+workspace or an invalid CLI response returns or raises an error.
+
+### Wait for one task
+
+Save the workspace ID and the task name when you start the agent. With an SDK
+that includes the wait method and a CLI that supports [JSON agent waits](./use-from-other-tools.mdx#wait-for-a-task),
+use those two values to wait for the same task:
+
+| Language | Wait | Read the question ID |
+| --- | --- | --- |
+| Go | `task, err := client.AgentWait(ctx, workspace, name)` | After checking `err`, `task.QuestionID` |
+| TypeScript | `const task = await client.agentWait(workspace, name, { signal })` | `task.questionId` |
+| Python | `task = client.agent_wait(workspace, name, timeout=60)` | `task.question_id` |
+
+Check the task status first. A task can be `waiting` even when the process
+exited with code `0`. Show the question to the person making the decision
+and pass its ID with their answer. If the question has changed, Devsy refuses
+the old reply. Don't look up a new ID and reuse the old answer.
+
+`failed`, `stopped`, `interrupted` and `no_login` are also task results.
+`done` means the agent finished, not that the change passed its checks.
+A local timeout or cancellation stops the wait, not the agent. You can wait
+again with the same workspace and task name.
+
+## Check a goal before using its result
+
+Use the `evidenceDir` returned by [`devsy agent run`](../coding-agents/deliver-a-goal.mdx).
+With Devsy CLI 1.39.0 or later, the SDK checks the saved evidence without
+running the agent or the tests again.
+
+```python
+from devsy_sdk import Client
+
+
+def delivered(evidence_dir: str) -> bool:
+    verdict = Client().verify_goal(evidence_dir)
+    return verdict.matches and verdict.outcome == "delivered"
+```
+
+A rejected goal can have intact evidence. A delivered record can have a
+missing or changed file. The example returns `False` in either case. Inspect
+`verdict.problems` for mismatches. A missing or unreadable record raises an
+error instead of returning a verdict.
+
+| Language | Read the verdict | Require both |
+| --- | --- | --- |
+| Go | `v, err := client.VerifyGoal(ctx, dir)` | After checking `err`, `v.Matches && v.Outcome == "delivered"` |
+| TypeScript | `const v = await client.verifyGoal(dir)` | `v.matches && v.outcome === "delivered"` |
+| Python | `v = client.verify_goal(dir)` | `v.matches and v.outcome == "delivered"` |
+
+## Look up a pool job
+
+If the submitting tool saved a request ID, you can look up the job without
+starting it again. Run the SDK as the same user on the Linux host that runs
+the [pool](../coding-agents/agent-pools.mdx). These calls need Devsy CLI
+1.38.0 or later.
+
+| Language | Look up request `build-42` | Read the job outcome |
+| --- | --- | --- |
+| Go | `job, err := client.PoolStatusByRequest(ctx, "jobs", "build-42")` | After checking `err`, read `job.EndReason` and `job.ExitCode` |
+| TypeScript | `const job = await client.poolStatusByRequest("jobs", "build-42")` | `job.endReason` and `job.exitCode` |
+| Python | `job = client.pool_status_by_request("jobs", "build-42")` | `job.end_reason` and `job.exit_code` |
+
+A `deleted` session means the pool cleaned up the workspace. It does not tell
+you whether the job passed. An absent exit code is not zero. If a lookup
+fails, check the pool and the original caller before submitting anything else.
+
+### Wait for the job outcome
+
+With Devsy CLI 1.39.0 or later and an SDK that includes pool waits, you can
+wait for the original job using the request key. Keep the submitting client
+connected. A waiter does not take ownership of the job.
+
+| Language | Wait up to 30 seconds for request `build-42` |
+| --- | --- |
+| Go | `job, err := client.PoolWaitByRequest(ctx, "jobs", "build-42", devsy.PoolWaitOptions{Timeout: 30 * time.Second})` |
+| TypeScript | `const job = await client.poolWaitByRequest("jobs", "build-42", { timeoutMs: 30000 })` |
+| Python | `job = client.pool_wait_by_request("jobs", "build-42", wait_timeout_ms=30000)` |
+
+If you saved the session ID instead, use `PoolWait`, `poolWait` or `pool_wait`
+with that ID in place of the key. These calls return the same job fields as
+status. A job that exits `7` is a result with exit code `7`, not a failed
+wait. A wait deadline does not cancel or resubmit the job.
+
+## Limits
+
+- By default the SDKs do not share your Git or Docker logins, GitHub CLI token, GPG agent or signing key with the workspace. `ShareHostCredentials` in Go, `shareHostCredentials` in TypeScript or `share_host_credentials` in Python turns that back on.
+- The SDKs refuse a source that is not [trusted](../workspaces/workspace-trust.mdx) and asks for access to your computer. `TrustSource` in Go, `trustSource` in TypeScript or `trust_source` in Python allows it and remembers the source.
+- Do not put secrets in `Env`. The values are visible in the process list, and the values given at creation are saved as plain text.
+- Canceling a call, or letting it time out, stops the local `devsy` command. Work already started can continue, so check `Status` before you retry.
+
+The [SDK README](https://github.com/devsy-org/devsy/tree/main/sdk/go) lists every call, the error values and how to use the CLI from other languages.

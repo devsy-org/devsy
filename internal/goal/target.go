@@ -14,7 +14,7 @@ import (
 
 type Target interface {
 	Name() string
-	Preview(ctx context.Context, release, dir string) (string, error)
+	Preview(ctx context.Context, release string, output buildOutput) (string, error)
 	Promote(ctx context.Context, release string) (string, error)
 	Rollback(ctx context.Context) error
 	Remove(ctx context.Context, release string) error
@@ -70,12 +70,16 @@ func liveHandler(dir string) http.Handler {
 	})
 }
 
-func (t *localTarget) Preview(ctx context.Context, release, dir string) (string, error) {
+func (t *localTarget) Preview(
+	ctx context.Context,
+	release string,
+	output buildOutput,
+) (string, error) {
 	dest := t.releaseDir(release)
 	if err := os.RemoveAll(dest); err != nil {
 		return "", err
 	}
-	if err := copyTree(dir, dest); err != nil {
+	if err := output.copyTo(dest); err != nil {
 		return "", err
 	}
 	return t.serve(ctx, release, dest)
@@ -175,18 +179,77 @@ func (t *localTarget) point(to string) error {
 }
 
 type commandTarget struct {
-	commands DeployCommands
-	workDir  string
-	logDir   string
+	commands  DeployCommands
+	workDir   string
+	outputDir string
+	logDir    string
 }
 
 func (t *commandTarget) Name() string { return "project deploy commands" }
 
-func (t *commandTarget) Preview(ctx context.Context, release, dir string) (string, error) {
+func (t *commandTarget) Preview(
+	ctx context.Context,
+	release string,
+	output buildOutput,
+) (string, error) {
+	dir, err := os.MkdirTemp(t.outputDir, "preview-")
+	if err != nil {
+		return "", err
+	}
+	if err := output.copyTo(dir); err != nil {
+		return "", err
+	}
 	return t.run(
 		ctx,
 		deployStep{name: "preview", run: t.commands.Preview, release: release, dir: dir},
 	)
+}
+
+type buildOutput struct {
+	checkout string
+	folder   string
+}
+
+func (l *loop) output(dir string) buildOutput {
+	return buildOutput{checkout: dir, folder: l.contract.Output}
+}
+
+func (o buildOutput) open() (*os.Root, error) {
+	if !filepath.IsLocal(o.folder) {
+		return nil, fmt.Errorf("build output %q must be inside the checkout", o.folder)
+	}
+	checkout, err := os.OpenRoot(o.checkout)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = checkout.Close() }()
+	output, err := checkout.OpenRoot(o.folder)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"build output %q must be a folder inside the checkout: %w",
+			o.folder,
+			err,
+		)
+	}
+	return output, nil
+}
+
+func (o buildOutput) problem() string {
+	output, err := o.open()
+	if err != nil {
+		return err.Error()
+	}
+	_ = output.Close()
+	return ""
+}
+
+func (o buildOutput) copyTo(dir string) error {
+	root, err := o.open()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return copyRoot(root.FS(), dir)
 }
 
 type uncertainError struct{ cause error }

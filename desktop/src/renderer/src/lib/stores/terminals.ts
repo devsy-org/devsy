@@ -9,6 +9,8 @@ export interface TerminalSession {
 
 export const terminals = writable<TerminalSession[]>([])
 
+export const requestedTerminal = writable<string | undefined>()
+
 export const terminalCount = derived(terminals, ($t) => $t.length)
 
 export function addTerminal(session: TerminalSession) {

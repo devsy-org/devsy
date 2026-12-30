@@ -1,7 +1,8 @@
 <script lang="ts">
 import WorkspaceLaunchProgress from "./WorkspaceLaunchProgress.svelte"
-import { workspaceJobs } from "$lib/stores/workspaces.js"
-import { onMount, onDestroy, untrack } from "svelte"
+import WorkspaceStartupPreview from "./WorkspaceStartupPreview.svelte"
+import { workspaceJobs, watchedLaunch } from "$lib/stores/workspaces.js"
+import { onMount, onDestroy, tick, untrack } from "svelte"
 import { MediaQuery } from "svelte/reactivity"
 import { goto } from "$lib/router.js"
 import {
@@ -48,7 +49,10 @@ import {
   getHostPlatform,
   getImagePlatforms,
 } from "$lib/ipc/commands.js"
-import { buildWorkspaceSource } from "$lib/utils/workspace-source.js"
+import {
+  buildWorkspaceSource,
+  stripCloneCommand,
+} from "$lib/utils/workspace-source.js"
 import type {
   WorkspaceSourceType,
   GitRefType,
@@ -85,6 +89,13 @@ import {
   uniqueWorkspaceId,
   workspaceIdRule,
 } from "$lib/utils/workspace-id.js"
+import {
+  lastUsedProvider,
+  loadLaunchHistory,
+  recentSourceLabel,
+  recentSources,
+  recordLaunch,
+} from "$lib/utils/workspace-history.js"
 import {
   findAliasConflict,
   findLabelConflict,
@@ -254,10 +265,21 @@ let currentStep = $state<Step>("form")
 let editorOpen = $state(false)
 let namesOpen = $state(false)
 
-// Form state
-let selectedProvider = $state(
-  $providers.find((p) => p.isDefault && p.state?.initialized)?.name ?? "",
-)
+function preferredProvider(): string {
+  const ready = $providers
+    .filter((p) => p.state?.initialized)
+    .map((p) => p.name)
+  const query = window.location.hash.split("?")[1] ?? ""
+  const requested = new URLSearchParams(query).get("provider") ?? ""
+  if (ready.includes(requested)) return requested
+  return (
+    $providers.find((p) => p.isDefault && p.state?.initialized)?.name ??
+    lastUsedProvider($workspaces, ready)
+  )
+}
+
+let history = $state(loadLaunchHistory())
+let selectedProvider = $state(preferredProvider())
 let sourceType = $state<WorkspaceSourceType>("git")
 let repoUrl = $state("")
 let localPath = $state("")
@@ -270,8 +292,8 @@ let devcontainerValue = $state("")
 let prebuildRepository = $state("")
 let workspaceFolder = $state("")
 let advancedOpen = $state(false)
-let selectedIde = $state("none")
-let selectedAgents = $state<string[]>([])
+let selectedIde = $state(loadLaunchHistory().ide)
+let selectedAgents = $state<string[]>(loadLaunchHistory().agents)
 let machineProfile = $state("")
 let expiresAfter = $state("")
 let onExpiry = $state<OnExpiry>("stop")
@@ -314,6 +336,14 @@ let primarySourceValue = $derived(
       : imageRef.trim(),
 )
 
+let recent = $derived(recentSources(sourceType, $workspaces, history))
+
+let templateName = $derived(
+  sourceType === "git"
+    ? TEMPLATES.find((t) => t.source === repoUrl.trim())?.name
+    : undefined,
+)
+
 let sourceHasSpaces = $derived(
   sourceType !== "local" && /\s/.test(primarySourceValue),
 )
@@ -336,6 +366,14 @@ let launchSuccess = $state(false)
 let launchStatusRefreshError = $state<string | null>(null)
 let launchRefreshRetrying = $state(false)
 let showLogs = $state(false)
+let logsElement = $state<HTMLDivElement>()
+
+async function toggleLogs() {
+  showLogs = !showLogs
+  if (!showLogs) return
+  await tick()
+  logsElement?.scrollIntoView?.({ block: "nearest" })
+}
 let launchedWorkspaceId = $state<string | null>(null)
 let launchTimeline = $state(createWorkspaceLaunchTimeline())
 let launchElapsedMs = $state(0)
@@ -365,6 +403,11 @@ let launchConfirmationState: LaunchConfirmationState = $derived(
 )
 $effect(() => {
   if (launchError) showLogs = true
+})
+$effect(() => {
+  if (!open || currentStep !== "launch" || !lastAttemptedId) return
+  watchedLaunch.set(lastAttemptedId)
+  return () => watchedLaunch.set(undefined)
 })
 $effect(() => {
   const job = launchJob
@@ -421,7 +464,9 @@ let filteredIdes = $derived(
 let resolvedId = $derived(
   workspaceName ||
     (primarySourceValue
-      ? uniquifyName(deriveWorkspaceNameFromSource(assembled.source))
+      ? uniquifyName(
+          deriveWorkspaceNameFromSource(templateName ?? assembled.source),
+        )
       : ""),
 )
 
@@ -515,17 +560,14 @@ let namesInvalid = $derived(
     (resolvedIdInvalid || nameConflict || presentationInvalid),
 )
 let namesShown = $derived(namesOpen || namesInvalid)
+let agentSummary = $derived(chosenAgents.map((agent) => agent.name).join(", "))
 let editorSummary = $derived(
-  [
-    selectedIde === "none" ? "No editor" : ideLabel,
-    chosenAgents.map((agent) => agent.name).join(", "),
-  ]
+  [selectedIde === "none" ? "No editor" : ideLabel, agentSummary]
     .filter(Boolean)
     .join(", "),
 )
 let canCreate = $derived(
-  !!selectedProvider &&
-    initializedProviders.length > 0 &&
+  initializedProviders.some((provider) => provider.name === selectedProvider) &&
     primarySourceValue !== "" &&
     !sourceHasSpaces &&
     !resolvedIdInvalid &&
@@ -534,8 +576,13 @@ let canCreate = $derived(
 )
 
 $effect(() => {
-  if (open && !selectedProvider && initializedProviders.length === 1)
+  if (!open || initializedProviders.some((p) => p.name === selectedProvider))
+    return
+  if (initializedProviders.length === 1) {
     selectedProvider = initializedProviders[0].name
+    return
+  }
+  selectedProvider = untrack(preferredProvider)
 })
 
 function clearWatchdog() {
@@ -549,8 +596,9 @@ function reset() {
   currentStep = "form"
   editorOpen = false
   namesOpen = false
-  selectedProvider =
-    $providers.find((p) => p.isDefault && p.state?.initialized)?.name ?? ""
+  const launchHistory = loadLaunchHistory()
+  history = launchHistory
+  selectedProvider = preferredProvider()
   sourceType = "git"
   repoUrl = ""
   localPath = ""
@@ -563,8 +611,8 @@ function reset() {
   prebuildRepository = ""
   workspaceFolder = ""
   advancedOpen = false
-  selectedIde = "none"
-  selectedAgents = []
+  selectedIde = launchHistory.ide
+  selectedAgents = [...launchHistory.agents]
   machineProfile = ""
   expiresAfter = ""
   onExpiry = "stop"
@@ -636,6 +684,7 @@ $effect(() => {
 $effect(() => {
   if (imageRef.trim() === checkedRef) return
   untrack(() => {
+    checkedRef = ""
     imagePlatforms = []
     compatChecked = false
     compatLookupFailed = false
@@ -672,7 +721,7 @@ function checkPlatforms(ref: string) {
     .finally(() => {
       compatLoading = false
       compatChecked = imageRef.trim() === ref
-      if (!compatChecked) checkedRef = ""
+      checkedRef = compatChecked ? ref : ""
     })
 }
 
@@ -1040,17 +1089,52 @@ function createOnEnter(event: KeyboardEvent) {
 function create() {
   if (!canCreate) return
   workspaceName = resolvedId
+  recordLaunch({
+    type: sourceType,
+    value: primarySourceValue,
+    ide: selectedIde,
+    agents: [...selectedAgents],
+  })
   currentStep = "launch"
   handleLaunch()
 }
 
-function selectTemplate(t: { name: string; source: string }) {
-  repoUrl = t.source
-  if (!workspaceName) {
-    workspaceName = uniquifyName(deriveWorkspaceId(t.name))
-  }
+function selectRecent(value: string) {
+  if (sourceType === "git") repoUrl = value
+  else if (sourceType === "local") localPath = value
+  else imageRef = value
+}
+
+function focusSource(event: Event) {
+  const input = document.getElementById("workspace-repository-url")
+  if (!input) return
+  event.preventDefault()
+  input.focus()
 }
 </script>
+
+{#snippet recentSection(label: string, selected: string)}
+  {#if recent.length > 0}
+    <div class="space-y-2">
+      <h3 class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Recent</h3>
+      <ul aria-label={label} class="flex flex-wrap gap-2">
+        {#each recent as value (value)}
+          <li class="min-w-0 max-w-full">
+            <button
+              type="button"
+              aria-pressed={selected === value}
+              title={value}
+              class="block max-w-full truncate rounded-lg border bg-card px-2.5 py-1.5 font-mono text-xs transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring {selected === value ? 'border-primary ring-1 ring-primary' : ''}"
+              onclick={() => selectRecent(value)}
+            >
+              {recentSourceLabel(sourceType, value)}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+{/snippet}
 
 {#snippet advancedSection(isGit: boolean)}
   <div>
@@ -1190,19 +1274,20 @@ function selectTemplate(t: { name: string; source: string }) {
 {/snippet}
 
 <Dialog.Root {open} onOpenChange={handleOpenChange}>
-  <Dialog.Content class="{currentStep === 'launch' ? 'sm:max-w-2xl' : 'sm:max-w-4xl'} max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
+  <Dialog.Content onOpenAutoFocus={focusSource} class="{currentStep === 'launch' ? 'sm:max-w-2xl' : 'sm:max-w-4xl'} max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
     <Dialog.Header class="border-b px-6 pt-5 pb-3 text-left">
-      <Dialog.Title class="text-xl font-semibold tracking-tight">Create Workspace</Dialog.Title>
+      <Dialog.Title class="text-xl font-semibold tracking-tight">Create workspace</Dialog.Title>
       <Dialog.Description class="mt-1 text-sm text-muted-foreground">
-        Point at a repository, folder or image.
+        {#if currentStep === "form"}Choose a source and check where it will run.{:else}Follow setup for {resolvedId}.{/if}
       </Dialog.Description>
     </Dialog.Header>
 
     <!-- Step content -->
     <div class="flex-1 overflow-y-auto px-6 pb-6 {currentStep === 'launch' ? 'pt-6' : 'pt-4'}">
       {#if currentStep === "form"}
-        <div class="space-y-5">
+        <div class="space-y-4">
           <ToggleGroup.Root
+            aria-label="Workspace source"
             type="single"
             variant="outline"
             value={sourceType}
@@ -1213,11 +1298,11 @@ function selectTemplate(t: { name: string; source: string }) {
               <ToggleGroup.Item
                 value={source.value}
                 aria-label={source.label}
-                class="h-auto flex-col gap-1 py-3 data-[state=on]:border-primary data-[state=on]:bg-primary/5 data-[state=on]:text-primary"
+                title={source.hint}
+                class="h-auto gap-2 px-2 py-2 data-[state=on]:border-violet-500/60 data-[state=on]:bg-violet-500/10 data-[state=on]:text-violet-800 dark:data-[state=on]:text-violet-300"
               >
-                <source.icon class="h-5 w-5" />
-                <span class="text-sm font-medium">{source.label}</span>
-                <span class="text-xs text-muted-foreground">{source.hint}</span>
+                <source.icon class="hidden size-4 shrink-0 sm:block" />
+                <span class="text-sm font-medium whitespace-normal">{source.label}</span>
               </ToggleGroup.Item>
             {/each}
           </ToggleGroup.Root>
@@ -1232,7 +1317,7 @@ function selectTemplate(t: { name: string; source: string }) {
                   aria-describedby="workspace-repository-help"
                   placeholder="github.com/org/repo"
                   value={repoUrl}
-                  oninput={(e) => (repoUrl = e.currentTarget.value)}
+                  oninput={(e) => (repoUrl = stripCloneCommand(e.currentTarget.value))}
                   onkeydown={createOnEnter}
                   aria-invalid={sourceHasSpaces}
                 />
@@ -1242,15 +1327,17 @@ function selectTemplate(t: { name: string; source: string }) {
                 <p id="workspace-repository-help" class="text-xs text-muted-foreground">Enter a repository URL, or choose a template below.</p>
               </div>
 
-              <div class="space-y-2">
-                <h3 class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Quick Start Templates</h3>
-                <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {@render recentSection("Recent repositories", repoUrl)}
+
+              <div class="space-y-2" data-testid="quick-start">
+                <h3 class="text-xs font-medium text-muted-foreground">Quick Start Templates</h3>
+                <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {#each TEMPLATES as template (template.name)}
                     <button
                       type="button"
                       aria-pressed={repoUrl === template.source}
                       class="flex min-w-0 items-center gap-2 rounded-lg border bg-card p-2 text-left text-sm transition-colors hover:bg-accent/50 {repoUrl === template.source ? 'border-primary ring-1 ring-primary' : ''}"
-                      onclick={() => selectTemplate(template)}
+                      onclick={() => (repoUrl = template.source)}
                     >
                       <LanguageIcon name={template.name} class="h-6 w-6 shrink-0" />
                       <span class="truncate text-xs">{template.name}</span>
@@ -1283,12 +1370,24 @@ function selectTemplate(t: { name: string; source: string }) {
                 </p>
               </div>
 
+              {@render recentSection("Recent folders", localPath)}
+
               {@render advancedSection(false)}
+              {#if open}
+                {#key JSON.stringify([localPath, devcontainerMode, devcontainerValue])}
+                  <WorkspaceStartupPreview
+                    folder={localPath.trim()}
+                    config={devcontainerMode === "path" ? devcontainerValue.trim() : undefined}
+                    available={!!localPath.trim() && (devcontainerMode === "auto" || (devcontainerMode === "path" && !!devcontainerValue.trim()))}
+                  />
+                {/key}
+              {/if}
             </div>
 
           <!-- IMAGE -->
           {:else}
             <div class="space-y-4 pt-2" data-testid="source-panel">
+              {@render recentSection("Recent images", imageRef)}
               <ImagePicker bind:value={imageRef} />
             </div>
           {/if}
@@ -1351,7 +1450,7 @@ function selectTemplate(t: { name: string; source: string }) {
 
           {#if initializedProviders.length !== 1}
             <section aria-labelledby="workspace-provider-title" class="space-y-2">
-              <h2 id="workspace-provider-title" class="font-mono text-xs uppercase tracking-wider text-muted-foreground">Runs on</h2>
+              <h2 id="workspace-provider-title" class="text-sm font-medium">Runs on</h2>
           {#if initializedProviders.length === 0}
             <Alert.Root variant="destructive">
               <AlertCircle class="h-4 w-4" />
@@ -1363,7 +1462,7 @@ function selectTemplate(t: { name: string; source: string }) {
               variant="outline"
               onclick={() => { goto('/providers/add'); open = false }}
             >
-              Add Provider
+              Add provider
             </Button>
           {:else}
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1422,11 +1521,11 @@ function selectTemplate(t: { name: string; source: string }) {
             </Alert.Root>
           {/if}
 
-          <div class="divide-y border-y">
+          <div class="divide-y rounded-lg border px-3">
             <div>
               <button type="button" class="flex w-full items-center justify-between gap-3 py-3 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-expanded={editorOpen} onclick={() => (editorOpen = !editorOpen)}>
                 <span class="font-medium">Editor and agents</span>
-                <span class="flex items-center gap-2 text-muted-foreground">{editorSummary}<ChevronDown class="size-4 {editorOpen ? 'rotate-180' : ''}" aria-hidden="true" /></span>
+                <span class="flex min-w-0 items-center gap-2 text-muted-foreground"><span class="truncate">{editorSummary}</span><ChevronDown class="size-4 shrink-0 {editorOpen ? 'rotate-180' : ''}" aria-hidden="true" /></span>
               </button>
               {#if editorOpen}
                 <div class="space-y-4 pb-4">
@@ -1582,6 +1681,7 @@ function selectTemplate(t: { name: string; source: string }) {
             running={launchRunning || launchConfirmationState === "confirming"}
             error={launchError || undefined}
             friendly={launchError ? friendlyError((jobMatchesAttempt ? launchJob?.failure : undefined) ?? launchFailure) : undefined}
+            hint={(jobMatchesAttempt ? launchJob?.failure?.hint : undefined) ?? launchFailure?.hint}
             confirmationState={launchConfirmationState}
             logError={launchLogError}
             refreshError={launchStatusRefreshError ?? undefined}
@@ -1590,14 +1690,14 @@ function selectTemplate(t: { name: string; source: string }) {
             elapsedMs={launchElapsedMs}
             logsAvailable={outputLines.length > 0}
             logsOpen={showLogs}
-            onToggleLogs={() => (showLogs = !showLogs)}
+            onToggleLogs={toggleLogs}
             onViewOutput={launchRunIdentity.runId ? viewLaunchOutput : undefined}
           />
 
           {#if outputLines.length > 0}
             <div class="space-y-2">
               {#if showLogs}
-                <div class="space-y-2">
+                <div bind:this={logsElement} class="space-y-2">
                   <div class="flex justify-end">
                     <Button
                       variant="outline"
@@ -1652,10 +1752,20 @@ function selectTemplate(t: { name: string; source: string }) {
     {#if currentStep !== "launch"}
       <footer
         aria-label="Workspace creation actions"
-        class="flex shrink-0 justify-between gap-2 border-t bg-popover px-6 py-4"
+        class="shrink-0 border-t bg-popover px-4 py-3 sm:px-6"
       >
-        <Button variant="outline" onclick={() => handleOpenChange(false)}>Cancel</Button>
-        <Button disabled={!canCreate} onclick={create}>Create</Button>
+        <dl aria-label="Launch summary" class="mb-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
+          {#each [{ label: "Workspace ID", value: resolvedId || "Choose a source" }, { label: "Provider", value: selectedProvider || "Choose a provider" }, { label: "Editor", value: selectedIde === "none" ? "None" : ideLabel }, { label: "Agents", value: agentSummary || "None" }] as field (field.label)}
+            <div class="min-w-0">
+              <dt class="text-muted-foreground">{field.label}</dt>
+              <dd class="truncate font-medium" title={field.value}>{field.value}</dd>
+            </div>
+          {/each}
+        </dl>
+        <div class="flex justify-between gap-2">
+          <Button variant="outline" onclick={() => handleOpenChange(false)}>Cancel</Button>
+          <Button disabled={!canCreate} onclick={create}>Create</Button>
+        </div>
       </footer>
     {/if}
   </Dialog.Content>
@@ -1664,7 +1774,8 @@ function selectTemplate(t: { name: string; source: string }) {
 <ConfirmDialog
   bind:open={confirmCancelOpen}
   title="Close workspace creation?"
-  description="Workspace creation will continue in the background. You can monitor it from Task Monitor."
+  description="Creation keeps running in the background. Follow it from the workspace list."
+  variant="default"
   confirmLabel="Close"
   onconfirm={() => {
     open = false

@@ -1,0 +1,8 @@
+{
+  "image": "ghcr.io/devsy-org/test-images/base:ubuntu",
+  "remoteEnv": {
+    "PATH": "/tmp/first:/tmp/second:${containerEnv:PATH}"
+  },
+  "postCreateCommand": "mkdir -p /tmp/first /tmp/second && ln -s /bin/true /tmp/first/devsy-choice && ln -s /bin/false /tmp/second/devsy-choice && command -v devsy-choice > /tmp/setup-choice",
+  "waitFor": "postCreateCommand"
+}

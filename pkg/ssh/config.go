@@ -418,9 +418,9 @@ func GetUser(
 		targetPath,
 		workspaceID+config.SSHHostSuffix,
 		func(line string) string {
-			splitted := strings.Split(strings.ToLower(strings.TrimSpace(line)), " ")
-			if len(splitted) == 2 && splitted[0] == "user" {
-				user = strings.Trim(splitted[1], "\"")
+			directive, value, ok := strings.Cut(strings.TrimSpace(line), " ")
+			if ok && strings.EqualFold(directive, "user") {
+				user = strings.Trim(strings.TrimSpace(value), "\"")
 			}
 
 			return line
@@ -482,6 +482,66 @@ func removeManagedBlock(
 	return writeSSHConfig(targetPath, newFile)
 }
 
+func SetAgentForwarding(
+	workspaceID string,
+	sshConfigPath string,
+	sshConfigIncludePath string,
+	forwardAgent string,
+) error {
+	targetPath, err := resolveConfigTarget(sshConfigPath, sshConfigIncludePath)
+	if err != nil {
+		return err
+	}
+
+	unlock, err := lockConfigFile(targetPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	lines, err := readConfigLines(targetPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("parse ssh config: %w", err)
+	}
+	if !replaceForwardAgent(lines, workspaceID+config.SSHHostSuffix, forwardAgent) {
+		return nil
+	}
+	return writeSSHConfig(targetPath, strings.Join(lines, "\n"))
+}
+
+func resolveConfigTarget(sshConfigPath, sshConfigIncludePath string) (string, error) {
+	path, err := ResolveSSHConfigPath(sshConfigPath)
+	if err != nil {
+		return "", fmt.Errorf("invalid ssh config path: %w", err)
+	}
+	if sshConfigIncludePath != "" {
+		if sshConfigIncludePath, err = ResolveSSHConfigPath(sshConfigIncludePath); err != nil {
+			return "", fmt.Errorf("invalid ssh config include path: %w", err)
+		}
+	}
+	return resolveWriteTarget(path, sshConfigIncludePath)
+}
+
+func replaceForwardAgent(lines []string, host, forwardAgent string) bool {
+	wanted := "  ForwardAgent " + forwardAgent
+	inSection, changed := false, false
+	for i, line := range lines {
+		switch {
+		case isMarkerLine(line, MarkerStartPrefix+host):
+			inSection = true
+		case isMarkerLine(line, MarkerEndPrefix+host):
+			inSection = false
+		case inSection && strings.EqualFold(sshConfigKeyword(line), "ForwardAgent"):
+			changed = changed || strings.TrimRight(line, "\r") != wanted
+			lines[i] = wanted
+		}
+	}
+	return changed
+}
+
 func writeSSHConfig(path, content string) error {
 	err := writeFileAtomic(path, []byte(content))
 	if err != nil {
@@ -535,6 +595,11 @@ func dropManagedBlocks(lines []string, path, host string, policy *blockPolicy) (
 		switch {
 		case isMarkerLine(lines[i], startMarker):
 			end := managedBlockEnd(lines, i, endMarker)
+			if end < 0 {
+				return nil, &BlockOwnershipError{
+					Host: host, File: path, Reason: "has no end marker before the next section",
+				}
+			}
 			if err := policy.claim(path, host, lines[i:end+1]); err != nil {
 				return nil, err
 			}
@@ -549,13 +614,23 @@ func dropManagedBlocks(lines []string, path, host string, policy *blockPolicy) (
 }
 
 func managedBlockEnd(lines []string, start int, endMarker string) int {
+	seenSection := false
 	for i := start + 1; i < len(lines); i++ {
-		if isMarkerLine(lines[i], endMarker) {
+		line := lines[i]
+		switch {
+		case isMarkerLine(line, endMarker):
 			return i
+		case strings.HasPrefix(line, MarkerStartPrefix):
+			return -1
+		case isSSHSectionStart(line):
+			if seenSection {
+				return -1
+			}
+			seenSection = true
 		}
 	}
 
-	return len(lines) - 1
+	return -1
 }
 
 func transformHostSection(path, host string, transform func(line string) string) (string, error) {

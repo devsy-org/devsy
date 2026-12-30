@@ -90,7 +90,7 @@ async function copyRecoveryCommand() {
 <Sheet.Root bind:open>
   <Sheet.Content class="w-full overflow-y-auto p-6 sm:max-w-md">
     <Sheet.Header>
-      <Sheet.Title>Secret Security</Sheet.Title>
+      <Sheet.Title>Secret security</Sheet.Title>
       <Sheet.Description>Protection for shared file-backed secrets across all contexts. Environment variables and keyring-backed secrets are managed separately.</Sheet.Description>
     </Sheet.Header>
     {#if $secretProtectionLoading && !$secretProtectionStatus}<p role="status">Loading security status…</p>{/if}

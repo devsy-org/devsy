@@ -28,10 +28,10 @@ type Reader struct {
 	dir string
 }
 
-// ReaderFilter selects records by session and an optional inclusive time.
 type ReaderFilter struct {
 	Session string
 	Since   *time.Time
+	Until   *time.Time
 }
 
 // OpenReader opens an existing audit directory without changing it.
@@ -191,17 +191,18 @@ func emitReaderRecord(record []byte, filter ReaderFilter, emit func([]byte) erro
 }
 
 func (f ReaderFilter) matches(record []byte) (bool, error) {
-	if f.Session == "" && f.Since == nil {
+	if f.Session == "" && f.Since == nil && f.Until == nil {
 		return true, nil
 	}
 	e, ts, err := decodeReaderRecord(record)
 	if err != nil {
 		return false, err
 	}
-	if f.Session != "" && e.Session != f.Session {
-		return false, nil
-	}
-	return f.Since == nil || !ts.Before(*f.Since), nil
+	return (f.Session == "" || e.Session == f.Session) && f.includesTime(ts), nil
+}
+
+func (f ReaderFilter) includesTime(ts time.Time) bool {
+	return (f.Since == nil || !ts.Before(*f.Since)) && (f.Until == nil || ts.Before(*f.Until))
 }
 
 func decodeReaderRecord(record []byte) (envelope.Envelope, time.Time, error) {

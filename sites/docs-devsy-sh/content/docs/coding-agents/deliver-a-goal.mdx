@@ -1,0 +1,357 @@
+---
+title: "Run a task to the finish"
+sidebar_label: "Run a task to the finish"
+---
+
+Use `devsy agent run` to give a coding agent a goal and wait for a checked
+result. Devsy checks the change in a clean copy and returns a branch and a
+report.
+
+```sh
+devsy agent run --goal 'Show a yearly price of $90 a year on the pricing page' \
+  --agent claude --planner codex \
+  --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
+```
+
+<Callout type="warn" title="Experimental">
+This command is experimental. Its flags, files and output can change between releases. These steps apply to Devsy 1.36.0 and later.
+</Callout>
+
+The project needs a committed `.devsy/delivery.json` file that describes its
+checks. If the project builds a running site, install Chromium or Google Chrome
+on your computer or set `DEVSY_BROWSER` to the browser's program. Projects
+with only tests need no browser.
+
+## Describe how your project is checked
+
+Add `.devsy/delivery.json` to the project and commit it:
+
+```json
+{
+  "build": "npm ci && npm run build",
+  "output": "dist",
+  "test": "npm test",
+  "pages": ["/index.html", "/pricing.html", "/about.html"],
+  "checks": [
+    {"name": "home-loads", "stage": "live", "run": "curl -fsS \"$DEVSY_URL/index.html\" | grep -q 'Welcome'"}
+  ],
+  "protected": ["scripts/"],
+  "askBefore": ["package.json", "migrations/"],
+  "maxChangedLines": 400,
+  "maxMinutes": 60,
+  "maxCostUsd": 5
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `build`, `output` | How to build the site and where the result is. Leave both out for a project with nothing to deploy; it is then judged by `test` alone |
+| `test` | The project's own tests |
+| `pages` | Address paths Devsy photographs before and after, at desktop and phone width, both as a first screen and as the whole page |
+| `checks` | Guards: commands that must pass before and after every change. `DEVSY_URL` is the address of the running version. A check has a `stage`, `live` (against the running version, the default here) or `test` (in the project folder), and its own name |
+| `protected` | Files a change may never touch. A run that changes one stops, and no answer lets it through: make that change yourself. The contract itself and files named in the `test` and `build` commands (such as `test.sh` in `sh test.sh`) are always protected. List here what those commands load, such as a tests folder |
+| `askBefore` | Files a change may touch only after you say yes |
+| `maxChangedLines` | Larger changes stop and wait for you |
+| `maxMinutes`, `maxCostUsd` | The most a run on this project may take or spend. `--max-minutes` and `--max-cost` set the same for one run; the lower value counts |
+| `confirmRelease` | With `--deliver merge`, always wait for your yes before going live. This is already the rule when the project has its own `deploy` commands |
+| `viewports` | Optional picture sizes such as `["1280x1400", "390x844"]`, in place of the four built-in ones |
+| `deploy` | Optional `preview`, `promote`, `rollback` and `remove` commands for your own hosting. Each prints the address |
+
+Devsy reads this file from the branch you start from, never from the change, so
+an agent cannot loosen the rules it is judged by. It is the same file
+[`devsy branch merge`](./land-agent-results) uses.
+
+## Run a task
+
+In the command above:
+
+- `--agent` writes the change. `--planner` is a different agent that turns the
+  goal into checks before any code is written. Both take a built-in name or
+  `name=command`, as in [`devsy agent start`](./background-agents).
+- Instead of a planner you can give the checks yourself:
+
+  ```sh
+  devsy agent run --goal "Show a yearly price on the pricing page" --agent claude \
+    --check 'yearly=curl -fsS "$DEVSY_URL/pricing.html" | grep -q "a year"' \
+    --page /pricing.html
+  ```
+
+- `--page` names a page that should look different afterwards. Every other page
+  in the contract must look the same.
+- The agent works in its own workspace. Build and tests run in a second, clean
+  workspace the agent never saw.
+
+### Check a library or command-line program
+
+For a project with no running site, commit a test command in `.devsy/delivery.json`.
+For example, a Python library might use:
+
+```json
+{"test": "python -m unittest", "protected": ["tests/"]}
+```
+
+Use `--test-check` to check the new behavior in the project folder. For
+example, to add an option to a command-line program:
+
+```sh
+devsy agent run --goal 'List the available formats with --list-formats' \
+  --agent claude --pass-env ANTHROPIC_API_KEY \
+  --test-check 'formats=python -m converter --list-formats | grep -Fx json'
+```
+
+The project's own tests must already pass. Each `--test-check` must fail on
+the base and pass in a clean copy of the change. Repeat the flag for more
+checks. In a task file, set `"stage": "test"` on the check instead. Use
+`--check` for a running site, where `DEVSY_URL` names the preview.
+
+## Keep your key out of the agent's reach
+
+`--key` and `--allow-host` put the writer's and planner's workspaces under a
+[workspace limit](./limit-a-workspace) before the agent starts:
+
+```sh
+devsy agent run --goal 'Show a yearly price on the pricing page' --agent claude \
+  --key anthropic --allow-host registry.npmjs.org \
+  --check 'yearly=curl -fsS "$DEVSY_URL/pricing.html" | grep -q "a year"' \
+  --page /pricing.html
+```
+
+The writer and planner use the key through a proxy and cannot read it. They
+reach that key's API and the hosts you allow. Leave out `--pass-env` for that
+key. In a task file, set `workspace.keys` and `workspace.allowHosts`.
+
+The limit covers the writer's and planner's workspaces only:
+
+- The workspaces that build and test the change hold no key, but they have
+  normal network access and they run code the agent wrote.
+- A workspace's setup runs before its limit starts, with normal network access
+  and no key. Each attempt starts from a fresh copy of the base. From the second
+  attempt on, setup can run code the agent wrote earlier only if the project
+  keeps something between workspaces, such as a named volume.
+- The reviewer command runs on your own computer, outside the limit.
+
+The limit needs a local Docker provider and is not available with
+`--on-this-machine`.
+
+If you set `workspace.devsy` in a task file, use a CLI that supports JSON
+output from `devsy agent wait`. Devsy reads the task that stopped, including
+its question, directly from that wait. If the CLI cannot identify the task
+or return its logs, the run stops rather than assuming the agent succeeded.
+
+## Use a Git address or an existing workspace
+
+In Devsy 1.36.0 and later, add `--source https://git.example.com/team/site.git@main`
+to run the task against a Git address, or `--source my-workspace` to use a
+running workspace. You can also pass a local Git folder. If you omit
+`--source`, Devsy uses the current folder.
+
+For a Git address, Devsy fetches the base when you run the command.
+`--base` overrides `@branch`. If you use neither, Devsy uses the remote's
+default branch. For branch delivery, you can use `@sha256:<full-commit-id>`
+or a pull request ref such as `@pull/42/head` instead of a branch. Append
+`@subpath:<folder>` to limit the writer's changes to that folder. The contract
+and checks still use the repository root.
+
+A source workspace can run on another machine. Devsy takes its checked-out
+commit and leaves uncommitted changes behind. Omit `--base` for a workspace.
+It supports only branch delivery. Use `--context` and `--provider` to find
+the source workspace.
+
+To run project tests and builds separately, set `--check-provider` or `workspace.checkProvider` in the task file. For example, `--workspace-provider writer --check-provider clean` keeps the writer and planner on `writer` and runs the baseline and clean checks on `clean`. Both providers must keep the project folder on this computer. Live checks and deployment commands still run on the host. The record includes the explicit `checkProvider`. Changing it starts a new run instead of reusing the previous evidence. Omit it to use one provider for both roles.
+
+For either source, use `--workspace-context` and `--workspace-provider`
+for the workspaces Devsy starts to write and check the change. In a task file,
+use `workspace.context` and `workspace.provider`. These workspaces refuse host
+access. You cannot use `--on-this-machine` with either source.
+
+Review any deploy commands or live checks from the project or planner.
+Devsy runs those commands on your computer and requires explicit trust for
+the source. To approve it, use
+[`devsy trust add <source>`](../workspaces/workspace-trust#manage-trusted-sources).
+For a workspace, use the source it was created from.
+
+## What Devsy checks
+
+1. The untouched project builds, passes its tests and guards, and has no broken links. Otherwise a failure could not be blamed on the change.
+2. Every goal check **fails** before the change. A check that already passes proves nothing.
+3. The agent finished, changed something, and stayed away from protected files.
+4. Tests pass and the project builds in a clean copy.
+5. The change runs as a preview. Guards and goal checks pass against it, and every link resolves.
+6. Pages the goal names look different at one picture size or more. Every other page looks the same and reads the same, title included.
+
+If a check fails, the attempt is thrown away and the agent tries again from the
+start, told in words what failed. `--attempts` sets how often (default 2).
+
+## The result
+
+| Exit code | Outcome | Meaning |
+| --- | --- | --- |
+| 0 | `delivered` | Every check passed. The change is on the branch `goal/<name>` |
+| 2 | `rejected` | No attempt passed. Nothing was delivered |
+| 3 | `needs_person` | Devsy stopped to ask you something. Run again with `--answer "..."` |
+
+Add `--result-format json` to get the record as JSON, which is also what you get
+when the output is not a terminal. `--name` sets the name; without it the name
+comes from the goal.
+
+Open `<state>/<name>/report.html` for the pictures, the change and every check.
+The state directory is `~/.devsy/goals` by default, or `$DEVSY_HOME/goals` if
+you set `DEVSY_HOME`. Use `--state` to set a different directory.
+
+For a Git address or workspace source, Devsy saves the result in its own
+repository under the state directory. Branch delivery never pushes. If the
+current folder is a clone of the same origin and the branch name is free,
+Devsy also copies the result branch there.
+
+Devsy prints the result repository's path and a `devsy branch merge` command.
+JSON records include `repository` and `mergeCommand`. The command starts
+a shared branch at the checked base if that branch does not already exist
+in the result repository. Change `--into` to use a different shared branch.
+
+Devsy also saves the report files in the result repository under
+`refs/devsy/goals/<name>/evidence`. From that repository, you can push the
+evidence with the branch. Replace `origin` with your Git address if the
+repository has no remote named `origin`:
+
+```sh
+git push origin goal/<name> refs/devsy/goals/<name>/evidence
+```
+
+`devsy agent verify ~/.devsy/goals/<name>` checks that every evidence file the
+record lists still matches. It does not rerun the checks or inspect the live
+site. If a check and its file were both removed from the record, compare with
+the evidence saved in the repository.
+
+If the state folder is gone, verify the saved evidence directly in the local Git repository. For example, to check the goal `pricing` in the current repository:
+
+```sh
+devsy agent verify . --from-git pricing --require-delivered
+```
+
+Devsy reads `refs/devsy/goals/pricing/evidence` once and checks the files in that commit without checking it out. It does not fetch the ref. The result tells you whether the saved record agrees with its evidence, not who created it. Only use evidence refs from a source you trust.
+
+In Desktop, open **Verify** and choose a local Git repository. Desktop lists
+saved goal IDs from local evidence refs in a working copy or a bare repository.
+Select a saved goal or enter a goal ID by hand, even if Desktop cannot list
+any refs. To check for a specific commit, enter its full ID. Then choose
+**Verify evidence**. Selecting a goal does not verify it.
+
+The view separates an evidence mismatch from matching evidence that does not
+meet the delivery requirement. Changing an input clears the result. Listing
+and verifying evidence do not fetch refs or run project commands.
+
+From Devsy 1.39.0, pass `--result-format json` for one verdict with `id`,
+`outcome`, `matches` and `problems`. With the default `auto` format, the verdict
+is also JSON when stdout is piped or redirected. Pass `--result-format text`
+if your script needs the old text output.
+
+Verify exits `0` when the evidence matches and `2` when it finds problems.
+If Devsy cannot read or parse the record, it reports an error on stderr,
+exits nonzero and prints no verdict. Count a change as delivered only when
+`matches` is `true` and `outcome` is `delivered`. Evidence can also match a
+`rejected` or `needs_person` record.
+
+Use `devsy agent verify <folder> --require-delivered` when your script should
+continue only for a delivered change with matching evidence. It exits `3` for
+matching evidence of any other outcome. It does not deploy or recheck the site.
+
+## Hand off a delivery offline
+
+In Desktop, verify a goal in **Verify** with the required full commit. If the
+result is delivered, choose **Save private bundle** and select a new file in the
+save dialog. Devsy checks the delivery against the same commit again before
+saving. It will not overwrite an existing file. Desktop does not upload or open
+the bundle.
+
+To save a bundle from the CLI, use the result repository and the full commit
+you expect:
+
+```sh
+devsy agent bundle . pricing --require-commit "$expected_commit" --output pricing.bundle
+```
+
+The bundle includes reachable Git history and the saved report, logs and pictures. Treat it as private. Check the contents before sharing. On the receiving machine, use a new repository and the commit ID you obtained separately from a trusted source:
+
+```sh
+git init --bare received.git
+git -C received.git fetch --no-tags ../pricing.bundle \
+  refs/heads/goal/pricing:refs/heads/goal/pricing \
+  refs/devsy/goals/pricing/evidence:refs/devsy/goals/pricing/evidence
+devsy agent verify received.git --from-git pricing --require-commit "$expected_commit"
+```
+
+Verification does not establish authorship or rerun the checks. For a SHA-256 repository, initialize the receiving repository with `--object-format=sha256` too.
+
+## When Devsy stops and asks
+
+- Nothing could show that the goal was met, or every goal check already passes. A planner's check that already passes is kept as a guard instead.
+- Every attempt failed only on checks the planner wrote. The check itself may be wrong, so Devsy shows it to you instead of rejecting the work.
+- The untouched project is already broken, or a page looks different every time it loads.
+- The change edits the contract, a protected file, or a file under `askBefore`.
+- The change is larger than `maxChangedLines`.
+- The run reached its time or cost limit. Nothing more is started; run again with a higher limit.
+- Every check passed and the next step is going live (see below).
+- The agent asked a question, or is not signed in.
+- The planner or reviewer is the same agent as the writer.
+
+## Reusing a saved result
+
+When you repeat a goal, Devsy checks the listed evidence before returning
+an existing result or resuming a run that needs release approval. If a file
+changed or is missing, Devsy stops without starting the agent again or
+replacing the record.
+
+Run `devsy agent verify <folder>` to see the problems. Compare the local
+files with the saved evidence in Git. If you want a new attempt, save any
+files you need first, then repeat the original command with `--fresh`.
+
+## Limits on time and money
+
+`--max-minutes` sets a time limit. Devsy gives each agent at most the time left.
+`--max-cost` sets a limit in US dollars. Devsy reads `total_cost_usd` or
+`cost_usd` from agent output and checks the limit after each agent run and
+before delivery. An agent can go over the limit in one run. If it does, Devsy
+stops without delivering the change. The limit only counts reported costs.
+The report says how many runs reported no cost. The record lists what was
+spent under `spent`.
+
+## Before anything goes live
+
+With `--deliver merge`, Devsy waits for your approval if you use a Git address,
+your project has its own `deploy` commands, or you set `confirmRelease`.
+When every check passes, Devsy saves the change as `goal/<name>` and stops
+before moving the base branch or making the change live. Read the report,
+then run:
+
+```sh
+devsy agent run ... --answer release
+```
+
+with the same flags as before. The agent does not run again. With different
+flags, or with `--fresh`, Devsy starts a new run and asks again. If you rerun
+the same command without the answer, Devsy shows the waiting result and
+changes nothing. Devsy builds the approved commit, moves the base branch,
+makes it live, checks the live site and rolls back if a check fails. If the
+base branch or `goal/<name>` changed in between, start over on the new base.
+
+For a Git address, pass `--answer release` on the command line. An answer
+in a task file cannot approve the release. Devsy pushes only the base branch,
+and only if it still points to the commit Devsy checked. A rollback moves the
+branch back only if it still points to the released commit. If the push
+outcome is uncertain, rollback fails, or the release is interrupted, check
+the remote branch and live site before using `--fresh`.
+`--release-without-asking` works with local Git folders only.
+
+Devsy cannot undo everything your hosting commands do. Keep steps such as
+changing a production database out of build and test commands and in
+`deploy.promote`.
+
+## Limits
+
+- Each page is photographed twice before the change to measure how much it differs by itself. Up to 2% is accepted as that page's own noise, and a change may differ by twice the measured noise. A page that differs more by itself is reported as unsteady instead of compared.
+- The workspaces Devsy starts to write and check a change must use a provider that keeps the project folder on your computer, such as local Docker. An existing source workspace can use a remote provider.
+- Workspace IDs include the task name and state directory, so separate `--state` folders do not share active workspaces. If you have workspaces left from an older Devsy version, they keep their old IDs and are not reused or removed by the new run. Check that they are stopped and no other run needs them before deleting them.
+- Sign-in walls, forms and multi-step flows are not checked. Write a check command for them.
+- A planner's check sees the built site, not the source files. A planner that looks for source text can write a check no change will pass.
+- The proof is as good as the checks. Read the planner's checks in the report before you rely on a result.
+- For a local Git folder, `--deliver merge` requires that no worktree has the base branch checked out. Merge delivery is off by default.

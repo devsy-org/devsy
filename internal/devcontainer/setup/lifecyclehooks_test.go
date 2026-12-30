@@ -181,6 +181,38 @@ func (s *LifecycleHookTestSuite) TestRunWithWaitForPostCreate() {
 	assert.Equal(t, PhasePostStart, deferred[0].phase)
 }
 
+func (s *LifecycleHookTestSuite) TestSkipPostCreatePreservesWaitForBoundary() {
+	t := s.T()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+	dir := t.TempDir()
+	result := &config.Result{
+		MergedConfig: &config.MergedDevContainerConfig{
+			PostCreateCommands: []types.LifecycleHook{{"": {"exit 1"}}},
+			PostStartCommands:  []types.LifecycleHook{{"": {"printf ready > started"}}},
+		},
+		ContainerDetails: &config.ContainerDetails{},
+		SubstitutionContext: &config.SubstitutionContext{
+			ContainerWorkspaceFolder: dir,
+		},
+	}
+	currentUser, err := user.Current()
+	s.Require().NoError(err)
+	result.MergedConfig.RemoteUser = currentUser.Username
+	result.MergedConfig.WaitFor = string(PhasePostCreate)
+	result.MergedConfig.UserEnvProbe = "none"
+
+	deferred, err := RunPreAttachHooks(t.Context(), result, PreAttachOptions{
+		Skip: SkipPhases{PostCreate: true},
+	})
+	s.Require().NoError(err)
+	marker := filepath.Join(dir, "started")
+	s.Require().NoFileExists(marker)
+	s.Require().NoError(deferred.Run())
+	s.Require().FileExists(marker)
+}
+
 func (s *LifecycleHookTestSuite) TestRunWithWaitForPostStart() {
 	t := s.T()
 	all := makeTestPhaseHooks()
@@ -271,11 +303,28 @@ func makeTestPhaseHooks() []phaseHook {
 	}
 }
 
+func lifecycleEnvironment(remote map[string]*string, probed map[string]string) map[string]string {
+	merged := &config.MergedDevContainerConfig{}
+	merged.RemoteUser = "vscode"
+	merged.RemoteEnv = remote
+	return config.RemoteEnvironment(&config.Result{MergedConfig: merged}, probed)
+}
+
+func (s *LifecycleHookTestSuite) TestExplicitPathOverridesShellProbe() {
+	const configured = "/first:/second:/usr/bin"
+	const pathKey = "PATH"
+	env := lifecycleEnvironment(
+		map[string]*string{pathKey: new(configured)},
+		map[string]string{pathKey: "/shell:/usr/bin"},
+	)
+	s.Equal(configured, env[pathKey])
+}
+
 func (s *LifecycleHookTestSuite) TestMergeRemoteEnvNilUnsetsKey() {
 	probedEnv := map[string]string{"KEEP": "yes", "DROP": "bye"}
 	remoteEnv := map[string]*string{"DROP": nil}
 
-	result := mergeRemoteEnv(remoteEnv, probedEnv, "vscode")
+	result := lifecycleEnvironment(remoteEnv, probedEnv)
 
 	assert.Equal(s.T(), "yes", result["KEEP"])
 	_, found := result["DROP"]
@@ -286,7 +335,7 @@ func (s *LifecycleHookTestSuite) TestMergeRemoteEnvNonNilOverrides() {
 	probedEnv := map[string]string{"VAR": "old"}
 	remoteEnv := map[string]*string{"VAR": new("new")}
 
-	result := mergeRemoteEnv(remoteEnv, probedEnv, "vscode")
+	result := lifecycleEnvironment(remoteEnv, probedEnv)
 
 	assert.Equal(s.T(), "new", result["VAR"])
 }
@@ -295,7 +344,7 @@ func (s *LifecycleHookTestSuite) TestMergeRemoteEnvNilMissingKeyNoop() {
 	probedEnv := map[string]string{"OTHER": "val"}
 	remoteEnv := map[string]*string{"ABSENT": nil}
 
-	result := mergeRemoteEnv(remoteEnv, probedEnv, "vscode")
+	result := lifecycleEnvironment(remoteEnv, probedEnv)
 
 	assert.Equal(s.T(), "val", result["OTHER"])
 	_, found := result["ABSENT"]
@@ -309,7 +358,7 @@ func (s *LifecycleHookTestSuite) TestMergeRemoteEnvNilPATHRemoves() {
 	}
 	remoteEnv := map[string]*string{"PATH": nil}
 
-	result := mergeRemoteEnv(remoteEnv, probedEnv, "vscode")
+	result := lifecycleEnvironment(remoteEnv, probedEnv)
 
 	_, found := result["PATH"]
 	assert.False(s.T(), found, "nil PATH should remove PATH")

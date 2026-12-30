@@ -20,6 +20,7 @@ type envelope struct {
 	ContainerID           string `json:"containerId"`
 	RemoteUser            string `json:"remoteUser"`
 	RemoteWorkspaceFolder string `json:"remoteWorkspaceFolder"`
+	RunID                 string `json:"runId"`
 }
 
 type envelopeFilter struct {

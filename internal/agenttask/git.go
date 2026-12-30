@@ -140,6 +140,20 @@ func (s Store) DiffStat(ctx context.Context, name string, out io.Writer) error {
 }
 
 func (s Store) Discard(ctx context.Context, name string) (*State, error) {
+	return s.discard(ctx, name, "")
+}
+
+func (s Store) DiscardReviewed(ctx context.Context, name, reviewID string) (*State, error) {
+	if strings.TrimSpace(reviewID) == "" {
+		return nil, errors.New("a review ID is required for guarded discard")
+	}
+	if err := ValidName(name); err != nil {
+		return nil, err
+	}
+	return s.discard(ctx, name, reviewID)
+}
+
+func (s Store) discard(ctx context.Context, name, reviewID string) (*State, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return nil, err
@@ -149,21 +163,36 @@ func (s Store) Discard(ctx context.Context, name string) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := discardable(state); err != nil || state.Discarded {
+	if err := discardable(state); err != nil {
 		return state, err
 	}
-	r := repo{dir: state.Dir}
-	after, err := r.snapshot(ctx, s.taskDir(state.Name))
+	result := taskSnapshot{state: state}
+	if state.Discarded {
+		return state, result.checkReview(reviewID)
+	}
+	result.tree, err = (repo{dir: state.Dir}).snapshot(ctx, s.taskDir(state.Name))
 	if err != nil {
 		return nil, err
 	}
-	if err := r.keepRef(ctx, state, after); err != nil {
+	if err := result.checkReview(reviewID); err != nil {
 		return nil, err
 	}
-	if err := r.restore(ctx, state); err != nil {
+	return s.finishDiscard(ctx, result)
+}
+
+func (s Store) finishDiscard(ctx context.Context, result taskSnapshot) (*State, error) {
+	state := result.state
+	r := repo{dir: state.Dir}
+	if err := r.keepRef(ctx, state, result.tree); err != nil {
+		return nil, err
+	}
+	if err := r.restore(ctx, result, s.taskDir(state.Name)); err != nil {
 		return nil, fmt.Errorf("return the folder to its starting point: %w", err)
 	}
 	state.Discarded = true
+	if state.Status == StatusWaiting {
+		withdrawQuestion(state)
+	}
 	state.Files, state.Added, state.Removed = 0, 0, 0
 	return state, s.save(state)
 }
@@ -196,43 +225,63 @@ func discardable(state *State) error {
 	return nil
 }
 
-func (r repo) restore(ctx context.Context, state *State) error {
-	steps := [][]string{
-		{"add", "-A", "."},
-		{"read-tree", "-u", "--reset", state.BaseTree},
+func (r repo) restore(ctx context.Context, result taskSnapshot, scratch string) error {
+	index := filepath.Join(scratch, "restore-index")
+	defer func() { _ = os.Remove(index) }()
+	env := []string{"GIT_INDEX_FILE=" + index}
+	state := result.state
+	if err := r.run(ctx, env, io.Discard, "read-tree", result.tree); err != nil {
+		return err
 	}
-	if state.BaseHead != "" {
-		if r.head(ctx) != state.BaseHead {
-			steps = append(steps, []string{"reset", "-q", "--soft", state.BaseHead})
-		}
-		steps = append(steps, []string{"reset", "-q"})
+	if err := r.run(ctx, env, io.Discard, "update-index", "--refresh"); err != nil {
+		return errors.Join(errStaleReview, err)
 	}
-	for _, step := range steps {
-		if err := r.run(ctx, nil, io.Discard, step...); err != nil {
+	if err := r.run(
+		ctx,
+		env,
+		io.Discard,
+		"read-tree",
+		"-m",
+		"-u",
+		result.tree,
+		state.BaseTree,
+	); err != nil {
+		return errors.Join(errStaleReview, err)
+	}
+	if state.BaseHead == "" {
+		return r.run(ctx, nil, io.Discard, "read-tree", state.BaseTree)
+	}
+	if r.head(ctx) != state.BaseHead {
+		if err := r.run(ctx, nil, io.Discard, "reset", "-q", "--soft", state.BaseHead); err != nil {
 			return err
 		}
 	}
-	return nil
+	return r.run(ctx, nil, io.Discard, "reset", "-q")
 }
 
-func (s Store) Keep(ctx context.Context, name, branch string) (*State, error) {
+func (s Store) Keep(ctx context.Context, name string, opts KeepOptions) (*State, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	state, err := s.Resolve(name)
+	result, err := s.snapshotForKeep(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := keepable(state); err != nil {
+	if err := result.checkReview(opts.ReviewID); err != nil {
 		return nil, err
 	}
+	return s.recordResult(ctx, result, opts.Branch)
+}
+
+func (s Store) recordResult(
+	ctx context.Context,
+	result taskSnapshot,
+	branch string,
+) (*State, error) {
+	state, after := result.state, result.tree
 	r := repo{dir: state.Dir}
-	after, err := r.snapshot(ctx, s.taskDir(state.Name))
-	if err != nil {
-		return nil, err
-	}
 	if r.alreadyKept(ctx, state, branch, after) {
 		return state, nil
 	}

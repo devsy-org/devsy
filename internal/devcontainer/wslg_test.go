@@ -207,12 +207,10 @@ func (s *WSLgSuite) TestV2InvocationLabelRoundTripAndTeardown() {
 	}
 	s.Require().
 		NoError(recordComposeInvocation(composeInvocationRecord{Path: override, Service: "dev", Invocation: invocation}))
-	project, err := compose.LoadDockerComposeProjectWithEnv(
-		context.Background(),
-		[]string{base, override},
-		nil,
-		r.wslgSnapshot.Environment(),
-	)
+	project, err := compose.LoadProject(s.T().Context(), compose.ProjectLoadOptions{
+		Files:   []string{base, override},
+		WSLgEnv: r.wslgSnapshot.Environment(),
+	})
 	s.Require().NoError(err)
 	value := project.Services["dev"].Labels[composeInvocationLabel]
 	var actual composeInvocation
@@ -284,12 +282,10 @@ func (s *WSLgSuite) TestContainerEnvSurvivesComposeInterpolation() {
 	s.Require().NoError(err)
 	path := filepath.Join(s.T().TempDir(), "compose.yaml")
 	s.Require().NoError(os.WriteFile(path, data, 0o600))
-	loaded, err := compose.LoadDockerComposeProjectWithEnv(
-		context.Background(),
-		[]string{path},
-		nil,
-		r.wslgSnapshot.Environment(),
-	)
+	loaded, err := compose.LoadProject(s.T().Context(), compose.ProjectLoadOptions{
+		Files:   []string{path},
+		WSLgEnv: r.wslgSnapshot.Environment(),
+	})
 	s.Require().NoError(err)
 	s.Equal(env["DISPLAY"], *loaded.Services["dev"].Environment["DISPLAY"])
 	s.Equal(":0$literal$$dollars", env["DISPLAY"], "do not mutate merged configuration")

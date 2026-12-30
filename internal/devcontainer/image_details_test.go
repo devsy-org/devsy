@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
@@ -328,6 +329,7 @@ func TestImageDetailsRunOptionsPrecedence(t *testing.T) {
 	require.Equal(t, "yes", options.Env["INHERITED"])
 	require.Equal(t, "a=b", options.Env["EXPANDED"])
 	require.Equal(t, "/bin/sh", options.Entrypoint)
+	require.Equal(t, "explicit", options.Env["FROM"])
 	require.True(t, options.ImageEntrypoint)
 	require.Equal(
 		t,
@@ -343,6 +345,53 @@ func TestImageDetailsRunOptionsPrecedence(t *testing.T) {
 	require.Equal(t, "metadata-container", options.User)
 	require.Equal(t, "metadata-user", options.RemoteUser)
 	require.Equal(t, "metadata", options.Env["FROM"])
+}
+
+func TestSingleOverlayMountPrecedenceAfterLabelReload(t *testing.T) {
+	ctx := t.Context()
+	r := newTestRunner(&mockDriver{})
+	imageConfig := config.ImageDetailsConfig{Labels: map[string]string{
+		metadata.ImageMetadataLabel: `[{"devsyOverlay":true,"remoteUser":"image-user","mounts":[
+			"type=volume,source=image-cache,target=/cache",
+			"type=volume,source=image-tools,target=/tools"
+		]}]`,
+	}}
+	r.imageBackend = &separateImages{details: &config.ImageDetails{Config: imageConfig}}
+	base := &config.DevContainerConfig{Image: overlayImageField}
+	base.RemoteUser = "project-user"
+	base.Mounts = []*config.Mount{
+		{Type: mountTypeVolume, Source: "project-tools", Target: "/tools"},
+		{Type: mountTypeVolume, Source: "project-cache", Target: testOverlayMountTarget},
+	}
+	winner := &config.Mount{
+		Type: mountTypeVolume, Source: testOverlayMountSource, Target: testOverlayMountTarget,
+	}
+	overlay := &config.DevContainerConfig{}
+	overlay.RemoteUser = "overlay-user"
+	overlay.Mounts = []*config.Mount{
+		{Type: mountTypeVolume, Source: "earlier-overlay-cache", Target: testOverlayMountTarget},
+		winner,
+	}
+	parsed := &config.SubstitutedConfig{Config: base, Raw: base, Overlay: overlay}
+	sub := &config.SubstitutionContext{}
+	merged, options := detailsTestRunOptions(t, r, parsed, sub)
+	want := []*config.Mount{base.Mounts[0], winner}
+	require.ElementsMatch(t, want, options.Mounts)
+	require.Equal(t, base.RemoteUser, merged.RemoteUser)
+
+	labels := make(map[string]string, len(options.Labels))
+	for _, label := range options.Labels {
+		key, value, _ := strings.Cut(label, "=")
+		labels[key] = value
+	}
+	details := &config.ContainerDetails{Config: config.ContainerDetailsConfig{Labels: labels}}
+	parsed.Overlay = nil
+	reloaded, err := r.mergeExistingContainerConfig(ctx, details, &resolveParams{
+		parsedConfig: parsed, substitutionContext: sub,
+	})
+	require.NoError(t, err)
+	require.ElementsMatch(t, want, reloaded.Mounts)
+	require.Equal(t, base.RemoteUser, reloaded.RemoteUser)
 }
 
 func detailsTestRunOptions(

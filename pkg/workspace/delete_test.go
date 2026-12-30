@@ -128,6 +128,32 @@ func (c *preResolvedDeleteClient) Delete(context.Context, client.DeleteOptions) 
 	return nil
 }
 
+func TestDeleteImportedWorkspaceRespectsLifecycleLock(t *testing.T) {
+	isolateByUIDHome(t)
+	ws := &provider.Workspace{ID: chosen, Context: testDefaultContext, Imported: true}
+	saveWorkspace(t, ws)
+	locked := &semaphoreDeleteClient{
+		slot:     make(chan struct{}, 1),
+		acquired: make(chan struct{}),
+	}
+	locked.workspaceID = ws.ID
+	locked.config = ws
+	require.NoError(t, locked.Lock(t.Context()))
+	defer locked.Unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := Delete(ctx, DeleteOptions{
+		DevsyConfig: &config.Config{DefaultContext: ws.Context},
+		Client:      locked,
+		quiescer:    testQuiescer(func(context.Context, string) error { return nil }),
+	})
+
+	_, loadErr := provider.LoadWorkspaceConfig(ws.Context, ws.ID)
+	require.NoError(t, loadErr, "delete unlinked a locked workspace")
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 func TestDeleteQuiescesPersistedUpTaskBeforeDeleting(t *testing.T) {
 	setupTestPathManager(t)
 

@@ -22,6 +22,7 @@ func main() {
 		stageCmd(),
 		verifyCmd(),
 		compressCmd(),
+		checksumsCmd(),
 		verifyMacBundleCmd(),
 		verifyLinuxDesktopCmd(),
 		verifyLinuxPackagesCmd(),

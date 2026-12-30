@@ -294,7 +294,7 @@ type composeInvocation struct {
 	WSLg      *wslgReplay `json:"wslg,omitempty"`
 }
 
-type composeTeardownInvocation struct {
+type savedComposeInvocation struct {
 	Args    []string
 	WSLgEnv map[string]string
 }
@@ -302,7 +302,7 @@ type composeTeardownInvocation struct {
 func (r *runner) composeTeardownArgs(
 	ctx context.Context,
 	projectName string,
-) (*composeTeardownInvocation, error) {
+) (*savedComposeInvocation, error) {
 	details, err := r.driver.FindDevContainer(ctx, r.id)
 	if err != nil {
 		return nil, err
@@ -312,13 +312,13 @@ func (r *runner) composeTeardownArgs(
 		return invocation, err
 	}
 	args, err := r.legacyComposeTeardownArgs(ctx, projectName)
-	return &composeTeardownInvocation{Args: args}, err
+	return &savedComposeInvocation{Args: args}, err
 }
 
 func persistedComposeInvocationArgs(
 	details *config.ContainerDetails,
 	projectName string,
-) (*composeTeardownInvocation, bool, error) {
+) (*savedComposeInvocation, bool, error) {
 	if details == nil || details.Config.Labels[pkgconfig.ComposeProjectLabel] != projectName {
 		return nil, false, nil
 	}
@@ -334,7 +334,7 @@ func persistedComposeInvocationArgs(
 		return nil, true, err
 	}
 	args := append([]string{composeProjectDirFlag, invocation.Directory}, invocation.Args...)
-	result := &composeTeardownInvocation{Args: args}
+	result := &savedComposeInvocation{Args: args}
 	if invocation.WSLg != nil {
 		result.WSLgEnv = invocation.WSLg.Environment
 	}

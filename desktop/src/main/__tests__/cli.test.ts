@@ -4,12 +4,20 @@ import { EventEmitter } from "node:events"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Readable } from "node:stream"
+import { ipcMain } from "electron"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { AgentTaskMonitor } from "../agent-tasks.js"
 import { CliRunner } from "../cli.js"
+import { registerAgentTaskIpc } from "../ipc/agents.js"
+import { DaemonState } from "../state.js"
+import { WorkspaceJobs } from "../workspace-jobs.js"
+
+vi.mock("electron", () => ({ ipcMain: { handle: vi.fn() } }))
 
 const analyticsId = vi.hoisted(() => ({ value: "test-id" }))
 vi.mock("../analytics.js", () => ({
   getAnalyticsDistinctId: () => analyticsId.value,
+  trackEvent: vi.fn(),
 }))
 
 type ExecCb = (
@@ -59,11 +67,24 @@ vi.mock("node:child_process", async (importOriginal) => {
 
 describe("CliRunner", () => {
   let cli: CliRunner
+  let state: DaemonState
+  let jobs: WorkspaceJobs
+
+  function registerAgentTasks() {
+    registerAgentTaskIpc(
+      cli,
+      { refresh: async () => {} } as AgentTaskMonitor,
+      state,
+      jobs,
+    )
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
     analyticsId.value = "test-id"
     cli = new CliRunner("/usr/local/bin/devsy")
+    state = new DaemonState()
+    jobs = new WorkspaceJobs()
   })
 
   async function spawnedEnv(
@@ -446,6 +467,230 @@ describe("CliRunner", () => {
     expect(args).toContain("text")
     expect(args.filter((arg) => arg === "--result-format")).toHaveLength(1)
     expect(args.filter((arg) => arg === "--log-format")).toHaveLength(1)
+  })
+
+  it("passes a dash-prefixed agent answer verbatim as the final positional argument", async () => {
+    const mockExecFile = vi.mocked(execFile) as unknown as ReturnType<
+      typeof vi.fn
+    >
+    mockExecFile.mockImplementation(
+      (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+        callback(null, { stdout: "", stderr: "" }),
+    )
+    registerAgentTasks()
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === "agent_task_answer")?.[1]
+    const text = `--log-format=text  ${"x".repeat(301)}`
+    await handler?.({} as never, {
+      workspace: "api",
+      name: "health",
+      questionId: "question",
+      text,
+    })
+
+    const args = mockExecFile.mock.calls[0][1] as string[]
+    const separator = args.indexOf("--")
+    expect(args.slice(separator)).toEqual(["--", "api", text])
+    expect(args.slice(0, separator)).toEqual(
+      expect.arrayContaining([
+        "--name=health",
+        "--question-id=question",
+        "--log-format",
+        "--log-level",
+      ]),
+    )
+  })
+
+  const guardedRequest = {
+    workspace: "api",
+    name: "health",
+    agent: "custom=my-agent",
+    task: "Add health",
+    setup: {
+      context: "profile",
+      workspaceUid: "workspace-1",
+      runId: "11111111-1111-4111-8111-111111111111",
+    },
+  }
+  const runningWorkspace = {
+    id: "api",
+    uid: "workspace-1",
+    context: "profile",
+    status: "Running",
+  }
+
+  function invokeAgentStart(request: unknown) {
+    registerAgentTasks()
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === "agent_task_start")?.[1]
+    if (!handler) throw new Error("Agent start is unavailable")
+    return handler({} as never, request)
+  }
+
+  it.each([
+    {
+      name: "an invalid run",
+      setup: { ...guardedRequest.setup, runId: "latest" },
+    },
+    {
+      name: "a missing UID",
+      setup: { ...guardedRequest.setup, workspaceUid: undefined },
+    },
+    {
+      name: "a changed UID",
+      workspace: { ...runningWorkspace, uid: "replacement" },
+    },
+    { name: "a different active context", active: "other" },
+    {
+      name: "a different workspace context",
+      workspace: { ...runningWorkspace, context: "other" },
+    },
+    {
+      name: "stale status",
+      workspace: { ...runningWorkspace, statusError: "Status unavailable" },
+    },
+    {
+      name: "a stopped workspace",
+      workspace: { ...runningWorkspace, status: "Stopped" },
+    },
+    { name: "a pending operation", pending: true },
+  ])(
+    "does not launch with $name",
+    async ({ setup, workspace, active, pending }) => {
+      state.updateContexts([], active ?? "profile")
+      state.updateWorkspaces([workspace ?? runningWorkspace])
+      if (pending) jobs.start("api", "rebuilding", "rebuild")
+      await expect(
+        invokeAgentStart({
+          ...guardedRequest,
+          setup: setup ?? guardedRequest.setup,
+        }),
+      ).rejects.toThrow()
+      expect(execFile).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { name: "accepted", refused: false, guarded: true },
+    { name: "refused", refused: true, guarded: true },
+    { name: "unguarded", refused: false, guarded: false },
+  ])(
+    "starts exactly once for a $name request",
+    async ({ refused, guarded }) => {
+      const exec = vi.mocked(execFile) as unknown as ReturnType<typeof vi.fn>
+      exec.mockImplementation(
+        (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+          callback(refused ? new Error("Required setup did not pass") : null, {
+            stdout: "",
+            stderr: "",
+          }),
+      )
+      state.updateContexts([], "profile")
+      state.updateWorkspaces([runningWorkspace])
+      const start = invokeAgentStart({
+        ...guardedRequest,
+        setup: guarded ? guardedRequest.setup : undefined,
+      })
+      if (refused) await expect(start).rejects.toThrow()
+      else await start
+      expect(exec).toHaveBeenCalledTimes(1)
+      const args = exec.mock.calls[0][1] as string[]
+      expect(args).toContain("--waiting-exit=3")
+      expect(args.filter((arg) => arg.startsWith("--require-setup"))).toEqual(
+        guarded ? [`--require-setup=${guardedRequest.setup.runId}`] : [],
+      )
+      const index = args.indexOf("--context")
+      expect(index === -1 ? undefined : args[index + 1]).toBe(
+        guarded ? "profile" : undefined,
+      )
+    },
+  )
+
+  it.each(["keep", "discard"])(
+    "requires a review id and forwards it to %s",
+    async (verb) => {
+      const mock = vi.mocked(execFile) as unknown as ReturnType<typeof vi.fn>
+      mock.mockImplementation(
+        (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+          callback(null, { stdout: "{}", stderr: "" }),
+      )
+      registerAgentTasks()
+      const handler = vi
+        .mocked(ipcMain.handle)
+        .mock.calls.find(([channel]) => channel === `agent_task_${verb}`)?.[1]
+      await expect(
+        handler?.({} as never, { workspace: "api", name: "review" }),
+      ).rejects.toThrow("Review")
+      expect(mock).not.toHaveBeenCalled()
+      await handler?.({} as never, {
+        workspace: "api",
+        name: "review",
+        reviewId: "snapshot",
+      })
+      expect(mock.mock.calls[0][1]).toEqual(
+        expect.arrayContaining([
+          "agent",
+          verb,
+          "api",
+          "review",
+          "--review-id=snapshot",
+        ]),
+      )
+    },
+  )
+
+  it("does not retry discard without a review id when the helper rejects it", async () => {
+    const mock = vi.mocked(execFile) as unknown as ReturnType<typeof vi.fn>
+    mock.mockImplementation(
+      (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+        callback(new Error("unknown flag: --review-id") as never, {
+          stdout: "",
+          stderr: "unknown flag",
+        }),
+    )
+    registerAgentTasks()
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === "agent_task_discard")?.[1]
+    await expect(
+      handler?.({} as never, {
+        workspace: "api",
+        name: "review",
+        reviewId: "snapshot",
+      }),
+    ).rejects.toThrow()
+    expect(mock).toHaveBeenCalledTimes(1)
+    expect(mock.mock.calls[0][1]).toContain("--review-id=snapshot")
+  })
+
+  it("requests a structured agent review", async () => {
+    const mock = vi.mocked(execFile) as unknown as ReturnType<typeof vi.fn>
+    mock.mockImplementation(
+      (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+        callback(null, {
+          stdout: '{"state":{},"id":"snapshot","diff":"change"}',
+          stderr: "",
+        }),
+    )
+    registerAgentTasks()
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === "agent_task_review")?.[1]
+    expect(
+      await handler?.({} as never, { workspace: "api", name: "review" }),
+    ).toMatchObject({ id: "snapshot", diff: "change" })
+    expect(mock.mock.calls[0][1]).toEqual(
+      expect.arrayContaining([
+        "agent",
+        "review",
+        "api",
+        "review",
+        "--result-format",
+        "json",
+      ]),
+    )
   })
 
   it("rejects non-JSON result formats on run before executing", async () => {

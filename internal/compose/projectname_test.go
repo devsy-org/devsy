@@ -17,50 +17,6 @@ func writeTestFile(t *testing.T, dir, name, content string) string {
 	return path
 }
 
-func TestProjectNameFromEnvFiles(t *testing.T) {
-	dir := t.TempDir()
-	first := writeTestFile(t, dir, "a.env", "COMPOSE_PROJECT_NAME=first\nOTHER=1\n")
-	second := writeTestFile(t, dir, "b.env", "COMPOSE_PROJECT_NAME=second\n")
-	none := writeTestFile(t, dir, "none.env", "OTHER=1\n")
-	set := writeTestFile(t, dir, "set.env", "COMPOSE_PROJECT_NAME=found\n")
-	emptyA := writeTestFile(t, dir, "empty-a.env", "OTHER=1\n")
-	emptyB := writeTestFile(t, dir, "empty-b.env", "FOO=bar\n")
-
-	cases := []struct {
-		name    string
-		files   []string
-		want    string
-		wantErr bool
-	}{
-		{name: "first non-empty value in order", files: []string{first, second}, want: "first"},
-		{name: "skips files without the variable", files: []string{none, set}, want: "found"},
-		{name: "empty when none define it", files: []string{emptyA, emptyB}, want: ""},
-		{
-			name:  "skips missing files without error",
-			files: []string{filepath.Join(dir, "nope.env")},
-			want:  "",
-		},
-		{name: "empty input returns empty", files: nil, want: ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := ProjectNameFromEnvFiles(tc.files)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatal("want error, got nil")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got != tc.want {
-				t.Errorf("got %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestComposeFilesDeclareName(t *testing.T) {
 	dir := t.TempDir()
 	single := writeTestFile(t, dir, "single.yml", "name: myapp\nservices: {}\n")

@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	gitenv "github.com/devsy-org/devsy/internal/git"
 )
 
 const killGrace = 5 * time.Second
@@ -34,6 +37,7 @@ type command struct {
 	run     string
 	logPath string
 	timeout time.Duration
+	stdout  io.Writer
 }
 
 func writeLog(path, header string, output []byte) error {
@@ -46,21 +50,7 @@ func writeLog(path, header string, output []byte) error {
 	return writeEvidence(path, append([]byte(header), output...))
 }
 
-var gitLocation = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX",
-}
-
-func CleanEnv() []string {
-	var kept []string
-	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		if !slices.Contains(gitLocation, name) {
-			kept = append(kept, entry)
-		}
-	}
-	return kept
-}
+func cleanEnv() []string { return gitenv.WithoutLocationEnv(os.Environ()) }
 
 func runShell(parent context.Context, c command) (result, error) {
 	ctx, cancel := context.WithTimeout(parent, c.timeout)
@@ -68,11 +58,14 @@ func runShell(parent context.Context, c command) (result, error) {
 	//nolint:gosec // running project and agent commands is the job
 	cmd := exec.CommandContext(ctx, "sh", "-c", c.run)
 	cmd.Dir = c.dir
-	cmd.Env = append(CleanEnv(), c.env...)
+	cmd.Env = append(cleanEnv(), c.env...)
 	cmd.WaitDelay = killGrace
 	ownProcessGroup(cmd)
 	var buf bytes.Buffer
-	cmd.Stdout = &buf
+	cmd.Stdout = c.stdout
+	if cmd.Stdout == nil {
+		cmd.Stdout = &buf
+	}
 	cmd.Stderr = &buf
 	err := cmd.Run()
 	res := result{Output: buf.String()}
@@ -103,28 +96,63 @@ func gitEnv(ctx context.Context, dir string, env []string, args ...string) (stri
 	return strings.TrimSpace(out), err
 }
 
+func gitTransport(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	cmd := isolatedGitCommand(ctx, dir, env, args...)
+	out, err := cmd.Output()
+	if err != nil {
+		return string(out), fmt.Errorf("git transport failed: %w", err)
+	}
+	return string(out), nil
+}
+
 func gitRaw(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // git with arguments built here
-	cmd.Dir = dir
-	cmd.Env = append(
-		CleanEnv(),
-		"GIT_CONFIG_COUNT=1",
-		"GIT_CONFIG_KEY_0=safe.directory",
-		"GIT_CONFIG_VALUE_0=*",
-	)
+	return gitOutput(gitCommand(ctx, dir, env, args...))
+}
+
+func isolatedGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	out, err := gitOutput(isolatedGitCommand(ctx, dir, env, args...))
+	return strings.TrimSpace(out), err
+}
+
+func isolatedGitCommand(ctx context.Context, dir string, env []string, args ...string) *exec.Cmd {
+	cmd := gitCommand(ctx, dir, nil, append([]string{
+		"-c", "safe.directory=*", "-c", "core.hooksPath=" + os.DevNull,
+		"-c", "core.fsmonitor=false", "-c", "http.followRedirects=false",
+	}, args...)...)
+	cmd.Env = slices.DeleteFunc(cmd.Env, func(entry string) bool {
+		return strings.HasPrefix(entry, "GIT_")
+	})
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
 	cmd.Env = append(cmd.Env, env...)
+	return cmd
+}
+
+func gitOutput(cmd *exec.Cmd) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf(
 			"git %s: %w: %s",
-			strings.Join(args, " "),
+			strings.Join(cmd.Args[1:], " "),
 			err,
 			strings.TrimSpace(stderr.String()),
 		)
 	}
 	return stdout.String(), nil
+}
+
+func gitCommand(ctx context.Context, dir string, env []string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // git with arguments built here
+	cmd.Dir = dir
+	cmd.Env = append(
+		cleanEnv(),
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=safe.directory",
+		"GIT_CONFIG_VALUE_0=*",
+	)
+	cmd.Env = append(cmd.Env, env...)
+	return cmd
 }
 
 func hashFile(path string) (string, error) {
@@ -140,23 +168,19 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func copyTree(src, dst string) error {
-	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+func copyRoot(src fs.FS, dst string) error {
+	return fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel)
+		target := filepath.Join(dst, filepath.FromSlash(name))
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o750)
 		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		data, err := os.ReadFile(path) //nolint:gosec // a file of the build output being copied
+		data, err := fs.ReadFile(src, name)
 		if err != nil {
 			return err
 		}
