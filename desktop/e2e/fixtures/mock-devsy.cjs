@@ -688,6 +688,27 @@ const SETUP_RUNS = {
     captureState: "partial",
   },
 }
+const SETUP_STARTS = path.join(os.tmpdir(), "devsy-mock-setup-starts.jsonl")
+const SETUP_PASSED = "66666666-6666-4666-8666-666666666666"
+const SETUP_DEFERRED_FAILURE = "77777777-7777-4777-8777-777777777777"
+if (fs.existsSync(SETUP_STARTS)) {
+  SETUP_RUNS[SETUP_PASSED] = {
+    runId: SETUP_PASSED,
+    context: "default",
+    workspaceUid: "ws-001",
+    workspaceIdAtStart: "test-workspace",
+    command: "up",
+    createdAt: "2026-10-28T10:00:00Z",
+    commandState: "succeeded",
+    captureState: "complete",
+  }
+  SETUP_RUNS[SETUP_DEFERRED_FAILURE] = {
+    ...SETUP_RUNS[SETUP_PASSED],
+    runId: SETUP_DEFERRED_FAILURE,
+    createdAt: "2026-10-31T10:00:00Z",
+    captureState: "partial",
+  }
+}
 const SETUP_PRODUCER = "b0000000-0000-4000-8000-000000000001"
 const SETUP_INV = "a1111111-0000-4000-8000-000000000001"
 
@@ -701,6 +722,9 @@ function setupRecords(runId) {
     time: "2026-10-30T10:00:01Z",
     ...patch,
   })
+  if (runId === SETUP_PASSED) {
+    return [rec({ kind: "invocation", invocationId: SETUP_INV, hook: "postCreateCommand", phase: "lifecycle", state: "succeeded", exitCode: 0 })]
+  }
   return [
     rec({ kind: "invocation", invocationId: SETUP_INV, hook: "postCreateCommand", phase: "lifecycle", state: "running" }),
     rec({ kind: "output", invocationId: SETUP_INV, stream: "stdout", text: "npm install\n", bytes: 12 }),
@@ -1377,6 +1401,25 @@ if (cmd === "agent" && rawArgs[1] === "compare") {
 }
 
 if (cmd === "agent") {
+  if (rawArgs[1] === "start" && fs.existsSync(SETUP_STARTS)) {
+    const workspace = rawArgs[2]
+    const setupFlag = rawArgs.find((arg) => arg.startsWith("--require-setup="))
+    const runId = setupFlag?.slice("--require-setup=".length) ?? null
+    fs.appendFileSync(SETUP_STARTS, `${JSON.stringify({ workspace, context: variableContext, runId })}\n`)
+    const run = SETUP_RUNS[runId]
+    const target = state.workspaces.find((entry) => entry.id === workspace && entry.context === variableContext)
+    if (setupFlag && (!run || !target || run.workspaceUid !== target.uid || run.context !== variableContext || runId !== SETUP_PASSED)) {
+      process.stderr.write(`${JSON.stringify({
+        schemaVersion: 1,
+        kind: "error",
+        outcome: "error",
+        code: "UNKNOWN",
+        message: "Required setup run did not pass: a setup hook failed",
+      })}\n`)
+      process.exitCode = 1
+      return
+    }
+  }
   require("./mock-agent.cjs")(rawArgs.slice(1), out)
   return
 }
