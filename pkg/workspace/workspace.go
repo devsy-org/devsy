@@ -52,6 +52,7 @@ type ResolveParams struct {
 	IDEOptions           []string
 	Args                 []string
 	DesiredID            string
+	CreateOnly           bool
 	DesiredMachine       string
 	ProviderUserOptions  []string
 	ReconfigureProvider  bool
@@ -328,6 +329,11 @@ func resolveWorkspace(
 	devsyConfig *config.Config,
 	params ResolveParams,
 ) (resolvedWorkspace, error) {
+	if params.CreateOnly && (params.DesiredID == "" || len(params.Args) == 0) {
+		return resolvedWorkspace{}, errors.New(
+			"creating a new workspace requires an explicit ID and source",
+		)
+	}
 	if err := resolveWorkspaceSSHPaths(&params); err != nil {
 		return resolvedWorkspace{}, err
 	}
@@ -336,28 +342,20 @@ func resolveWorkspace(
 	}
 
 	isLocalPath, name := file.IsLocalDir(params.Args[0])
-	workspaceID := ToID(name)
+	workspaceID := cmp.Or(params.DesiredID, ToID(name))
 
-	unlock, err := lockWorkspaceCreation(
-		ctx, devsyConfig.DefaultContext, cmp.Or(params.DesiredID, workspaceID),
-	)
+	unlock, err := lockWorkspaceCreation(ctx, devsyConfig.DefaultContext, workspaceID)
 	if err != nil {
 		return resolvedWorkspace{}, err
 	}
 	defer unlock()
 
-	if params.DesiredID != "" {
-		if Exists(
-			ctx,
-			devsyConfig,
-			LookupOptions{ID: params.DesiredID, Owner: params.Owner},
-		) != "" {
-			log.Debugf("workspace id already exists: desiredID=%s", params.DesiredID)
-			return reuseWorkspace(devsyConfig, params.DesiredID, params)
+	lookup := LookupOptions{ID: workspaceID, Owner: params.Owner}
+	if params.CreateOnly {
+		if err := requireUnusedID(ctx, devsyConfig, lookup); err != nil {
+			return resolvedWorkspace{}, err
 		}
-		workspaceID = params.DesiredID
-	} else if Exists(ctx, devsyConfig, LookupOptions{ID: workspaceID, Owner: params.Owner}) != "" {
-		log.Debugf("workspace already exists: workspaceID=%s", workspaceID)
+	} else if Exists(ctx, devsyConfig, lookup) != "" {
 		return reuseWorkspace(devsyConfig, workspaceID, params)
 	}
 

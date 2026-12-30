@@ -44,6 +44,38 @@ func TestPrepareClient_WorkspaceCreatedByConcurrentUpNotDeletedOnError(t *testin
 	require.False(t, client.deleted, "workspace created by another up must not be deleted")
 }
 
+func TestPrepareClientCreateOnlyRefusesConcurrentOwner(t *testing.T) {
+	setupUpTestHome(t)
+	client := newFailingProjectWorkspace(t)
+	cmd := &UpCmd{
+		GlobalFlags: &flags.GlobalFlags{}, createOnly: true,
+		resolveWorkspace: func(
+			_ context.Context, _ *config.Config, params workspace.ResolveParams,
+		) (client2.BaseWorkspaceClient, error) {
+			require.True(t, params.CreateOnly)
+			client.config.ID, client.config.UID = params.DesiredID, "other-owner"
+			return client, nil
+		},
+	}
+	cmd.ID = testFreshID
+	_, err := cmd.prepareClient(t.Context(), testConfig(), []string{t.TempDir()})
+	require.ErrorContains(t, err, "already exists")
+	require.False(t, client.deleted)
+	require.False(t, cmd.createdWorkspace)
+}
+
+func TestCreateOnlyRequiresExplicitIDAndGeneratedUID(t *testing.T) {
+	for _, args := range [][]string{{}, {"--id", testFreshID}} {
+		global := &flags.GlobalFlags{}
+		if len(args) > 0 {
+			global.UID = "other-owner"
+		}
+		cmd := NewUpCmd(global)
+		cmd.SetArgs(append(args, "--create-only", t.TempDir()))
+		require.ErrorContains(t, cmd.Execute(), "--create-only requires")
+	}
+}
+
 // recordingDeleteClient records the context state seen by Delete.
 type recordingDeleteClient struct {
 	fakeWorkspaceClient

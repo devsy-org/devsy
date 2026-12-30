@@ -21,6 +21,7 @@ commands:
     use: bool "true"
   provider list: {}
   workspace up:
+    create-only: bool "false"
     detach: bool "false"
     id: string ""
     source: string ""

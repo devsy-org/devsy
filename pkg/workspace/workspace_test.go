@@ -249,6 +249,29 @@ func setupRelativeSSHWorkspace(t *testing.T) *config.Config {
 	}
 }
 
+func TestResolveCreateOnlyRefusesExistingRecordBeforeOverrides(t *testing.T) {
+	cfg := setupRelativeSSHWorkspace(t)
+	ws := &providerpkg.Workspace{
+		ID:      testWorkspaceID,
+		Context: testDefaultContext,
+		UID:     "first-owner",
+	}
+	require.NoError(t, providerpkg.SaveWorkspaceConfig(ws))
+	params := ResolveParams{
+		Args: []string{t.TempDir()}, DesiredID: ws.ID, CreateOnly: true,
+		DevContainerImage: testDevContainerImage, ChangeLastUsed: true,
+	}
+	_, err := Resolve(t.Context(), cfg, params)
+	require.ErrorContains(t, err, "already exists")
+	saved, err := providerpkg.LoadWorkspaceConfig(testDefaultContext, ws.ID)
+	require.NoError(t, err)
+	require.Equal(t, ws.UID, saved.UID)
+	require.Empty(t, saved.DevContainerImage)
+	params.Args = nil
+	_, err = Resolve(t.Context(), cfg, params)
+	require.ErrorContains(t, err, "explicit ID and source")
+}
+
 func TestResolveWorkspaceConfig_GeneratesUIDWhenEmpty(t *testing.T) {
 	provider := &ProviderWithOptions{Config: &providerpkg.ProviderConfig{Name: testProviderName}}
 	devsyConfig := &config.Config{DefaultContext: testDefaultContext}

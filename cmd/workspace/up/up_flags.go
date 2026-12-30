@@ -192,6 +192,12 @@ func (cmd *UpCmd) registerWorkspaceIdentityFlags(upCmd *cobra.Command) {
 	flags.Add(
 		upCmd,
 		flags.String(&cmd.ID, names.ID, "", "ID for the workspace"),
+		flags.Bool(
+			&cmd.createOnly,
+			"create-only",
+			false,
+			"Require a new workspace with an unused explicit ID",
+		),
 		flags.String(
 			&cmd.DisplayName,
 			names.DisplayName,

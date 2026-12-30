@@ -65,6 +65,22 @@ var _ = ginkgo.Describe(
 			caller.delete(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
+		ginkgo.It("creates once and refuses to reuse the workspace", func(ctx context.Context) {
+			args := []string{
+				"workspace", "up", project, "--create-only", "--id", caller.workspace,
+				"--ide-launch", "skip", "--ssh-config", caller.sshConfig, "--no-status",
+			}
+			first := lastObject(caller.succeed(ctx, args...))
+			gomega.Expect(first["outcome"]).To(gomega.Equal("success"))
+			caller.succeed(ctx, "workspace", "stop", caller.workspace)
+			for _, extra := range [][]string{nil, {"--detach"}} {
+				refused := caller.run(ctx, append(args, extra...)...)
+				gomega.Expect(refused.exit).NotTo(gomega.BeZero())
+				gomega.Expect(refused.stderr).To(gomega.ContainSubstring("already exists"))
+				caller.expectState(ctx, "Stopped")
+			}
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
 		ginkgo.It("streams workspace changes", func(ctx context.Context) {
 			caller.create(ctx, project)
 			caller.watch(ctx)
