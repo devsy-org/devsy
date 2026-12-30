@@ -37,6 +37,7 @@ type command struct {
 	run     string
 	logPath string
 	timeout time.Duration
+	stdout  io.Writer
 }
 
 func writeLog(path, header string, output []byte) error {
@@ -61,7 +62,10 @@ func runShell(parent context.Context, c command) (result, error) {
 	cmd.WaitDelay = killGrace
 	ownProcessGroup(cmd)
 	var buf bytes.Buffer
-	cmd.Stdout = &buf
+	cmd.Stdout = c.stdout
+	if cmd.Stdout == nil {
+		cmd.Stdout = &buf
+	}
 	cmd.Stderr = &buf
 	err := cmd.Run()
 	res := result{Output: buf.String()}

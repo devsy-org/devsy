@@ -56,13 +56,21 @@ case "$operation" in
         sh -c "${2#*=}" >"$state/stand-in.log" 2>&1 || code=$?
         printf '%s\n' "$code" >"$state/stand-in.exit"
         ;;
-    'agent wait') exit "$(cat "$state/stand-in.exit")" ;;
-    'agent logs') cat "$state/stand-in.log" ;;
-    'agent status')
+    'agent wait')
         code=$(cat "$state/stand-in.exit")
         status="done"
-        if [ "$code" -eq 10 ]; then status=waiting; elif [ "$code" -ne 0 ]; then status=failed; fi
-        printf '[{"name":"attempt-1","status":"%s","exitCode":%s}]\n' "$status" "$code"
+        question=""
+        if [ "$code" -eq 10 ]; then
+            status=waiting
+            question=',"question":"Which format?"'
+        elif [ "$code" -ne 0 ]; then
+            status=failed
+        fi
+        printf 'waiting for %s\n' "$2" >&2
+        printf '{"workspace":"%s","name":"%s","status":"%s","exitCode":%s%s}\n' \
+            "$1" "$2" "$status" "$code" "$question"
+        test "$code" -eq 0
         ;;
+    'agent logs') cat "$state/stand-in.log" ;;
     *) exit 64 ;;
 esac

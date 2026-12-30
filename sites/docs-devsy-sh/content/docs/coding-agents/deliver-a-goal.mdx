@@ -133,6 +133,11 @@ The limit covers the writer's and planner's workspaces only:
 The limit needs a local Docker provider and is not available with
 `--on-this-machine`.
 
+If you set `workspace.devsy` in a task file, use a CLI that supports JSON
+output from `devsy agent wait`. Devsy reads the task that stopped, including
+its question, directly from that wait. If the CLI cannot identify the task
+or return its logs, the run stops rather than assuming the agent succeeded.
+
 ## Use a Git address or an existing workspace
 
 In Devsy 1.36.0 and later, add `--source https://git.example.com/team/site.git@main`
