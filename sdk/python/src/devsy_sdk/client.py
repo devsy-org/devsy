@@ -14,6 +14,7 @@ from typing import IO, Any, Literal, NoReturn
 from ._inbox import AgentInboxGroup, AgentInboxResult, inbox_args, parse_agent_inbox
 from ._process import Input, Invocation, Outcome, Sink, Stdout, last_envelope, run
 from ._setup import SetupVerdict, parse_setup_verdict, setup_status_args
+from ._startup_plan import StartupPlan, parse_startup_plan, startup_plan_args
 from ._tar import Received, pack
 from .errors import DevsyError, ErrorCode, ExitError
 
@@ -329,6 +330,12 @@ class Client:
         out = self._call(["workspace", "status", name], timeout)
         state: State = json.loads(out)["state"]
         return state
+
+    def workspace_startup_plan(
+        self, folder: str, *, config: str | None = None, timeout: float | None = None
+    ) -> StartupPlan:
+        out = self._call(startup_plan_args(folder, config), timeout)
+        return parse_startup_plan(out)
 
     def setup_status(
         self,

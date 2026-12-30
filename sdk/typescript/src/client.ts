@@ -22,6 +22,12 @@ import {
   type SetupVerdict,
   setupStatusArgs,
 } from "./setup.ts"
+import {
+  parseStartupPlan,
+  type StartupPlan,
+  startupPlanArgs,
+  type WorkspaceStartupPlanOptions,
+} from "./startup-plan.ts"
 import { pack, type Received, receive } from "./tar.ts"
 
 export interface ClientOptions {
@@ -440,6 +446,17 @@ export class Client {
       signal: call.signal,
     })
     return (JSON.parse(out) as { state: State }).state
+  }
+
+  async workspaceStartupPlan(
+    folder: string,
+    options: WorkspaceStartupPlanOptions = {},
+  ): Promise<StartupPlan> {
+    const out = await this.invoke({
+      args: startupPlanArgs(folder, options.config),
+      signal: options.signal,
+    })
+    return parseStartupPlan(out)
   }
 
   async setupStatus(

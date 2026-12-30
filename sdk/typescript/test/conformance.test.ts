@@ -23,6 +23,7 @@ interface Input {
   source?: string
   provider?: string
   devcontainer?: string
+  config?: string
   machineProfile?: string
   env?: Record<string, string>
   expiresAfterSeconds?: number
@@ -120,6 +121,8 @@ function comparisonCandidates(comparison: Comparison) {
 }
 
 const operations = {
+  workspaceStartupPlan: (client, { folder = "", config }) =>
+    client.workspaceStartupPlan(folder, { config }),
   agentInbox: (client, { workspace, group }) =>
     client.agentInbox({ workspace, group }),
   compareMatrix: (
@@ -251,6 +254,7 @@ const cases = [
   ...(await readCases("setup-status.json")),
   ...(await readCases("agent-setup.json")),
   ...(await readCases("inbox-cases.json")),
+  ...(await readCases("startup-plan-cases.json")),
   ...(await readCases("discard-cases.json")),
   ...(await readCases("matrix.json")),
   ...(await readCases("fork-cases.json")),
