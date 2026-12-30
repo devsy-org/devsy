@@ -272,7 +272,78 @@ func (s Store) Keep(ctx context.Context, name string, opts KeepOptions) (*State,
 	if err := result.checkReview(opts.ReviewID); err != nil {
 		return nil, err
 	}
+	own, err := (repo{dir: result.state.Dir}).ownChanges(ctx, result, s.taskDir(result.state.Name))
+	switch {
+	case errors.Is(err, errBuildsOnUncommitted) && opts.Branch == "":
+	case err != nil:
+		return nil, err
+	default:
+		result.tree = own
+	}
 	return s.recordResult(ctx, result, opts.Branch)
+}
+
+var errBuildsOnUncommitted = errors.New(
+	"the agent changed work you had not committed before the task started, " +
+		"so a branch would include it; the changes are still in the folder: " +
+		"keep without a branch, or commit them yourself",
+)
+
+func (r repo) ownChanges(
+	ctx context.Context,
+	result taskSnapshot,
+	scratch string,
+) (string, error) {
+	state := result.state
+	root, err := r.output(ctx, nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	top := repo{dir: root}
+	start := []string{"read-tree", "--empty"}
+	if state.BaseHead != "" {
+		head, err := top.output(ctx, nil, "rev-parse", "--verify", state.BaseHead+"^{tree}")
+		if err != nil {
+			return "", err
+		}
+		if head == state.BaseTree {
+			return result.tree, nil
+		}
+		start = []string{"read-tree", state.BaseHead}
+	}
+	index := filepath.Join(scratch, "keep-index")
+	defer func() { _ = os.Remove(index) }()
+	env := []string{"GIT_INDEX_FILE=" + index}
+	if err := top.run(ctx, env, io.Discard, start...); err != nil {
+		return "", err
+	}
+	if err := top.apply(ctx, index, [2]string{state.BaseTree, result.tree}); err != nil {
+		return "", err
+	}
+	return top.output(ctx, env, "write-tree")
+}
+
+func (r repo) apply(ctx context.Context, index string, trees [2]string) error {
+	env := []string{"GIT_INDEX_FILE=" + index}
+	var changes bytes.Buffer
+	if err := r.run(ctx, nil, &changes, "diff-tree", "-r", "-p", "--binary", "--full-index",
+		trees[0], trees[1]); err != nil {
+		return err
+	}
+	if changes.Len() == 0 {
+		return nil
+	}
+	patch := index + ".patch"
+	defer func() { _ = os.Remove(patch) }()
+	if err := os.WriteFile(patch, changes.Bytes(), fileMode); err != nil {
+		return err
+	}
+	args := []string{"apply", "--cached", "--whitespace=nowarn"}
+	if r.run(ctx, env, io.Discard, append(args, patch)...) != nil &&
+		r.run(ctx, env, io.Discard, append(args, "--3way", patch)...) != nil {
+		return errBuildsOnUncommitted
+	}
+	return nil
 }
 
 func (s Store) recordResult(
