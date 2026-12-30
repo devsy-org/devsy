@@ -19,6 +19,7 @@ import (
 
 const (
 	fixName     = "fix"
+	askName     = "ask"
 	otherName   = "other"
 	teamContext = "team"
 )
@@ -167,7 +168,7 @@ func TestStatusTableSaysWhatToDoNext(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, c.print(&out, []View{
 		{Workspace: "ws", State: &agenttask.State{
-			Name:       "ask",
+			Name:       askName,
 			Status:     agenttask.StatusWaiting,
 			Question:   "which way?",
 			QuestionID: "ask-1",
@@ -238,7 +239,7 @@ func TestStatusRetainsEarlierQuestionsWithoutSuggestingUnguardedAnswers(t *testi
 		{
 			Workspace: "ws",
 			State: &agenttask.State{
-				Name:       "ask",
+				Name:       askName,
 				Status:     agenttask.StatusWaiting,
 				QuestionID: "q2",
 			},

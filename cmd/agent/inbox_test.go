@@ -26,7 +26,7 @@ func TestInboxShowsOlderQuestionsButNotOlderChanges(t *testing.T) {
 			State:     &agenttask.State{Name: "old", Status: agenttask.StatusDone, Files: 2},
 		},
 		{Workspace: firstWorkspace, State: &agenttask.State{
-			Name: "ask", Status: agenttask.StatusWaiting, Question: inboxQuestion, Turn: 2,
+			Name: askName, Status: agenttask.StatusWaiting, Question: inboxQuestion, Turn: 2,
 			QuestionID: "q2", Options: []string{"first", "second"}, Command: "not for display",
 		}},
 		{Workspace: secondWorkspace, Unreachable: "no connection"},
