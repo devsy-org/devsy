@@ -1,17 +1,59 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte"
-import { describe, expect, it, vi } from "vitest"
+import "@testing-library/jest-dom/vitest"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/svelte"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-const mocks = vi.hoisted(() => ({ pick: vi.fn(), invoke: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  pick: vi.fn(),
+  discover: vi.fn(),
+  verify: vi.fn(),
+}))
 vi.mock("$lib/ipc/commands.js", () => ({ openDirectoryDialog: mocks.pick }))
-vi.mock("$lib/ipc/bridge.js", () => ({ invoke: mocks.invoke }))
+vi.mock("$lib/ipc/bridge.js", () => ({
+  invoke: (channel: string, args: unknown) =>
+    channel === "evidence_discover" ? mocks.discover(args) : mocks.verify(args),
+}))
 
 import EvidencePage from "./EvidencePage.svelte"
 
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+})
+
 describe("evidence page", () => {
+  it("ignores a late discovery after changing repositories and keeps manual entry", async () => {
+    const pending = Promise.withResolvers<{ goalIds: string[] }>()
+    mocks.pick.mockResolvedValueOnce("/first").mockResolvedValueOnce("/other")
+    mocks.discover
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ goalIds: [] })
+    render(EvidencePage)
+    const choose = screen.getByRole("button", { name: "Choose repository" })
+    const goal = screen.getByLabelText("Goal ID")
+    await fireEvent.click(choose)
+    await screen.findByText(/Looking for local evidence/)
+    await fireEvent.input(goal, { target: { value: "first-manual" } })
+    await fireEvent.click(choose)
+    await screen.findByText(/No saved evidence refs found/)
+    expect(goal).toHaveValue("")
+    await fireEvent.input(goal, { target: { value: "other-manual" } })
+    pending.resolve({ goalIds: ["old"] })
+    await pending.promise
+    expect(screen.queryByLabelText("Saved goal")).not.toBeInTheDocument()
+    expect(goal).toHaveValue("other-manual")
+  })
+
   it("clears the verdict on edits and ignores a stale response", async () => {
     mocks.pick.mockResolvedValue("/repo")
+    mocks.discover.mockResolvedValue({ goalIds: [] })
     const pending = Promise.withResolvers<unknown>()
-    mocks.invoke.mockReturnValue(pending.promise)
+    mocks.verify.mockReturnValue(pending.promise)
     render(EvidencePage)
     await fireEvent.click(
       screen.getByRole("button", { name: "Choose repository" }),
@@ -29,7 +71,7 @@ describe("evidence page", () => {
     await waitFor(() =>
       expect(screen.queryByText("Evidence matches · Delivered")).toBeNull(),
     )
-    mocks.invoke.mockResolvedValue({
+    mocks.verify.mockResolvedValue({
       status: "delivered",
       outcome: "delivered",
       problems: [],
@@ -55,6 +97,7 @@ describe("evidence page", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Choose repository" }),
     )
+    await screen.findByText("/other")
     expect(screen.queryByText("Evidence matches · Delivered")).toBeNull()
   })
 })
