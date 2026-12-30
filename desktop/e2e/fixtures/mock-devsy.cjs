@@ -135,6 +135,7 @@ function saveState(state, deletedTaskIds = []) {
 const state = loadState()
 
 const rawArgs = process.argv.slice(2)
+if (process.env.MOCK_TERMINAL_DESTINATIONS === "1" && rawArgs[0] === "--log-level=error") rawArgs.shift()
 // Context is a global flag and can precede the root command.
 const contextIndex = rawArgs.indexOf("--context")
 const variableContext = contextIndex >= 0 ? rawArgs[contextIndex + 1] : "default"
@@ -304,13 +305,19 @@ function emitDiagnostics(logLevel) {
 // so handlers behave identically whether invoked as `<verb> ...` (root
 // shortcut) or `workspace <verb> ...` (canonical form).
 function handleList() {
-  out(state.workspaces)
+  out(process.env.MOCK_TERMINAL_DESTINATIONS === "1"
+    ? state.workspaces.map(({ status, terminalStatusUnavailable, ...workspace }) => workspace)
+    : state.workspaces)
 }
 
 function handleStatus(args) {
   const { positional } = parseArgs(args)
   const target = positional[0]
   const ws = state.workspaces.find((w) => w.id === target)
+  if (ws?.terminalStatusUnavailable) {
+    process.stderr.write("fixture workspace status unavailable\n")
+    process.exit(1)
+  }
   if (ws) {
     out({ state: ws.status })
   } else {
@@ -318,7 +325,15 @@ function handleStatus(args) {
   }
 }
 
-function handleSsh() {
+function handleSsh(args) {
+  if (process.env.MOCK_TERMINAL_DESTINATIONS === "1") {
+    const { positional } = parseArgs(args)
+    const target = positional[0]
+    fs.appendFileSync(path.join(os.tmpdir(), "fixture-terminal-launches"), `${target} (${variableContext})\n`)
+    process.stdout.write(`Fixture connected to ${target} (${variableContext})\n`)
+    process.stdin.resume()
+    return
+  }
   process.exit(0)
 }
 
@@ -1627,8 +1642,8 @@ switch (cmd) {
     switch (sub) {
       case "list":
         out([
-          { name: "default", default: true },
-          { name: "staging", default: false },
+          { name: "default", default: state.terminalContext !== "staging" },
+          { name: "staging", default: state.terminalContext === "staging" },
         ])
         break
       case "get":

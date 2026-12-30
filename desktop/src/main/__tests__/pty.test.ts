@@ -119,12 +119,18 @@ describe("PtyManager", () => {
       spawnPty,
     })
 
-    const sessionId = manager.createSshSession(
+    const sessionId = manager.createSshSession("workspace-id", 80, 24, {
+      diagnosticLogPath: "/logs/ssh-diagnostics.log",
+      context: "staging",
+    })
+    expect(spawnPty.mock.calls[0]?.[1]).toEqual([
+      "--log-level=error",
+      "workspace",
+      "ssh",
       "workspace-id",
-      80,
-      24,
-      "/logs/ssh-diagnostics.log",
-    )
+      "--context",
+      "staging",
+    ])
 
     const options = vi.mocked(spawnPty).mock.calls[0]?.[2] as {
       env: Record<string, string>

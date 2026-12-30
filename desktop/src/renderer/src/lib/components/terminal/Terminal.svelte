@@ -213,8 +213,10 @@ onMount(async () => {
     // Register exit listener BEFORE async imports to avoid losing early exit events.
     // The PTY process may exit during the import window; without this, the event is lost
     // and the terminal appears open but is dead.
+    let exited = false
     const unlistenExit = await onTerminalExit((sid, exitCode, signal) => {
       if (sid === sessionId) {
+        exited = true
         const exit = getTerminalInstance(sessionId)?.onExit ?? onExit
         exit?.(exitCode, signal)
       }
@@ -257,6 +259,11 @@ onMount(async () => {
       import("@xterm/addon-web-links"),
     ])
     await import("@xterm/xterm/css/xterm.css")
+    if (!containerEl || exited) {
+      unlistenExit()
+      unlistenOutput()
+      return
+    }
 
     const host = document.createElement("div")
     host.className = "h-full w-full"

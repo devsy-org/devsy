@@ -840,6 +840,24 @@ describe("workspace status stream", () => {
     vi.useRealTimers()
   })
 
+  it("marks the last known running state stale when a status poll fails", async () => {
+    const { watcher, cli } = makeWatcher(
+      async () => ({}),
+      [{ id: "app", context: "default", status: "Running" }],
+      async () => '{"state":"Running"}',
+    )
+    cli.runRaw.mockRejectedValueOnce(new Error("runtime offline"))
+    await watcher.refreshWorkspaceStatuses()
+    expect(watcher.workspaceSnapshot().workspaces[0]).toMatchObject({
+      status: "Running",
+      statusError: "runtime offline",
+    })
+    await watcher.refreshWorkspaceStatuses()
+    expect(
+      watcher.workspaceSnapshot().workspaces[0].statusError,
+    ).toBeUndefined()
+  })
+
   it("ignores streamed status for the same ID in another context", async () => {
     vi.useFakeTimers()
     const stdout = new PassThrough()

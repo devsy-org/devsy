@@ -1,10 +1,12 @@
 import { derived, writable } from "svelte/store"
+import type { WorkspaceDestination } from "$shared/terminal-destination.js"
 
 export interface TerminalSession {
   id: string
   label: string
   type: "shell" | "ssh"
   workspaceId?: string
+  destination?: WorkspaceDestination
 }
 
 export const terminals = writable<TerminalSession[]>([])

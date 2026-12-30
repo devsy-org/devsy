@@ -17,7 +17,7 @@ test.skip(process.platform !== "linux", "types into a POSIX shell")
 test.beforeAll(async () => {
   ;({ app, page } = await launchApp())
   await page.click('[data-sidebar="sidebar"] a[href="#/terminals"]')
-  await page.getByRole("button", { name: "New Shell", exact: true }).click()
+  await page.getByRole("button", { name: "Local shell", exact: true }).click()
   await page.locator(".xterm-screen").waitFor()
   await page.locator(".xterm-helper-textarea").focus()
   await page.keyboard.type("printf 'needle %s\\n' one two https://devsy.sh\n")
@@ -110,7 +110,11 @@ test("opens web links outside the app", async () => {
 })
 
 test("closes the terminal that exited, not the one in view", async () => {
-  await page.getByRole("button", { name: "New shell", exact: true }).click()
+  await page.getByRole("button", { name: "New terminal" }).click()
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Local shell" })
+    .click()
   await expect(page.getByRole("tab")).toHaveCount(2)
   const gate = join(tmpdir(), `devsy-terminal-exit-${Date.now()}`)
   await page.locator(".xterm-helper-textarea:visible").focus()

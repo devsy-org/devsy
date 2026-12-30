@@ -11,6 +11,7 @@ import type { ProviderJobs } from "../provider-jobs.js"
 import type { PtyManager } from "../pty.js"
 import type { SettingsService } from "../settings-service.js"
 import type { DaemonState } from "../state.js"
+import type { WorkspaceSnapshot } from "../watcher.js"
 import type { WorkspaceJobs } from "../workspace-jobs.js"
 
 export interface IpcDependencies {
@@ -23,7 +24,7 @@ export interface IpcDependencies {
   getMainWindow: () => BrowserWindow | null
   providerJobs: ProviderJobs
   workspaceJobs: WorkspaceJobs
-  workspaceSnapshot?: () => unknown
+  workspaceSnapshot?: () => WorkspaceSnapshot | undefined
   refreshWorkspaces?: () => Promise<void>
   reloadState?: () => Promise<void>
   onRendererReady?: (sender: Electron.WebContents) => void
