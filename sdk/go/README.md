@@ -68,6 +68,12 @@ answers its question, `AgentDiff` shows what it changed and `AgentKeep` keeps th
 result, with `Branch` also as a git branch in your local repository, ready for
 `devsy branch merge`.
 
+To require a particular setup run, set `Setup: &devsy.AgentSetupOptions{RunID: runID, Timeout: 30 * time.Second}`
+in `AgentStartOptions`. Omit `Setup` for the previous unguarded behavior. The
+optional `time.Duration` must be a nonnegative whole number of milliseconds. Zero checks once. Use an exact
+run ID, not `latest`, and a CLI and workspace helper that support the setup gate.
+Failures, including an old helper or refused setup, are returned without retrying.
+
 `AgentTask.Turn` is the observed turn number and `AgentTask.ExitCode` is the
 agent process exit code. Both are `*int` and are `nil` when the CLI does not
 report them. Check `Status` before acting. A task can still need an answer
