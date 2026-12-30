@@ -616,40 +616,28 @@ func TestMergeLifestyleHooks_MultipleFeatures(t *testing.T) {
 }
 
 func TestMergeConfigurationEnvironmentPrecedence(t *testing.T) {
-	imageRemote := "image"
-	projectRemote := "project"
-	imageContainer := &ImageMetadata{
+	const shared = "SHARED_CONTAINER"
+	imageValue, projectValue := "image", testProjectName
+	image := &ImageMetadata{
 		RemoteEnv: map[string]*string{
-			"SHARED_REMOTE": &imageRemote,
-			"IMAGE_REMOTE":  &imageRemote,
-			"UNSET_REMOTE":  &imageRemote,
+			"SHARED_REMOTE": &imageValue,
+			"IMAGE_REMOTE":  &imageValue,
+			"UNSET_REMOTE":  &imageValue,
 		},
-		NonComposeBase: NonComposeBase{ContainerEnv: map[string]string{
-			"SHARED_CONTAINER": "image",
-			"IMAGE_CONTAINER":  "image",
-		}},
+		ContainerEnv: map[string]string{shared: imageValue, "IMAGE_CONTAINER": imageValue},
 	}
 	project := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{RemoteEnv: map[string]*string{
-			"SHARED_REMOTE": &projectRemote,
-			"UNSET_REMOTE":  nil,
-		}},
-		NonComposeBase: NonComposeBase{ContainerEnv: map[string]string{
-			"SHARED_CONTAINER":  "project",
-			"PROJECT_CONTAINER": "project",
-		}},
+		RemoteEnv:    map[string]*string{"SHARED_REMOTE": &projectValue, "UNSET_REMOTE": nil},
+		ContainerEnv: map[string]string{shared: projectValue, "PROJECT_CONTAINER": projectValue},
 	}
-
-	merged, err := MergeConfiguration(project, []*ImageMetadata{imageContainer})
+	merged, err := MergeConfiguration(project, []*ImageMetadata{image})
 	require.NoError(t, err)
-	require.Equal(t, "project", *merged.RemoteEnv["SHARED_REMOTE"])
-	require.Equal(t, "image", *merged.RemoteEnv["IMAGE_REMOTE"])
+	require.Equal(t, projectValue, *merged.RemoteEnv["SHARED_REMOTE"])
+	require.Equal(t, imageValue, *merged.RemoteEnv["IMAGE_REMOTE"])
 	require.Contains(t, merged.RemoteEnv, "UNSET_REMOTE")
 	require.Nil(t, merged.RemoteEnv["UNSET_REMOTE"])
 	require.Equal(t, map[string]string{
-		"SHARED_CONTAINER":  "project",
-		"IMAGE_CONTAINER":   "image",
-		"PROJECT_CONTAINER": "project",
+		shared: projectValue, "IMAGE_CONTAINER": imageValue, "PROJECT_CONTAINER": projectValue,
 	}, merged.ContainerEnv)
 }
 
@@ -667,15 +655,16 @@ func TestEnvironmentLayersAndOverlay(t *testing.T) {
 	require.Equal(t, "later", merged.ContainerEnv["SOURCE"])
 	require.Equal(t, "later", *merged.RemoteEnv["SOURCE"])
 
-	project.ContainerEnv = layer("project").ContainerEnv
-	project.RemoteEnv = layer("project").RemoteEnv
+	configured := layer(testProjectName)
+	project.ContainerEnv = configured.ContainerEnv
+	project.RemoteEnv = configured.RemoteEnv
 	overlay := layer("overlay")
 	overlay.Overlay = true
 	merged, err = MergeConfiguration(project, append([]*ImageMetadata{overlay}, base...))
 	require.NoError(t, err)
 	require.Equal(t, "overlay", merged.ContainerEnv["SOURCE"])
 	require.Equal(t, "overlay", *merged.RemoteEnv["SOURCE"])
-	require.Equal(t, "project", project.ContainerEnv["SOURCE"])
+	require.Equal(t, testProjectName, project.ContainerEnv["SOURCE"])
 }
 
 func TestMergeConfigurationLastMountForTargetWins(t *testing.T) {
