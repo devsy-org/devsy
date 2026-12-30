@@ -1,0 +1,665 @@
+[
+  {
+    "name": "setup status can use the run ID from create",
+    "operation": "create",
+    "input": {
+      "name": "ws",
+      "source": "https://example.com/repo"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace not found\"}\n",
+        "exit": 75
+      },
+      {
+        "stdout": "{\"kind\":\"result\",\"outcome\":\"success\",\"containerId\":\"c1\",\"remoteUser\":\"vscode\",\"remoteWorkspaceFolder\":\"/workspaces/ws\",\"runId\":\"11111111-1111-4111-8111-111111111111\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ],
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "up",
+        "--ide=none",
+        "--ssh-configure=false",
+        "--id=ws",
+        "--require-trust",
+        "--",
+        "https://example.com/repo"
+      ]
+    ],
+    "result": {
+      "name": "ws",
+      "containerId": "c1",
+      "user": "vscode",
+      "folder": "/workspaces/ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    }
+  },
+  {
+    "name": "setup status can use the run ID from start",
+    "operation": "start",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"ws\",\"state\":\"Running\"}\n"
+      },
+      {
+        "stdout": "{\"kind\":\"result\",\"outcome\":\"success\",\"containerId\":\"c1\",\"remoteUser\":\"vscode\",\"remoteWorkspaceFolder\":\"/workspaces/ws\",\"runId\":\"11111111-1111-4111-8111-111111111111\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ],
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "up",
+        "--ide=none",
+        "--ssh-configure=false",
+        "--require-trust",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "name": "ws",
+      "containerId": "c1",
+      "user": "vscode",
+      "folder": "/workspaces/ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    }
+  },
+  {
+    "name": "setup status returns a complete passing verdict for the exact run",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":true,\"failed\":[],\"unresolved\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "runId": "11111111-1111-4111-8111-111111111111",
+      "commandState": "succeeded",
+      "captureState": "complete",
+      "complete": true,
+      "passed": true,
+      "failed": [],
+      "unresolved": []
+    }
+  },
+  {
+    "name": "setup status waits for the exact run and preserves failed invocation IDs on exit 1",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111",
+      "timeoutMs": 1500
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":false,\"failed\":[\"33333333-3333-4333-8333-333333333333\"],\"unresolved\":[]}\n",
+        "exit": 1,
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"workspace command failed with exit code 1\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--timeout=1500ms",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "runId": "11111111-1111-4111-8111-111111111111",
+      "commandState": "succeeded",
+      "captureState": "complete",
+      "complete": true,
+      "passed": false,
+      "failed": ["33333333-3333-4333-8333-333333333333"],
+      "unresolved": []
+    }
+  },
+  {
+    "name": "setup status preserves incomplete capture and unresolved invocation IDs on exit 1",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111",
+      "timeoutMs": 0
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"partial\",\"complete\":false,\"passed\":false,\"failed\":[],\"unresolved\":[\"44444444-4444-4444-8444-444444444444\"]}\n",
+        "exit": 1,
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"workspace command failed with exit code 1\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "runId": "11111111-1111-4111-8111-111111111111",
+      "commandState": "succeeded",
+      "captureState": "partial",
+      "complete": false,
+      "passed": false,
+      "failed": [],
+      "unresolved": ["44444444-4444-4444-8444-444444444444"]
+    }
+  },
+  {
+    "name": "setup status leaves a deadline without a verdict as an error",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111",
+      "timeoutMs": 25
+    },
+    "replies": [
+      {
+        "exit": 1,
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"deadline_exceeded\",\"message\":\"context deadline exceeded\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--timeout=25ms",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "deadline_exceeded",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "setup status leaves a mismatched workspace lookup as an error",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "exit": 1,
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"setup run belongs to another workspace\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1,
+      "message": "another workspace"
+    }
+  },
+  {
+    "name": "setup status rejects a passing verdict for a different run",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"22222222-2222-4222-8222-222222222222\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":true,\"failed\":[],\"unresolved\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "setup status does not recover a nonpassing verdict from a different run",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"22222222-2222-4222-8222-222222222222\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":false,\"failed\":[\"33333333-3333-4333-8333-333333333333\"],\"unresolved\":[]}\n",
+        "exit": 1,
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"workspace command failed with exit code 1\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "setup status rejects invalid JSON even when the CLI exits 0",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"passed\":true"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "setup status rejects a pass with a missing required field",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":true,\"failed\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "setup status rejects an incorrectly cased run ID field",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":true,\"failed\":[],\"unresolved\":[],\"RunID\":\"11111111-1111-4111-8111-111111111111\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "setup status rejects a malformed verdict even on the nonpassing exit",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":false,\"failed\":[null],\"unresolved\":[]}\n",
+        "exit": 1,
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"workspace command failed with exit code 1\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "setup status rejects partial capture marked as a pass",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"partial\",\"complete\":true,\"passed\":true,\"failed\":[],\"unresolved\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "setup status rejects a pass with unresolved invocations",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":true,\"failed\":[],\"unresolved\":[\"44444444-4444-4444-8444-444444444444\"]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "setup status rejects a nonpassing verdict on exit 0",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":false,\"failed\":[\"33333333-3333-4333-8333-333333333333\"],\"unresolved\":[]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "setup status rejects a passing verdict on exit 1",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":true,\"failed\":[],\"unresolved\":[]}\n",
+        "exit": 1,
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"workspace command failed with exit code 1\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "setup status preserves other operational exit codes",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111"
+    },
+    "replies": [
+      {
+        "stdout": "{\"runId\":\"11111111-1111-4111-8111-111111111111\",\"commandState\":\"succeeded\",\"captureState\":\"complete\",\"complete\":true,\"passed\":false,\"failed\":[\"33333333-3333-4333-8333-333333333333\"],\"unresolved\":[]}\n",
+        "exit": 2,
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"workspace command failed with exit code 2\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "setup-status",
+        "--run=11111111-1111-4111-8111-111111111111",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 2
+    }
+  },
+  {
+    "name": "setup status requires a run ID before invoking the CLI",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": ""
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "setup status refuses latest before invoking the CLI",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "latest"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "setup status refuses a negative timeout before invoking the CLI",
+    "operation": "setupStatus",
+    "input": {
+      "name": "ws",
+      "runId": "11111111-1111-4111-8111-111111111111",
+      "timeoutMs": -1
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  }
+]

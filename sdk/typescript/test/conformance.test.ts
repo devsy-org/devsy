@@ -42,6 +42,7 @@ interface Input {
   answer?: string
   directory?: string
   requestId?: string
+  runId?: string
   timeoutMs?: number
 }
 
@@ -110,6 +111,8 @@ function comparisonCandidates(comparison: Comparison) {
 
 const operations = {
   status: (client, { name }) => client.status(name),
+  setupStatus: (client, { name, runId = "", timeoutMs }) =>
+    client.setupStatus(name, runId, { timeoutMs }),
   list: async (client) =>
     (await client.list()).map(({ name, provider }) => ({ name, provider })),
   stop: (client, { name }) => client.stop(name),
@@ -186,12 +189,24 @@ const operations = {
 } satisfies Record<string, Operation>
 
 const binary = fileURLToPath(new URL("fake-devsy.ts", import.meta.url))
-const cases: Case[] = JSON.parse(
-  await readFile(
-    new URL("../../conformance/cases.json", import.meta.url),
-    "utf8",
-  ),
-)
+const cases: Case[] = []
+for (const name of ["cases.json", "setup-status.json"]) {
+  const file = new URL(`../../conformance/${name}`, import.meta.url)
+  const group: Case[] = JSON.parse(await readFile(file, "utf8"))
+  cases.push(...group)
+}
+
+test("setup status preserves cancellation", async () => {
+  const reason = new Error("caller cancelled")
+  const client = new Client({ binary })
+  await assert.rejects(
+    client.setupStatus("ws", "run-one", {
+      timeoutMs: 1500,
+      signal: AbortSignal.abort(reason),
+    }),
+    (error) => error === reason,
+  )
+})
 
 test("agent wait preserves cancellation", async () => {
   const controller = new AbortController()
