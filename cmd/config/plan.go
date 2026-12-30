@@ -127,8 +127,7 @@ func writePlan(c *cobra.Command, plan StartupPlan) error {
 		plan.OtherAccess,
 	)
 	fmt.Fprintf(&text, "waitFor: %s\n", plan.WaitFor)
-	writePlanSteps(&text, plan.Lifecycle, "Before connection")
-	writePlanSteps(&text, plan.Lifecycle, "After connection")
+	writePlanSteps(&text, plan.Lifecycle)
 	text.WriteString(
 		"Static preview only; hooks are not run. Features, image metadata, Compose, " +
 			"runtime arguments and providers may add requirements or access.\n",
@@ -159,15 +158,25 @@ func planList(values []string) string {
 	return strings.Join(values, ", ")
 }
 
-func writePlanSteps(text *strings.Builder, steps []planStep, label string) {
-	before := label == "Before connection"
-	var declared []string
+func writePlanSteps(text *strings.Builder, steps []planStep) {
+	var before, after []string
 	for _, step := range steps {
-		if step.Declared && step.BeforeConnection == before {
-			declared = append(declared, step.Name+" ("+step.Location+")")
+		if !step.Declared {
+			continue
+		}
+		name := step.Name + " (" + step.Location + ")"
+		if step.BeforeConnection {
+			before = append(before, name)
+		} else {
+			after = append(after, name)
 		}
 	}
-	fmt.Fprintf(text, "%s: %s\n", label, planList(declared))
+	fmt.Fprintf(
+		text,
+		"Before connection: %s\nAfter connection: %s\n",
+		planList(before),
+		planList(after),
+	)
 }
 
 func buildStartupPlan(cfg *devcconfig.DevContainerConfig) (StartupPlan, error) {

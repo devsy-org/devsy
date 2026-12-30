@@ -34,6 +34,7 @@ type conformanceInput struct {
 	Source              string            `json:"source"`
 	Provider            string            `json:"provider"`
 	Devcontainer        string            `json:"devcontainer"`
+	Config              string            `json:"config"`
 	MachineProfile      string            `json:"machineProfile"`
 	Env                 map[string]string `json:"env"`
 	ExpiresAfterSeconds int               `json:"expiresAfterSeconds"`
@@ -87,6 +88,10 @@ type conformanceOutcome struct {
 
 func TestConformance(t *testing.T) {
 	runConformance(t, "cases.json")
+}
+
+func TestStartupPlanConformance(t *testing.T) {
+	runConformance(t, "startup-plan-cases.json")
 }
 
 func TestDiscardConformance(t *testing.T) {
@@ -240,6 +245,13 @@ const nameKey = "name"
 type operation func(context.Context, *Client, conformanceInput, *conformanceOutcome) error
 
 var operations = map[string]operation{
+	"workspaceStartupPlan": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		result, err := c.WorkspaceStartupPlan(ctx, in.Folder, WorkspaceStartupPlanOptions{
+			Config: in.Config,
+		})
+		o.result = result
+		return err
+	},
 	"agentInbox": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		result, err := c.AgentInbox(ctx, AgentInboxOptions{
 			Workspace: in.Workspace,

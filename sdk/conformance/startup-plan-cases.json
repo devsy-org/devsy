@@ -1,0 +1,674 @@
+[
+  {
+    "name": "startup plan preserves default boundary and empty declarations",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "result": {
+      "source": "unspecified",
+      "hostRequirements": {},
+      "privileged": false,
+      "capabilities": [],
+      "mountKinds": [],
+      "lifecycle": [
+        {
+          "name": "initializeCommand",
+          "location": "host",
+          "declared": false,
+          "beforeConnection": true
+        },
+        {
+          "name": "onCreateCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": true
+        },
+        {
+          "name": "updateContentCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": true
+        },
+        {
+          "name": "postCreateCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": false
+        },
+        {
+          "name": "postStartCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": false
+        },
+        {
+          "name": "postAttachCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": false
+        }
+      ],
+      "waitFor": "updateContentCommand",
+      "otherAccessDeclared": false
+    }
+  },
+  {
+    "name": "startup plan passes explicit config and drops private fields",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "--config=demo repo",
+      "config": "--alternate plan.json"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"dockerfile\",\"hostRequirements\":{\"cpus\":2,\"memory\":\"4gb\",\"storage\":\"16gb\",\"gpu\":\"optional\",\"environment\":{\"EXAMPLE\":\"fixture-only-token\"}},\"privileged\":true,\"capabilities\":[\"CAP_NET_ADMIN\",\"unknown\"],\"mountKinds\":[\"bind\",\"volume\"],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":true,\"beforeConnection\":true,\"command\":\"printf fixture-only-token\"},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":true,\"beforeConnection\":true},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true}],\"waitFor\":\"postAttachCommand\",\"otherAccessDeclared\":true,\"containerEnv\":{\"EXAMPLE\":\"fixture-only-token\"},\"remoteEnv\":{\"EXAMPLE\":\"fixture-only-token\"},\"image\":\"example.invalid/private-image\",\"mounts\":[\"/fixture/private:/workspace\"],\"runArgs\":[\"--env=EXAMPLE=fixture-only-token\"]}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=--config=demo repo",
+        "--config=--alternate plan.json"
+      ]
+    ],
+    "result": {
+      "source": "dockerfile",
+      "hostRequirements": {
+        "cpus": 2,
+        "memory": "4gb",
+        "storage": "16gb",
+        "gpu": "optional"
+      },
+      "privileged": true,
+      "capabilities": ["CAP_NET_ADMIN", "unknown"],
+      "mountKinds": ["bind", "volume"],
+      "lifecycle": [
+        {
+          "name": "initializeCommand",
+          "location": "host",
+          "declared": true,
+          "beforeConnection": true
+        },
+        {
+          "name": "onCreateCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": true
+        },
+        {
+          "name": "updateContentCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": true
+        },
+        {
+          "name": "postCreateCommand",
+          "location": "container",
+          "declared": true,
+          "beforeConnection": true
+        },
+        {
+          "name": "postStartCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": true
+        },
+        {
+          "name": "postAttachCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": true
+        }
+      ],
+      "waitFor": "postAttachCommand",
+      "otherAccessDeclared": true
+    }
+  },
+  {
+    "name": "startup plan preserves a host-only boundary and omits an empty config",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo",
+      "config": ""
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"initializeCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "result": {
+      "source": "unspecified",
+      "hostRequirements": {},
+      "privileged": false,
+      "capabilities": [],
+      "mountKinds": [],
+      "lifecycle": [
+        {
+          "name": "initializeCommand",
+          "location": "host",
+          "declared": false,
+          "beforeConnection": true
+        },
+        {
+          "name": "onCreateCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": false
+        },
+        {
+          "name": "updateContentCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": false
+        },
+        {
+          "name": "postCreateCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": false
+        },
+        {
+          "name": "postStartCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": false
+        },
+        {
+          "name": "postAttachCommand",
+          "location": "container",
+          "declared": false,
+          "beforeConnection": false
+        }
+      ],
+      "waitFor": "initializeCommand",
+      "otherAccessDeclared": false
+    }
+  },
+  {
+    "name": "startup plan rejects a missing folder without invoking the CLI",
+    "operation": "workspaceStartupPlan",
+    "input": {},
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects a blank folder without invoking the CLI",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": " \t "
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan reports a folder that does not exist",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./missing"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"cannot open workspace folder\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./missing"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "message": "cannot open workspace folder",
+      "exitCode": 1
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan reports an unsupported CLI even with plan output",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}",
+        "stderr": "{\"kind\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"unknown command \\\"plan\\\" for \\\"devsy config\\\"\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "message": "unknown command \"plan\" for \"devsy config\"",
+      "exitCode": 1
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects malformed JSON",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects non-object host requirements",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":[],\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects null list entries",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[null],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects missing privileged flag",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects null other-access flag",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":null}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects missing declared flag",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects non-boolean boundary flag",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":0},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects wrong phase location",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects reordered phases",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects an unknown waitFor",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"unexpectedCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects a boundary that excludes waitFor",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects an invalid host CPU count",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"unspecified\",\"hostRequirements\":{\"cpus\":true},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  },
+  {
+    "name": "startup plan rejects an unknown source type",
+    "operation": "workspaceStartupPlan",
+    "input": {
+      "folder": "./demo repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"source\":\"raw image reference\",\"hostRequirements\":{},\"privileged\":false,\"capabilities\":[],\"mountKinds\":[],\"lifecycle\":[{\"name\":\"initializeCommand\",\"location\":\"host\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"onCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"updateContentCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":true},{\"name\":\"postCreateCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postStartCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false},{\"name\":\"postAttachCommand\",\"location\":\"container\",\"declared\":false,\"beforeConnection\":false}],\"waitFor\":\"updateContentCommand\",\"otherAccessDeclared\":false}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "config",
+        "plan",
+        "--workspace-folder=./demo repo"
+      ]
+    ],
+    "error": {
+      "invalid": true
+    },
+    "result": null
+  }
+]
