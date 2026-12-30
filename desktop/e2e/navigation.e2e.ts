@@ -45,6 +45,8 @@ test.describe("Sidebar Navigation", () => {
     await link.click()
     await expect(page).toHaveURL(/#\/compare$/)
     await expect(link).toHaveAttribute("aria-current", "page")
+    await page.locator('[data-sidebar="sidebar"] a[href="#/evidence"]').click()
+    await expect(page).toHaveURL(/#\/evidence$/)
     await page.keyboard.press("ControlOrMeta+b")
   })
 

@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("electron", () => ({ ipcMain: { handle: vi.fn() } }))
@@ -20,13 +24,46 @@ function setup(stdout: string, code: number) {
     onExit(code)
   })
   registerEvidenceIpc({ cli: { runStreaming } } as unknown as IpcDependencies)
-  const handler = vi.mocked(ipcMain.handle).mock.lastCall?.[1]
-  if (!handler) throw new Error("Missing handler")
   return {
     runStreaming,
-    verify: (input = request) => handler({} as never, input),
+    verify: (input = request) => invoke("evidence_verify", input),
   }
 }
+
+function invoke(channel: string, input: object) {
+  const handler = vi
+    .mocked(ipcMain.handle)
+    .mock.calls.findLast(([name]) => name === channel)?.[1]
+  if (!handler) throw new Error("Missing handler")
+  return handler({} as never, input)
+}
+
+it("reports a discovery failure instead of showing a partial list when ref output exceeds the bound", async () => {
+  setup("", 0)
+  const repository = mkdtempSync(join(tmpdir(), "evidence-many-refs-"))
+  const git = (args: string[], input?: string) =>
+    execFileSync("git", args, {
+      cwd: repository,
+      input,
+      encoding: "utf8",
+    }).trim()
+  try {
+    git(["init", "--bare", "--quiet"])
+    const tree = git(["mktree"], "")
+    const refs = Array.from(
+      { length: 3000 },
+      (_, i) =>
+        `create refs/devsy/goals/${String(i).padStart(63, "x")}/evidence ${tree}\n`,
+    ).join("")
+    git(["update-ref", "--stdin"], refs)
+    git(["pack-refs", "--all"])
+    await expect(invoke("evidence_discover", { repository })).rejects.toThrow(
+      "Could not list local evidence",
+    )
+  } finally {
+    rmSync(repository, { recursive: true, force: true })
+  }
+})
 
 describe("evidence verification", () => {
   it("preserves status and builds the read-only command", async () => {

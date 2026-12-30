@@ -1,3 +1,7 @@
+export interface EvidenceDiscovery {
+  goalIds: string[]
+}
+
 export interface EvidenceRequest {
   repository: string
   goalId: string

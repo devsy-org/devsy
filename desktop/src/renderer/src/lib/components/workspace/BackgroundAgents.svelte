@@ -34,6 +34,7 @@ import { suggestCompareName } from "$shared/compare.js"
 
 let {
   workspaceId,
+  linkedTask,
   running,
   agents,
   context,
@@ -42,6 +43,7 @@ let {
   compareSource?: string
   context?: string
   workspaceId: string
+  linkedTask?: string
   running: boolean
   agents: LaunchableAgent[]
 } = $props()
@@ -131,6 +133,21 @@ $effect(() => {
   actionId++
   agentTaskRefresh().catch(() => {})
 })
+
+let linkedIndex = $derived(
+  linkedTask
+    ? tasks.findIndex((task) => task.name === linkedTask && !task.stale)
+    : -1,
+)
+
+$effect(() => {
+  if (linkedIndex >= SHOWN) showAll = true
+})
+
+function focusTask(element: HTMLElement) {
+  element.focus({ preventScroll: true })
+  element.scrollIntoView({ block: "nearest" })
+}
 
 function clearOldDrafts(current: ReadonlySet<string>) {
   for (const key of Object.keys(answers)) {
@@ -370,7 +387,15 @@ function confirmDiscard() {
     <ul class="divide-y border-t" aria-label="Background tasks">
       {#each showAll ? tasks : tasks.slice(0, SHOWN) as task, index (task.name)}
         {@const shown = presentAgentTask(task)}
-        <li class="space-y-2 py-3" data-slot="agent-task" data-task={task.name}>
+        <li
+          class="scroll-my-2 space-y-2 py-3 focus-visible:outline-ring aria-current:border-l-2 aria-current:border-violet-500 aria-current:pl-3"
+          data-slot="agent-task"
+          data-task={task.name}
+          tabindex="-1"
+          aria-current={linkedIndex === index ? "true" : undefined}
+          {@attach linkedIndex === index ? focusTask : undefined}
+        >
+          <p class="text-xs text-muted-foreground"><span class="font-mono text-foreground">{task.name}</span> · Turn {task.turn}</p>
           <div class="flex flex-wrap items-start justify-between gap-2">
             <p class="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{task.task}</p>
             <StateBadge label={task.discarded ? "Discarded" : shown.label} tone={task.discarded ? "idle" : shown.tone} slot="agent-task-state" state={task.status} />
