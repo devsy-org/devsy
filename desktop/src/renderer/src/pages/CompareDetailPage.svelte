@@ -410,8 +410,9 @@ onDestroy(() => {
       {/if}
     </section>
 
-    <section aria-label="Candidate details" class="order-last grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {#each comparison.candidates as candidate (candidate.id)}
+    {#snippet candidateDetails(run: Comparison)}
+    <section aria-label="Candidate details" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {#each run.candidates as candidate (candidate.id)}
         {@const shown = presentCandidate(candidate)}
         {@const files = review(candidate.id)}
         <article
@@ -423,7 +424,7 @@ onDestroy(() => {
             <div class="min-w-0">
               <h2 class="font-mono font-semibold [overflow-wrap:anywhere]">{candidate.id}</h2>
               {#if candidate.id !== candidate.agent}<p class="text-xs text-muted-foreground">{candidate.agent}, try {candidate.try}</p>{/if}
-              {#if candidate.provider || comparison.options.provider}<p class="text-xs text-muted-foreground">Provider <span class="font-medium text-foreground">{candidate.provider || comparison.options.provider}</span></p>{/if}
+              {#if candidate.provider || run.options.provider}<p class="text-xs text-muted-foreground">Provider <span class="font-medium text-foreground">{candidate.provider || run.options.provider}</span></p>{/if}
             </div>
             <CandidateState {candidate} />
           </div>
@@ -487,7 +488,7 @@ onDestroy(() => {
           {#if candidate.state === "waiting"}
             <form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); const text = (answers[candidate.id] ?? "").trim(); if (text) act(`answer-${candidate.id}`, () => compareAnswer(name, candidate.id, text), "Answer sent") }}>
               <Input aria-label="Answer for {candidate.id}" value={answers[candidate.id] ?? ""} oninput={(event) => (answers = { ...answers, [candidate.id]: event.currentTarget.value })} placeholder="Your answer" class="h-8 text-sm" />
-              <Button type="submit" size="sm" variant="outline" disabled={busy !== "" || comparison.running}>Send</Button>
+              <Button type="submit" size="sm" variant="outline" disabled={busy !== "" || run.running}>Send</Button>
             </form>
           {/if}
 
@@ -502,6 +503,10 @@ onDestroy(() => {
         </article>
       {/each}
     </section>
+
+    {/snippet}
+    {@const needsInput = comparison.running || comparison.candidates.some((entry) => entry.state === "waiting")}
+    {#if needsInput}{@render candidateDetails(comparison)}{/if}
 
     {#if comparison.running && (hasChanges || comparison.candidates.some((c) => c.state === "waiting"))}
       <p class="text-sm text-muted-foreground" data-slot="compare-wait">You can keep or answer once the other candidates finish, or after you stop the run.</p>
@@ -563,7 +568,7 @@ onDestroy(() => {
           </div>
         {/if}
         {#if against}<p class="text-sm text-muted-foreground">A comparison between candidates cannot be kept. Select Your code to review a candidate's saved change.</p>{/if}
-        {#if !against && !diffLoading && !diffError && !canKeep(selected, comparison.candidates.find((entry) => entry.id === selected)?.tree ?? "")}
+        {#if !against && !diffLoading && !diffError && !kept && !comparison.running && !canKeep(selected, selectedCandidate?.tree ?? "")}
           <p class="text-sm text-muted-foreground">To keep this change, view the saved candidate again with a CLI that supports tree checks.</p>
         {/if}
         {#if diffLoading}
@@ -575,7 +580,7 @@ onDestroy(() => {
         {:else}
           <p class="text-sm text-muted-foreground">These two are identical.</p>
         {/if}
-        {#if !against && canKeep(selected, comparison.candidates.find((entry) => entry.id === selected)?.tree ?? "")}
+        {#if !against && canKeep(selected, selectedCandidate?.tree ?? "")}
           <form aria-label="Recheck candidate" class="space-y-3 rounded-lg border p-4" onsubmit={(event) => { event.preventDefault(); runCheck() }}>
             <h3 class="font-semibold">Recheck on a provider (optional)</h3>
             <p class="text-sm text-muted-foreground">Run your test in a fresh workspace. This does not keep the change or rerun the agent.</p>
@@ -596,6 +601,7 @@ onDestroy(() => {
         {#if checkError}<p role="alert" class="text-sm text-destructive">{checkError}</p>{/if}
       </section>
     {/if}
+    {#if !needsInput}{@render candidateDetails(comparison)}{/if}
   {/if}
 </div>
 

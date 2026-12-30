@@ -65,7 +65,7 @@ import {
   workspaces,
   workspacesLoading,
 } from "$lib/stores/workspaces.js"
-import type { AgentTask } from "$shared/agent-tasks.js"
+import type { AgentTask, AgentTaskReview } from "$shared/agent-tasks.js"
 import InboxPage from "./InboxPage.svelte"
 
 async function extendOnce(button: HTMLButtonElement) {
@@ -470,21 +470,51 @@ describe("Inbox freshness", () => {
     expect(agentTaskStop).not.toHaveBeenCalled()
   })
 
+  function reviewButton(name: string) {
+    return screen.getByRole<HTMLButtonElement>("button", { name })
+  }
+
+  async function clickDecision(name: string) {
+    await vi.waitFor(() => expect(reviewButton(name).disabled).toBe(false))
+    await fireEvent.click(reviewButton(name))
+  }
+
   it("requires review in Inbox and sends the reviewed id", async () => {
     const done: AgentTask = { ...question, status: "done", files: 1 }
     setup([done])
-    const keep = screen.getByRole<HTMLButtonElement>("button", { name: "Keep" })
-    expect(keep.disabled).toBe(true)
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull()
     await fireEvent.click(
       screen.getByRole("button", { name: "Review changes" }),
     )
-    await vi.waitFor(() => expect(keep.disabled).toBe(false))
+    await screen.findByText("+new")
     agentTasks.set({ tasks: [{ ...done }, { ...healthy, stale: true }] })
     await screen.findByText("Last known state")
-    expect(keep.disabled).toBe(false)
-    await fireEvent.click(keep)
+    await clickDecision("Keep")
     expect(agentTaskKeep).toHaveBeenCalledWith("api", "question", "snapshot")
-    expect(keep.disabled).toBe(true)
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull()
+  })
+
+  it("does not restore a review that finishes after leaving its filter", async () => {
+    const done: AgentTask = { ...question, status: "done", files: 1 }
+    const pending = Promise.withResolvers<AgentTaskReview>()
+    vi.mocked(agentTaskReview).mockReturnValueOnce(pending.promise)
+    setup([done, healthy])
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Review changes" }),
+    )
+    await screen.findByText("Loading changes…")
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Waiting on you/ }),
+    )
+    pending.resolve({ state: done, id: "snapshot", diff: "+old review" })
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Ready to review/ }),
+    )
+    await vi.waitFor(() =>
+      expect(reviewButton("Review changes").disabled).toBe(false),
+    )
+    expect(screen.queryByText("+old review")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull()
   })
 
   it("requires a fresh review after discard fails", async () => {
@@ -493,15 +523,11 @@ describe("Inbox freshness", () => {
       new Error("Review changed"),
     )
     setup([done])
-    const discard = screen.getByRole<HTMLButtonElement>("button", {
-      name: "Discard",
-    })
-    expect(discard.disabled).toBe(true)
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
     await fireEvent.click(
       screen.getByRole("button", { name: "Review changes" }),
     )
-    await vi.waitFor(() => expect(discard.disabled).toBe(false))
-    await fireEvent.click(discard)
+    await clickDecision("Discard")
     await fireEvent.click(
       screen.getByRole("button", { name: "Discard changes" }),
     )
@@ -512,11 +538,11 @@ describe("Inbox freshness", () => {
         "snapshot",
       ),
     )
-    expect(discard.disabled).toBe(true)
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
     await fireEvent.click(
-      screen.getByRole("button", { name: "Review changes" }),
+      await screen.findByRole("button", { name: "Review again" }),
     )
-    await vi.waitFor(() => expect(discard.disabled).toBe(false))
+    await vi.waitFor(() => expect(reviewButton("Discard").disabled).toBe(false))
   })
 
   it("closes a prior discard confirmation and clears a loaded diff on loss of freshness", async () => {
@@ -525,8 +551,7 @@ describe("Inbox freshness", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Review changes" }),
     )
-    await vi.waitFor(() => expect(agentTaskReview).toHaveBeenCalledOnce())
-    await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
+    await clickDecision("Discard")
     const confirm = await screen.findByRole("button", {
       name: "Discard changes",
     })
@@ -539,23 +564,16 @@ describe("Inbox freshness", () => {
       ).toBeNull(),
     )
     expect(screen.queryByText("+new")).toBeNull()
-    expect(
-      screen.getByRole<HTMLButtonElement>("button", { name: "Keep" }).disabled,
-    ).toBe(true)
-    expect(
-      screen.getByRole<HTMLButtonElement>("button", { name: "Discard" })
-        .disabled,
-    ).toBe(true)
-    await fireEvent.click(screen.getByRole("button", { name: "Keep" }))
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
+    expect(reviewButton("Review changes").disabled).toBe(true)
     expect(agentTaskKeep).not.toHaveBeenCalled()
     expect(agentTaskDiscard).not.toHaveBeenCalled()
     agentTasks.set({ tasks: [done, healthy] })
     await vi.waitFor(() =>
-      expect(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Keep" })
-          .disabled,
-      ).toBe(true),
+      expect(reviewButton("Review changes").disabled).toBe(false),
     )
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull()
   })
 })
 
@@ -708,7 +726,7 @@ describe("InboxPage filters", () => {
     activeContext.set("staging")
     await vi.waitFor(() => expect(search().value).toBe(""))
     expect(
-      screen.getByRole("button", { name: "All", pressed: true }),
+      screen.getByRole("button", { name: /^All /, pressed: true }),
     ).toBeTruthy()
   })
 })

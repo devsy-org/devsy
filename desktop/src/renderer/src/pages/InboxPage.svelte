@@ -35,6 +35,7 @@ const GROUPS: { id: InboxGroup; label: string }[] = [
 let query = $state("")
 let selected = $state<InboxGroup | "all">("all")
 let provider = $state("all")
+let reviewing = $state<string>()
 let searchInput = $state<HTMLInputElement | null>(null)
 
 let loading = $derived(
@@ -112,6 +113,11 @@ $effect(() => {
   query = ""
   selected = "all"
   provider = "all"
+  reviewing = undefined
+})
+
+$effect(() => {
+  if (reviewing && !matches.has(reviewing)) reviewing = undefined
 })
 
 $effect(() => {
@@ -123,7 +129,7 @@ onMount(() => {
 })
 </script>
 
-<div class="mx-auto flex w-full min-h-0 max-w-5xl flex-1 flex-col gap-6 overflow-y-auto">
+<div class="mx-auto flex w-full min-h-0 max-w-5xl flex-1 flex-col gap-4 overflow-y-auto">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Inbox</h1>
@@ -173,34 +179,34 @@ onMount(() => {
     {/if}
 
     {#if $inboxItems.length > 0 || filtering}
-      <div class="space-y-3 rounded-lg border bg-muted/20 p-3">
-        <div role="search" aria-label="Inbox" class="flex flex-wrap items-center gap-2">
-        <Input
-          bind:ref={searchInput}
-          bind:value={query}
-          type="search"
-          aria-label="Search the Inbox"
-          placeholder="Search by workspace, question or task"
-          class="h-8 min-w-48 flex-1 text-sm"
-        />
-        <label class="flex items-center gap-2 text-xs text-muted-foreground">
-          Provider
-          <select bind:value={provider} aria-label="Filter by provider" class="h-8 min-w-36 rounded-md border bg-background px-2 text-sm text-foreground">
-            <option value="all">All providers</option>
-            {#each providerNames as name (name)}
-              <option value="provider:{name}">{name}</option>
-            {/each}
-            <option value="unknown">Unspecified or mixed</option>
-          </select>
-        </label>
-        </div>
-        <div role="group" aria-label="Filter by group" class="grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div class="space-y-2.5">
+        <div role="group" aria-label="Filter by group" class="flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg border bg-muted/40 p-0.5">
           {#each [{ id: "all" as const, label: "All", count: eligible.length }, ...groups] as group (group.id)}
-            <button type="button" class="flex flex-col-reverse rounded-md border bg-background px-3 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-accent" aria-pressed={selected === group.id} onclick={() => (selected = group.id)}>
-              <span class="text-sm text-muted-foreground">{group.label}</span>
-              <span aria-hidden={group.id === "all"} class="text-xl font-semibold tabular-nums">{group.count}</span>
+            <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:border-ring/35 aria-pressed:bg-ring/10 aria-pressed:text-foreground" aria-pressed={selected === group.id} onclick={() => (selected = group.id)}>
+              {group.label}
+              <span class="rounded-sm bg-muted px-1 font-mono text-[0.6875rem] leading-4 tabular-nums">{group.count}</span>
             </button>
           {/each}
+        </div>
+        <div role="search" aria-label="Inbox" class="flex flex-wrap items-center gap-2">
+          <Input
+            bind:ref={searchInput}
+            bind:value={query}
+            type="search"
+            aria-label="Search the Inbox"
+            placeholder="Search by workspace, question or task"
+            class="h-8 min-w-0 flex-[1_1_14rem] text-sm"
+          />
+          <label class="flex items-center gap-2 text-xs text-muted-foreground">
+            Provider
+            <select bind:value={provider} aria-label="Filter by provider" class="h-8 min-w-36 rounded-md border bg-background px-2 text-sm text-foreground">
+              <option value="all">All providers</option>
+              {#each providerNames as name (name)}
+                <option value="provider:{name}">{name}</option>
+              {/each}
+              <option value="unknown">Unspecified or mixed</option>
+            </select>
+          </label>
         </div>
         <p role="status" class="sr-only">
           {filtering ? `Showing ${matches.size} of ${$inboxItems.length} Inbox items` : ""}
@@ -210,13 +216,15 @@ onMount(() => {
 
     {#each sections as group (group.id)}
       <section aria-labelledby="inbox-{group.id}" hidden={group.shown === 0}>
-        <div class="flex items-baseline justify-between border-b border-foreground pb-1">
-          <h2 id="inbox-{group.id}" class="font-mono text-xs uppercase tracking-wider text-muted-foreground">{group.label}</h2>
-          <span class="font-mono text-xs tabular-nums text-muted-foreground">{group.shown === group.items.length ? group.items.length : `${group.shown} of ${group.items.length}`}</span>
+        <div class="flex items-baseline justify-between border-b pb-1.5">
+          <h2 id="inbox-{group.id}" class="text-xs font-semibold text-muted-foreground">{group.label}</h2>
+          {#if group.shown !== group.items.length}
+            <span class="font-mono text-xs tabular-nums text-muted-foreground">{group.shown} of {group.items.length}</span>
+          {/if}
         </div>
         <ul class="border-b [&>li:not([hidden])~li:not([hidden])]:border-t">
           {#each group.items as item (item.key)}
-            <InboxRow {item} hidden={!matches.has(item.key)} />
+            <InboxRow {item} hidden={!matches.has(item.key)} reviewing={reviewing === item.key} onReview={(open) => (reviewing = open ? item.key : undefined)} />
           {/each}
         </ul>
       </section>

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ElectronApplication, Page } from "@playwright/test"
@@ -88,10 +88,13 @@ test.describe("Inbox filters", () => {
     await expect(
       page.getByRole("combobox", { name: "Filter by provider" }),
     ).toBeFocused()
+    const all = groups.getByRole("button", { name: /^All / })
+    await expect(all).toHaveAccessibleName("All 4")
+    const ready = groups.getByRole("button", { name: "Ready to review 1" })
+    await all.focus()
     await page.keyboard.press("Tab")
-    await expect(groups.getByRole("button", { name: "All" })).toBeFocused()
     await page.keyboard.press("Tab")
-    await page.keyboard.press("Tab")
+    await expect(ready).toBeFocused()
     await page.keyboard.press("Space")
     await expect(
       groups.getByRole("button", { name: "Ready to review 1" }),
@@ -129,9 +132,88 @@ test.describe("Inbox filters", () => {
     await page.getByRole("button", { name: "Clear filters" }).press("Enter")
     await expect(search).toBeFocused()
     await expect(search).toHaveValue("")
-    await expect(groups.getByRole("button", { name: "All" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    await expect(all).toHaveAttribute("aria-pressed", "true")
+  })
+
+  test("focuses the latest review below a long queue and returns focus to its row", async () => {
+    const questions = Array.from({ length: 10 }, (_, index) => ({
+      ...question,
+      name: `question-${index}`,
+      question: `Question ${index}`,
+    }))
+    const older = {
+      ...review,
+      name: "old-edit",
+      started: "2025-12-31T00:00:00Z",
+    }
+    writeFileSync(
+      join(directory, "devsy-mock-agent.json"),
+      JSON.stringify([question, ...questions, older, review, failure]),
     )
+    await page.setViewportSize({ width: 700, height: 650 })
+    await page.evaluate(() => window.electronAPI.invoke("agent_task_refresh"))
+
+    await expect(page.getByText("Question 9", { exact: true })).toBeVisible()
+    await expect(page.getByText("Which greeting should it use?")).toBeVisible()
+    const trigger = page.getByRole("button", { name: "Review changes" })
+    await expect(trigger).toHaveCount(1)
+    await expect(trigger).not.toBeInViewport()
+    await expect(
+      page.getByRole("button", { name: "Keep", exact: true }),
+    ).toHaveCount(0)
+    await trigger.focus()
+    await page.keyboard.press("Enter")
+
+    const panel = page.getByRole("region", { name: "Review docs" })
+    await expect(panel.getByRole("heading")).toBeFocused()
+    await expect(panel.getByText("test-workspace · Turn 1")).toBeVisible()
+    await expect(panel.getByText("+Hello")).toBeInViewport({ ratio: 1 })
+    await expect(panel.getByRole("button", { name: "Keep" })).toBeInViewport({
+      ratio: 1,
+    })
+    await expect(panel.getByRole("button", { name: "Discard" })).toBeInViewport(
+      { ratio: 1 },
+    )
+
+    await page.keyboard.press("Tab")
+    await expect(
+      panel.getByRole("button", { name: "Back to queue" }),
+    ).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(panel).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+    await page
+      .getByRole("searchbox", { name: "Search the Inbox" })
+      .fill("Which greeting should it use?")
+    await expect(page.getByRole("button", { name: "Howdy" })).toBeVisible()
+  })
+
+  test("shows why a truncated review cannot be decided and rejects an outdated snapshot", async () => {
+    const statePath = join(directory, "devsy-mock-agent.json")
+    writeFileSync(statePath, JSON.stringify([{ ...review, large: true }]))
+    await page.evaluate(() => window.electronAPI.invoke("agent_task_refresh"))
+    await page.getByRole("button", { name: "Review changes" }).click()
+
+    const panel = page.getByRole("region", { name: "Review docs" })
+    await expect(panel.getByRole("alert")).toContainText(
+      "A complete review is unavailable",
+    )
+    await expect(panel.getByRole("region", { name: "Change" })).toHaveCount(0)
+    await expect(
+      panel.getByRole("button", { name: /^(Keep|Discard)$/ }),
+    ).toHaveCount(0)
+
+    writeFileSync(statePath, JSON.stringify([review]))
+    await panel.getByRole("button", { name: "Review again" }).click()
+    await expect(panel.getByText("+Hello")).toBeVisible()
+    writeFileSync(statePath, JSON.stringify([{ ...review, revision: 1 }]))
+    await panel.getByRole("button", { name: "Keep" }).click()
+    await expect(
+      panel.getByRole("button", { name: /^(Keep|Discard)$/ }),
+    ).toHaveCount(0)
+    await expect(
+      panel.getByRole("button", { name: "Review again" }),
+    ).toBeEnabled()
+    expect(JSON.parse(readFileSync(statePath, "utf8"))[0].kept).toBeUndefined()
   })
 })

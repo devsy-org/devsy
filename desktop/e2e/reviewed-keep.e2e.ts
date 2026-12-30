@@ -90,7 +90,7 @@ test("Inbox keeps only after reviewing", async () => {
       .locator('[data-slot="inbox-item"]')
       .filter({ hasText: "Review the greeting" })
     const keep = row.getByRole("button", { name: "Keep", exact: true })
-    await expect(keep).toBeDisabled()
+    await expect(keep).toHaveCount(0)
     await row.getByRole("button", { name: "Review changes" }).click()
     await expect(row.getByText("+Hello")).toBeVisible()
     await expect(keep).toBeEnabled()
