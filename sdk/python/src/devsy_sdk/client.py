@@ -158,6 +158,15 @@ class Comparison:
 
 
 @dataclass(frozen=True)
+class CompareCheckResult:
+    comparison: str
+    candidate: str
+    tree: str
+    provider: str
+    passed: bool
+
+
+@dataclass(frozen=True)
 class TerminalCommand:
     command: str
     args: list[str]
@@ -171,6 +180,8 @@ _Args = list[str]
 _EVIDENCE_MISMATCH = 2
 _NON_DONE_WAIT_STATES = ("waiting", "failed", "no_login", "stopped", "interrupted")
 _WORKSPACE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+_CHECK_PROVIDER = re.compile(r"[a-z0-9-]{1,32}")
+_CHECK_TREE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TYPED_SOURCE = re.compile(r"(git|image|local|container|snapshot):")
 
@@ -615,6 +626,41 @@ class Client:
         for each in names:
             _check_name(each)
         return self._call(["agent", "compare", "diff", *names], timeout).decode()
+
+    def compare_check(
+        self,
+        name: str,
+        candidate: str,
+        *,
+        provider: str,
+        test_command: str,
+        check_timeout_ms: int = 0,
+        log: Sink | None = None,
+        timeout: float | None = None,
+    ) -> CompareCheckResult:
+        _check_name(name)
+        _check_name(candidate)
+        if not _CHECK_PROVIDER.fullmatch(provider):
+            raise ValueError("a valid provider is required for the comparison check")
+        if not test_command.strip():
+            raise ValueError("a test command is required for the comparison check")
+        if type(check_timeout_ms) is not int or check_timeout_ms < 0:
+            raise ValueError(
+                "check timeout must be a nonnegative number of milliseconds"
+            )
+        test_flag = f"--test-cmd={test_command}"
+        args = ["agent", "compare", "check", name, candidate, test_flag]
+        if check_timeout_ms:
+            args.append(f"--timeout={check_timeout_ms}ms")
+        outcome = self._invoke(Invocation(args, timeout, stderr=log), provider)
+        result = _parse_compare_check(outcome.stdout, name, candidate, provider)
+        if outcome.error:
+            if result and not result.passed:
+                outcome.error.check_result = result
+            raise outcome.error
+        if not result or not result.passed:
+            raise RuntimeError("devsy: invalid comparison check result")
+        return result
 
     def compare_keep(
         self,
@@ -1134,6 +1180,31 @@ def _parse_comparison(out: bytes) -> Comparison | None:
         )
     except (ValueError, KeyError, TypeError):
         return None
+
+
+def _parse_compare_check(
+    out: bytes, name: str, candidate: str, provider: str
+) -> CompareCheckResult | None:
+    try:
+        reply = json.loads(out, parse_constant=_invalid_json_constant)
+    except ValueError:
+        return None
+    if not isinstance(reply, dict):
+        return None
+    if (
+        reply.get("comparison") != name
+        or reply.get("candidate") != candidate
+        or reply.get("provider") != provider
+    ):
+        return None
+    tree, passed = reply.get("tree"), reply.get("passed")
+    if (
+        isinstance(tree, str)
+        and _CHECK_TREE.fullmatch(tree)
+        and isinstance(passed, bool)
+    ):
+        return CompareCheckResult(name, candidate, tree, provider, passed)
+    return None
 
 
 def _change(item: Mapping[str, Any]) -> dict[str, Any]:

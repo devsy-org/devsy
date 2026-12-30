@@ -186,6 +186,11 @@ const operations = {
     comparisonCandidates(await client.compareStatus(name)),
   compareDiff: (client, { name, candidate = "", other }) =>
     client.compareDiff(name, candidate, other),
+  compareCheck: (
+    client,
+    { name, candidate = "", provider = "", testCommand = "", timeoutMs },
+  ) =>
+    client.compareCheck(name, candidate, { provider, testCommand, timeoutMs }),
   compareKeep: (client, { name, candidate = "", branch }) =>
     client.compareKeep(name, candidate, branch),
   compareDelete: (client, { name, force }) =>
@@ -271,6 +276,8 @@ for (const item of cases) {
       failure = error
       if (error instanceof DevsyError && error.comparison) {
         result = comparisonCandidates(error.comparison)
+      } else if (error instanceof DevsyError || error instanceof ExitError) {
+        result = error.checkResult
       }
     }
 
@@ -290,6 +297,6 @@ for (const item of cases) {
     if (item.stderr !== undefined) {
       assert.equal(Buffer.concat(stderr).toString(), item.stderr)
     }
-    if (item.result !== undefined) assert.deepEqual(result, item.result)
+    if (item.result !== undefined) assert.deepEqual(result ?? null, item.result)
   })
 }

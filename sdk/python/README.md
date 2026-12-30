@@ -68,16 +68,25 @@ agent process exit code. Both are `None` when the CLI does not report them.
 Check `status` before acting. A task can still need an answer when its
 process exits with `0`.
 
-## Fork a workspace
+## Recheck a saved candidate
 
-Import `ForkOptions` from `devsy_sdk` and call
-`client.fork(ForkOptions(source=source, id=new_id, provider=provider, folder=folder, commit=commit))`
-with a running source, an unused workspace ID, and a new local folder whose parent
-already exists. Supply an installed target provider and the source's full lowercase
-40- or 64-character Git commit ID. The SDK resolves relative folders from the
-caller's working directory and checks the returned ID, provider, folder and commit.
-Use a CLI that supports `devsy workspace fork --result-format=json`. The SDK
-raises CLI errors without retrying; a failed startup can leave the checkout behind.
+```python
+result = client.compare_check(
+    "demo", "a", provider="incus", test_command="make test", check_timeout_ms=120_000
+)
+```
+
+This runs the test command against the saved tree in a fresh workspace on the
+named provider. It does not rerun the agent or keep a branch. Omit
+`check_timeout_ms` or set it to zero to use the CLI default. The separate
+`timeout` limits the local CLI process in seconds. The result identifies the
+comparison, candidate, tree and provider, and reports `passed`.
+
+A failed check raises a CLI error (`DevsyError` or `ExitError`) whose
+`check_result` can contain a result with `passed=False`. If the CLI cannot run
+the check, or its reply is invalid or does not match the request, there is no
+result. The SDK does not retry. This needs a CLI that supports JSON
+`devsy agent compare check`.
 
 ## Verify a goal
 
