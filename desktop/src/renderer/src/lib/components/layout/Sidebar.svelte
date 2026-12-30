@@ -3,6 +3,8 @@ import {
   Box,
   Boxes,
   Inbox,
+  GitCompareArrows,
+  ClipboardCheck,
   Search,
   Settings,
   SquareTerminal,
@@ -39,13 +41,21 @@ interface NavItem {
   badge?: number
 }
 
-let nav: NavItem[] = $derived([
+const activeStyle =
+  "data-[active=true]:bg-violet-500/15 data-[active=true]:text-violet-800 dark:data-[active=true]:text-violet-300 data-[active=true]:font-semibold data-[active=true]:shadow-[inset_3px_0_0_var(--color-violet-500)]"
+
+let review: NavItem[] = $derived([
   {
     href: "/",
     label: "Inbox",
     icon: Inbox,
     badge: $inboxCount,
   },
+  { href: "/compare", label: "Compare", icon: GitCompareArrows },
+  { href: "/evidence", label: "Verify", icon: ClipboardCheck },
+])
+
+let tools: NavItem[] = $derived([
   {
     href: "/workspaces",
     label: "Workspaces",
@@ -81,17 +91,28 @@ function isActive(href: string): boolean {
         </Sidebar.MenuButton>
       </Sidebar.MenuItem>
     </Sidebar.Menu>
+    <Sidebar.Menu>
+      <Sidebar.MenuItem>
+        <Sidebar.MenuButton tooltipContent="Actions ({shortcutLabel("k")})" onclick={openSearch} class="border border-sidebar-border">
+          <Search />
+          <span>Actions</span>
+          <kbd class="ml-auto rounded border bg-muted px-1.5 py-0.5 text-xs font-mono group-data-[collapsible=icon]:hidden">{shortcutLabel("k")}</kbd>
+        </Sidebar.MenuButton>
+      </Sidebar.MenuItem>
+    </Sidebar.Menu>
   </Sidebar.Header>
 
   <Sidebar.Content>
     <nav aria-label="Main">
+    {#each [{ label: "Review", items: review }, { label: "Workspaces and tools", items: tools }] as group (group.label)}
     <Sidebar.Group>
+      <Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
       <Sidebar.GroupContent>
         <Sidebar.Menu>
-          {#each nav as item (item.href)}
+          {#each group.items as item (item.href)}
             {@const Icon = item.icon}
             <Sidebar.MenuItem>
-              <Sidebar.MenuButton isActive={isActive(item.href)} tooltipContent={item.label}>
+              <Sidebar.MenuButton isActive={isActive(item.href)} tooltipContent={item.label} class={activeStyle}>
                 {#snippet child({ props })}
                   <a href="#/{item.href === '/' ? '' : item.href.slice(1)}" {...props} aria-current={isActive(item.href) ? "page" : undefined}>
                     <Icon />
@@ -110,6 +131,7 @@ function isActive(href: string): boolean {
         </Sidebar.Menu>
       </Sidebar.GroupContent>
     </Sidebar.Group>
+    {/each}
     </nav>
   </Sidebar.Content>
 
@@ -117,7 +139,7 @@ function isActive(href: string): boolean {
     <nav aria-label="App">
     <Sidebar.Menu>
       <Sidebar.MenuItem>
-        <Sidebar.MenuButton isActive={isSettingsPath($location)} tooltipContent="Settings">
+        <Sidebar.MenuButton isActive={isSettingsPath($location)} tooltipContent="Settings" class={activeStyle}>
           {#snippet child({ props })}
             <a href="#/settings" {...props} aria-current={isSettingsPath($location) ? "page" : undefined}>
               <Settings />
@@ -125,13 +147,6 @@ function isActive(href: string): boolean {
               <kbd class="ml-auto text-[10px] text-muted-foreground font-mono group-data-[collapsible=icon]:hidden">{routeShortcutLabel("/settings")}</kbd>
             </a>
           {/snippet}
-        </Sidebar.MenuButton>
-      </Sidebar.MenuItem>
-      <Sidebar.MenuItem>
-        <Sidebar.MenuButton tooltipContent="Search ({shortcutLabel("k")})" onclick={openSearch}>
-          <Search />
-          <span>Search</span>
-          <kbd class="ml-auto rounded border bg-muted px-1.5 py-0.5 text-xs font-mono group-data-[collapsible=icon]:hidden">{shortcutLabel("k")}</kbd>
         </Sidebar.MenuButton>
       </Sidebar.MenuItem>
     </Sidebar.Menu>
