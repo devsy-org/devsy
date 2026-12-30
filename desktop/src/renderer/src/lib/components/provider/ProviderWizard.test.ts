@@ -1101,18 +1101,62 @@ describe("ProviderWizard", () => {
 describe("ProviderWizard presets", () => {
   afterEach(cleanup)
 
-  it("hides macOS-only providers elsewhere and marks added ones", () => {
-    providerAvailable.mockResolvedValue([])
-    onCommandProgress.mockResolvedValue(() => {})
-    providers.set([makeProvider("docker")])
-    render(ProviderWizard, { open: true })
+  it("hides platform-specific providers elsewhere and marks added ones", () => {
+    const userAgentDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      "userAgent",
+    )
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value: "Windows",
+    })
+    try {
+      providerAvailable.mockResolvedValue([])
+      onCommandProgress.mockResolvedValue(() => {})
+      providers.set([makeProvider("docker")])
+      render(ProviderWizard, { open: true })
 
-    expect(screen.queryByRole("button", { name: /orbstack/ })).toBeNull()
-    expect(
-      screen.getByRole("button", {
-        name: /docker Local Docker containers Added/,
-      }),
-    ).toBeTruthy()
-    providers.set([])
+      expect(screen.queryByRole("button", { name: /orbstack/ })).toBeNull()
+      expect(
+        screen.getByRole("button", {
+          name: /docker Local Docker containers Added/,
+        }),
+      ).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /incus/ })).toBeNull()
+    } finally {
+      providers.set([])
+      if (userAgentDescriptor) {
+        Object.defineProperty(navigator, "userAgent", userAgentDescriptor)
+      } else {
+        Reflect.deleteProperty(navigator, "userAgent")
+      }
+    }
+  })
+
+  it("shows the Incus preset once when the catalog lists it on Linux", async () => {
+    const userAgentDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      "userAgent",
+    )
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value: "Linux",
+    })
+    try {
+      providerAvailable.mockResolvedValue(["incus", "terraform"])
+      render(ProviderWizard, { open: true })
+      await screen.findByRole("button", { name: /terraform/ })
+      expect(
+        screen.getAllByRole("button", {
+          name: /incus Unprivileged system containers or VMs with Docker/,
+        }),
+      ).toHaveLength(1)
+    } finally {
+      if (userAgentDescriptor) {
+        Object.defineProperty(navigator, "userAgent", userAgentDescriptor)
+      } else {
+        Reflect.deleteProperty(navigator, "userAgent")
+      }
+    }
   })
 })
