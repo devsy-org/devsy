@@ -68,6 +68,17 @@ agent process exit code. Both are `None` when the CLI does not report them.
 Check `status` before acting. A task can still need an answer when its
 process exits with `0`.
 
+## Fork a workspace
+
+Import `ForkOptions` from `devsy_sdk` and call
+`client.fork(ForkOptions(source=source, id=new_id, provider=provider, folder=folder, commit=commit))`
+with a running source, an unused workspace ID, and a new local folder whose parent
+already exists. Supply an installed target provider and the source's full lowercase
+40- or 64-character Git commit ID. The SDK resolves relative folders from the
+caller's working directory and checks the returned ID, provider, folder and commit.
+Use a CLI that supports `devsy workspace fork --result-format=json`. The SDK
+raises CLI errors without retrying; a failed startup can leave the checkout behind.
+
 ## Recheck a saved candidate
 
 ```python
