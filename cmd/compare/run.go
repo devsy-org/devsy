@@ -32,6 +32,7 @@ type runCmd struct {
 	waitingExit int
 	loginExit   int
 	retryFailed bool
+	dryRun      bool
 }
 
 func newRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -49,6 +50,8 @@ input. The built-in command lines are not yet tested against the real agents.
 Use --candidate-provider candidate=provider for a specific candidate. With
 multiple tries, include the try number in the candidate ID, as in claude-2.
 
+Use --dry-run to validate and preview a new comparison without starting it.
+
 To resume after an interrupt or a crash, give only the name: candidates that did
 not finish run again, and finished ones are left alone.`,
 		Args: cobra.ExactArgs(1),
@@ -58,6 +61,8 @@ not finish run again, and finished ones are left alone.`,
 	}
 	cmd.registerTaskFlags(cobraCommand)
 	cmd.registerWorkspaceFlags(cobraCommand)
+	cliflags.Add(cobraCommand, cliflags.Bool(&cmd.dryRun, names.DryRun, false,
+		"Validate and show what would run without starting a comparison"))
 	return cobraCommand
 }
 
@@ -119,13 +124,16 @@ func (cmd *runCmd) registerWorkspaceFlags(c *cobra.Command) {
 }
 
 var resumeFlags = map[string]bool{
-	names.Parallel: true, names.Timeout: true, names.RetryFailed: true,
+	names.Parallel: true, names.Timeout: true, names.RetryFailed: true, names.DryRun: true,
 }
 
 func (cmd *runCmd) run(c *cobra.Command, name string) error {
 	s, err := newSession(cmd.global)
 	if err != nil {
 		return err
+	}
+	if cmd.dryRun {
+		return cmd.plan(c, s, name)
 	}
 	if _, err := s.jsonMode(); err != nil {
 		return err
@@ -189,6 +197,15 @@ func (cmd *runCmd) load(
 	}
 	if err != nil {
 		return nil, err
+	}
+	return cmd.resume(c, existing, name)
+}
+
+func (cmd *runCmd) resume(
+	c *cobra.Command, existing *compare.Comparison, name string,
+) (*compare.Comparison, error) {
+	if cmd.dryRun {
+		return nil, fmt.Errorf("comparison %s already exists: --dry-run requires a new name", name)
 	}
 	var changed []string
 	c.Flags().Visit(func(flag *pflagFlag) {
@@ -321,7 +338,11 @@ func (cmd *runCmd) parseAgents() ([]compare.Agent, error) {
 		if strings.Contains(value, "=") {
 			agent.WaitingExit, agent.LoginExit = cmd.waitingExit, cmd.loginExit
 		}
-		if missing := compare.MissingLogin(agent, cmd.options.PassEnv); len(missing) > 0 {
+		if missing := compare.MissingLogin(
+			agent,
+			cmd.options.PassEnv,
+		); !cmd.dryRun &&
+			len(missing) > 0 {
 			_, _ = fmt.Fprintf(
 				os.Stderr,
 				"Note: %s usually needs a login. Pass one of %s with %s if the workspace has none.\n",
