@@ -43,6 +43,11 @@ class GoalVerification:
 
 
 @dataclass(frozen=True)
+class GoalRefVerification(GoalVerification):
+    requirements_met: bool
+
+
+@dataclass(frozen=True)
 class PoolSession:
     id: str
     pool: str
@@ -152,6 +157,7 @@ _AgentTasks = list[AgentTask]
 _Args = list[str]
 
 _EVIDENCE_MISMATCH = 2
+_GOAL_NOT_DELIVERED = 3
 _NON_DONE_WAIT_STATES = ("waiting", "failed", "no_login", "stopped", "interrupted")
 _WORKSPACE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -296,6 +302,26 @@ class Client:
             "devsy: read the verification (needs devsy 1.39.0 or later): "
             f"unexpected output {outcome.stdout!r}"
         )
+
+    def verify_goal_ref(
+        self,
+        repository: str | os.PathLike[str],
+        goal_id: str,
+        *,
+        require_commit: str = "",
+        require_delivered: bool = False,
+        timeout: float | None = None,
+    ) -> GoalRefVerification:
+        path = os.fspath(repository)
+        if not path or not goal_id:
+            raise ValueError("a local repository and a goal ID are required")
+        args = ["agent", "verify", f"--from-git={goal_id}"]
+        if require_commit:
+            args.append(f"--require-commit={require_commit}")
+        if require_delivered:
+            args.append("--require-delivered")
+        outcome = self._invoke(Invocation([*args, "--", path], timeout))
+        return _goal_ref_result(outcome, goal_id, require_commit, require_delivered)
 
     def pool_list(self, pool: str, *, timeout: float | None = None) -> PoolSessionList:
         result = json.loads(self._call(["pool", "list", "--", pool], timeout))
@@ -1019,6 +1045,43 @@ def _parse_verification(out: bytes) -> GoalVerification | None:
         and all(isinstance(problem, str) for problem in verdict.problems)
     )
     return verdict if valid else None
+
+
+def _goal_ref_result(
+    outcome: Outcome, goal_id: str, require_commit: str, require_delivered: bool
+) -> GoalRefVerification:
+    error = outcome.error
+    code = error.exit_code if isinstance(error, DevsyError) else 0
+    if error and code not in (_EVIDENCE_MISMATCH, _GOAL_NOT_DELIVERED):
+        raise error
+    verdict = _parse_verification(outcome.stdout)
+    if (
+        verdict
+        and verdict.id == goal_id
+        and _valid_goal_ref_verdict(
+            verdict, code, bool(require_commit), require_delivered
+        )
+    ):
+        return GoalRefVerification(
+            verdict.id, verdict.outcome, verdict.matches, verdict.problems, code == 0
+        )
+    if error:
+        raise error
+    raise RuntimeError(
+        "devsy: local Git evidence verification returned an invalid verdict"
+    )
+
+
+def _valid_goal_ref_verdict(
+    verdict: GoalVerification, code: int, commit_required: bool, delivery_required: bool
+) -> bool:
+    if not verdict.outcome or verdict.matches == bool(verdict.problems):
+        return False
+    if not verdict.matches:
+        return code == _EVIDENCE_MISMATCH
+    if verdict.outcome != "delivered" and (delivery_required or commit_required):
+        return code == _GOAL_NOT_DELIVERED
+    return code == 0 or (code == _GOAL_NOT_DELIVERED and commit_required)
 
 
 def _candidate_provider_flags(providers: Mapping[str, str] | None) -> list[str]:

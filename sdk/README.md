@@ -38,6 +38,30 @@ Python (3.10 or later):
 pip install "devsy-sdk @ git+https://github.com/devsy-org/devsy#subdirectory=sdk/python"
 ```
 
+## Verify a goal from a local Git ref
+
+Use a local repository path and the exact goal ID to check the saved evidence
+at `refs/devsy/goals/<id>/evidence`. This needs a CLI that supports
+`devsy agent verify --from-git`. The SDK never falls back to folder verification.
+
+| SDK | Call with delivery and commit requirements | Result flag |
+| --- | --- | --- |
+| Go | `client.VerifyGoalRef(ctx, repo, id, devsy.GoalRefOptions{RequireDelivered: true, RequireCommit: commit})` | `RequirementsMet` |
+| Python | `client.verify_goal_ref(repo, id, require_delivered=True, require_commit=commit)` | `requirements_met` |
+| TypeScript | `await client.verifyGoalRef(repo, id, { requireDelivered: true, requireCommit: commit })` | `requirementsMet` |
+
+Both requirements are optional. The commit requirement takes a full lowercase
+Git object ID (40 or 64 hex characters) and implies delivery. The result flag
+is true only if the evidence matches and every requested requirement passes.
+For example, an intact delivered record for a different commit still matches,
+but its result flag is false. Without a delivery requirement, intact evidence
+for a rejected goal can pass verification; check the outcome before treating it
+as delivered.
+
+An evidence mismatch is a verdict with problems. An unreadable or missing ref,
+unsupported CLI, or invalid response is an error. The existing folder
+verification methods do not change.
+
 ## Versions
 
 The SDKs have their own version number, the same for all three, separate from the

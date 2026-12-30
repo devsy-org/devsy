@@ -12,6 +12,11 @@ to one SDK's behavior fails until the case and the other SDKs match it.
 | `calls` | The arguments of each run, in order |
 | `result`, `error`, `stderr` | What the caller must see |
 
+`goal-ref-cases.json` covers local Git verification separately. Its `args`
+list gives the expected arguments after the standard SDK flags. A `null` value
+means the SDK must reject the input before starting the CLI. The suites check
+that an operational failure or malformed response never triggers a retry.
+
 ## Verify evidence with the real CLI
 
 These opt-in tests call `devsy agent verify` on a copy of the shared
