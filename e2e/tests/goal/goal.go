@@ -21,17 +21,19 @@ import (
 const (
 	contract = `{"build": "mkdir -p dist && cp src/*.html dist/", "output": "dist",` +
 		` "pages": ["/index.html", "/about.html"], "viewports": ["390x844"]}`
-	devcontainer   = `{"image": "mcr.microsoft.com/devcontainers/base:alpine"}`
-	home           = "<!doctype html><html><head><title>Shop</title></head><body><h1>Welcome</h1></body></html>\n"
-	about          = "<!doctype html><html><head><title>About</title></head><body><p>About us</p></body></html>\n"
-	check          = `greeting=curl -fsS "$DEVSY_URL/index.html" | grep -q "Hello there"`
-	writer         = "standin"
-	agentCommand   = "agent"
-	jsonResultFlag = "--result-format=json"
-	verifyCommand  = "verify"
-	noStatusFlag   = "--no-status"
-	recordFilename = "record.json"
-	checkFilename  = "check.log"
+	devcontainer    = `{"image": "mcr.microsoft.com/devcontainers/base:alpine"}`
+	home            = "<!doctype html><html><head><title>Shop</title></head><body><h1>Welcome</h1></body></html>\n"
+	about           = "<!doctype html><html><head><title>About</title></head><body><p>About us</p></body></html>\n"
+	check           = `greeting=curl -fsS "$DEVSY_URL/index.html" | grep -q "Hello there"`
+	writer          = "standin"
+	agentCommand    = "agent"
+	jsonResultFlag  = "--result-format=json"
+	verifyCommand   = "verify"
+	noStatusFlag    = "--no-status"
+	recordFilename  = "record.json"
+	checkFilename   = "check.log"
+	verificationID  = "review"
+	verificationRef = "refs/devsy/goals/" + verificationID + "/evidence"
 )
 
 type project struct {
@@ -167,6 +169,38 @@ func verifyTamperedCopy(ctx context.Context, f *framework.Framework, record goal
 }
 
 var _ = ginkgo.Describe("delivery verification", ginkgo.Label("goal"), func() {
+	ginkgo.It("checks saved delivery requirements over MCP", func(ctx context.Context) {
+		p := newProject(ctx)
+		base := p.git(ctx, "rev-parse", "HEAD")
+		writeDeliveredEvidence(p.dir, base)
+		p.git(ctx, "add", recordFilename, checkFilename)
+		p.git(ctx, "-c", "commit.gpgsign=false", "commit", "-qm", "save evidence")
+		p.git(ctx, "update-ref", verificationRef, "HEAD")
+		p.write(checkFilename, "changed outside the saved ref")
+		client, err := framework.NewDefaultFramework("bin").StartMCPServer(ctx)
+		framework.ExpectNoError(err)
+		defer func() { _ = client.Close() }()
+		args := map[string]any{
+			"repository":     p.dir,
+			"goal_id":        verificationID,
+			"require_commit": base,
+		}
+		const tool = "goal_verify"
+		out, failed, err := client.CallTool(ctx, tool, args)
+		framework.ExpectNoError(err)
+		gomega.Expect(failed).To(gomega.BeFalse())
+		gomega.Expect(out["accepted"]).To(gomega.BeTrue())
+		args["require_commit"] = strings.Repeat("b", 40)
+		out, failed, err = client.CallTool(ctx, tool, args)
+		framework.ExpectNoError(err)
+		gomega.Expect(failed).To(gomega.BeFalse())
+		gomega.Expect(out["matches"]).To(gomega.BeTrue())
+		gomega.Expect(out["accepted"]).To(gomega.BeFalse())
+		args["require_commit"] = ""
+		_, failed, err = client.CallTool(ctx, tool, args)
+		framework.ExpectNoError(err)
+		gomega.Expect(failed).To(gomega.BeTrue())
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 	ginkgo.It(
 		"verifies a local evidence ref without reading the working tree",
 		func(ctx context.Context) {
@@ -175,7 +209,7 @@ var _ = ginkgo.Describe("delivery verification", ginkgo.Label("goal"), func() {
 			writeDeliveredEvidence(p.dir, base)
 			p.git(ctx, "add", recordFilename, checkFilename)
 			p.git(ctx, "-c", "commit.gpgsign=false", "commit", "-qm", "save evidence")
-			p.git(ctx, "update-ref", "refs/devsy/goals/review/evidence", "HEAD")
+			p.git(ctx, "update-ref", verificationRef, "HEAD")
 			p.write(checkFilename, "uncommitted change")
 			before := p.git(ctx, "status", "--porcelain")
 			f := framework.NewDefaultFramework("bin")
@@ -183,7 +217,7 @@ var _ = ginkgo.Describe("delivery verification", ginkgo.Label("goal"), func() {
 				agentCommand,
 				verifyCommand,
 				p.dir,
-				"--from-git=review",
+				"--from-git=" + verificationID,
 				jsonResultFlag,
 				noStatusFlag,
 				"--require-commit",
@@ -205,7 +239,7 @@ var _ = ginkgo.Describe("delivery verification", ginkgo.Label("goal"), func() {
 	ginkgo.It("distinguishes intact rejected evidence from a delivery", func(ctx context.Context) {
 		dir := ginkgo.GinkgoT().TempDir()
 		ginkgo.GinkgoT().Setenv("DEVSY_HOME", ginkgo.GinkgoT().TempDir())
-		record := goal.Record{ID: "review", Outcome: goal.OutcomeRejected}
+		record := goal.Record{ID: verificationID, Outcome: goal.OutcomeRejected}
 		data, err := json.Marshal(record)
 		framework.ExpectNoError(err)
 		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, recordFilename), data, 0o600))
@@ -272,7 +306,7 @@ func writeDeliveredEvidence(dir, commit string) {
 	content := []byte("passed\n")
 	framework.ExpectNoError(os.WriteFile(filepath.Join(dir, checkFilename), content, 0o600))
 	record := goal.Record{
-		ID: "review", Outcome: goal.OutcomeDelivered, Commit: commit, Attempts: 1,
+		ID: verificationID, Outcome: goal.OutcomeDelivered, Commit: commit, Attempts: 1,
 		Gates: []goal.Gate{
 			{
 				Name:    "test",

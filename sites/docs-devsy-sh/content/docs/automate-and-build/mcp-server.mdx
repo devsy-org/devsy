@@ -46,6 +46,7 @@ If the client cannot find `devsy`, use its full path as the command.
 | `operation_status` | Get the progress of a background create or start. |
 | `operation_logs` | Read the newest output of a background task. |
 | `operation_cancel` | Cancel a running background task. |
+| `goal_verify` | Read a local `repository` and `goal_id` from `refs/devsy/goals/<goal_id>/evidence` without checkout or fetch. `matches` checks the stored evidence. To require delivery, set `require_delivered: true` or pass `require_commit` with a full Git ID and check `accepted`. Intact evidence of a rejected goal can match. No project commands run. |
 | `workspace_setup_runs` | List retained setup runs in the current context, newest first. Pass `name` for one existing workspace. |
 | `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
 | `reproduce` | Run the steps of a bug report in a clean dev container and return the record. Devsy 1.33.0 or later. See [Reproduce a Bug](./reproduce-a-bug). |
