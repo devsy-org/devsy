@@ -224,7 +224,9 @@ func TestKeepBringsTheBranchToTheLocalRepositoryWithoutOverwriting(t *testing.T)
 	before := reply(agenttask.Reply{State: &agenttask.State{Name: fixName, BaseHead: base}})
 
 	c, fake := testClient(before, kept, bundle)
-	request := KeepRequest{TaskRef: TaskRef{Workspace: "ws", Name: fixName}, Branch: "agent/fix", Source: local}
+	request := KeepRequest{
+		Workspace: "ws", Name: fixName, Branch: "agent/fix", Source: local,
+	}
 	require.NoError(t, c.keep(t.Context(), request))
 	assert.Equal(t, state.KeptCommit, hostGit(t, local, "rev-parse", "agent/fix"))
 	assert.Equal(t, "main", hostGit(t, local, "rev-parse", "--abbrev-ref", "HEAD"))

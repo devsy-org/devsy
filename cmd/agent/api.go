@@ -145,7 +145,11 @@ func (t *Tasks) Review(ctx context.Context, ref TaskRef) (*agenttask.Review, err
 	}
 	reply, err := t.client.call(ctx, ref.Workspace, "", "review", ref.Name)
 	if errors.Is(err, agenttask.ErrNoReply) {
-		return nil, fmt.Errorf("%w; run 'devsy workspace up %s' to update it", errOldHelper, ref.Workspace)
+		return nil, fmt.Errorf(
+			"%w; run 'devsy workspace up %s' to update it",
+			errOldHelper,
+			ref.Workspace,
+		)
 	}
 	if err != nil {
 		return nil, err

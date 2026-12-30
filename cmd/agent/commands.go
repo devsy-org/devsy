@@ -250,7 +250,8 @@ the branch is also brought to your local repository, where 'devsy branch merge' 
 take it. Nothing is checked out and an existing branch is never changed.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
-			if cobraCmd.Flags().Changed(names.ReviewID) && strings.TrimSpace(request.ReviewID) == "" {
+			if cobraCmd.Flags().Changed(names.ReviewID) &&
+				strings.TrimSpace(request.ReviewID) == "" {
 				return errors.New("--review-id cannot be empty")
 			}
 			c, err := newClient(globalFlags)
