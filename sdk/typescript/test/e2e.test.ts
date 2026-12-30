@@ -102,3 +102,51 @@ test("workspace lifecycle", { skip: !binary, timeout: 900_000 }, async (t) => {
   )
   await client.delete(name)
 })
+
+test("agent question", { skip: !binary, timeout: 900_000 }, async (t) => {
+  const client = new Client({ binary })
+  const workspace = "sdk-ts-e2e-question"
+  const task = "asker"
+  const root = await mkdtemp(join(tmpdir(), "devsy-e2e-"))
+  t.after(async () => {
+    await client.delete(workspace, { force: true }).catch(() => {})
+    await rm(root, { recursive: true, force: true })
+  })
+  await writeFile(
+    join(root, ".devcontainer.json"),
+    '{"image":"mcr.microsoft.com/devcontainers/base:ubuntu"}',
+  )
+  await client.create({ name: workspace, source: root })
+  await client.exec(workspace, [
+    "sh",
+    "-c",
+    "git init -q && git add -A && git -c user.name=e2e -c user.email=e2e@example.com commit -qm start",
+  ])
+
+  await client.agentStart({
+    workspace,
+    name: task,
+    task: "write the answer",
+    waitingExit: 9,
+    agent: `${task}=if [ "$DEVSY_TURN" = 1 ]; then echo 'Which?'; exit 9; fi; test "$DEVSY_ANSWER" = b && echo "$DEVSY_ANSWER" > answer.txt`,
+  })
+  const asked = await client.agentWait(workspace, task)
+  assert.deepEqual(
+    [asked.status, asked.turn, asked.exitCode, asked.question],
+    ["waiting", 1, 9, "Which?"],
+  )
+  const questionId = asked.questionId
+  assert.ok(questionId)
+  const answer = (id: string) =>
+    client.agentAnswer(workspace, "b", { name: task, questionId: id })
+
+  await assert.rejects(
+    answer(`${questionId}-stale`),
+    /no longer asking question/,
+  )
+  assert.equal((await client.agentWait(workspace, task)).turn, 1)
+  await answer(questionId)
+  const done = await client.agentWait(workspace, task)
+  assert.deepEqual([done.status, done.turn, done.exitCode], ["done", 2, 0])
+  await assert.rejects(answer(questionId), /no longer asking question/)
+})

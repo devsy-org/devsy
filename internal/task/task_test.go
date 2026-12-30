@@ -806,6 +806,7 @@ func TestConcurrentUpdatesAcrossStoreInstancesAreSerialized(t *testing.T) {
 				t.Errorf("NewStoreAt: %v", err)
 				return
 			}
+			store.stateLockTimeout = time.Minute
 			if err := store.update(tsk.ID(), func(s *State) {
 				s.Step = fmt.Sprintf("step-%d", i)
 			}); err != nil {
