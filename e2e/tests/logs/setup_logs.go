@@ -132,6 +132,28 @@ var _ = ginkgo.Describe(
 				})
 			})
 
+		ginkgo.It("records nonblocking commands as skipped instead of launching them",
+			ginkgo.SpecTimeout(framework.TimeoutShort()),
+			func(ctx context.Context) {
+				ws, f, err := framework.SetupDockerWorkspace(
+					"tests/logs/testdata/setup-deferred-fail", initialDir,
+				)
+				framework.ExpectNoError(err)
+				framework.ExpectNoError(f.DevsyUp(ctx, ws, "--skip-non-blocking-commands"))
+				runID := latestRunID(ctx, f, ws)
+				verdict, err := f.ExecCommandJSON(ctx, []string{
+					inventoryWorkspace, "setup-status", ws, "--run", runID,
+					"--timeout", "30s", resultFormatFlag + "=json",
+				})
+				framework.ExpectNoError(err)
+				gomega.Expect(verdict).To(gomega.HaveKeyWithValue("passed", true))
+				resp, err := f.DevsySetupLogsRead(ctx, ws, "--run", runID)
+				framework.ExpectNoError(err)
+				inv := onlyInvocation(gomega.Default, resp, hookPostCreate)
+				gomega.Expect(inv.State).To(gomega.Equal(workspacelogs.InvocationSkipped))
+				gomega.Expect(inv.Reason).To(gomega.Equal("explicit_skip"))
+			})
+
 		ginkgo.It("keeps early lines and the failure of a deferred hook",
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 			func(ctx context.Context) {

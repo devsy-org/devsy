@@ -344,11 +344,57 @@ func TestRecordsPlanningSkipReasonsAndDeferred(t *testing.T) {
 	assert.Empty(t, start.stdout)
 }
 
+func TestForegroundOnlySetup(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		boundary LifecyclePhase
+		floor    LifecyclePhase
+		last     LifecyclePhase
+	}{
+		{"default", "", "", PhaseUpdateContent},
+		{"host only", PhaseInitializeCommand, "", PhaseInitializeCommand},
+		{"raised", PhaseOnCreate, PhasePostCreate, PhasePostCreate},
+		{"later project boundary", PhasePostStart, PhaseOnCreate, PhasePostStart},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := newRecordedRun(t)
+			result := hooksResult(t, t.TempDir())
+			result.MergedConfig.WaitFor = string(tc.boundary)
+			result.MergedConfig.UpdateContentCommands = []types.LifecycleHook{
+				{"": {"echo updated"}},
+			}
+			deferred, err := RunPreAttachHooks(run.ctx, result, PreAttachOptions{
+				Skip: SkipPhases{NonBlocking: true}, WaitFor: tc.floor,
+			})
+			require.NoError(t, err)
+			require.True(t, deferred.Empty())
+			records := run.records(t)
+			for _, phase := range []LifecyclePhase{PhaseOnCreate, PhaseUpdateContent, PhasePostCreate, PhasePostStart} {
+				inv := byKey(t, records, string(phase))["0/"]
+				require.NotNil(t, inv)
+				if phaseIndex(phase) > phaseIndex(tc.last) {
+					assert.Equal(
+						t,
+						[]workspacelogs.InvocationState{workspacelogs.InvocationSkipped},
+						inv.states,
+					)
+					assert.Equal(t, reasonExplicitSkip, inv.reason)
+				} else {
+					assert.Equal(t, workspacelogs.InvocationSucceeded, inv.final())
+				}
+			}
+		})
+	}
+}
+
 func TestRecordsPrebuildExclusion(t *testing.T) {
 	run := newRecordedRun(t)
 	result := hooksResult(t, t.TempDir())
+	result.MergedConfig.WaitFor = string(PhaseInitializeCommand)
 
-	_, err := RunPreAttachHooks(run.ctx, result, PreAttachOptions{Prebuild: true})
+	_, err := RunPreAttachHooks(run.ctx, result, PreAttachOptions{
+		Prebuild: true, Skip: SkipPhases{NonBlocking: true},
+	})
 	require.NoError(t, err)
 
 	recs := run.records(t)

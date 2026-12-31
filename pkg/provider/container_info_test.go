@@ -20,6 +20,7 @@ var containerWorkspaceInfoPaths = []string{
 	"cliOptions.skipPostCreate",
 	"cliOptions.skipPostStart",
 	"cliOptions.skipPostAttach",
+	"cliOptions.skipNonBlockingCommands",
 	"cliOptions.waitFor",
 	"cliOptions.recreate",
 	"cliOptions.reset",

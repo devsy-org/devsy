@@ -296,9 +296,10 @@ type phaseHook struct {
 
 // SkipPhases controls which lifecycle phases should be skipped.
 type SkipPhases struct {
-	PostCreate bool
-	PostStart  bool
-	PostAttach bool
+	PostCreate  bool
+	PostStart   bool
+	PostAttach  bool
+	NonBlocking bool
 }
 
 // PreAttachOptions configures a RunPreAttachHooks invocation. WaitFor is a
@@ -347,22 +348,16 @@ func RunPreAttachHooks(
 	created := setupInfo.ContainerDetails.Created
 	all = insertDotfilesPhase(ctx, all, opts.Dotfiles, created)
 
+	waitFor := opts.effectiveWaitFor(setupInfo.MergedConfig.WaitFor)
+	if opts.Skip.NonBlocking && !opts.Prebuild {
+		all = blockingPhases(all, waitFor)
+	}
 	recordExcludedPhases(ctx, all, opts)
-
-	// Remove skipped phases.
 	all = filterSkippedPhases(all, opts.Skip)
 	planPhases(ctx, all, opts.Prebuild)
-
 	if opts.Prebuild {
 		return DeferredHooks{}, runPrebuildHooks(all)
 	}
-
-	floor := opts.WaitFor
-	if opts.Terminal != nil {
-		floor = resolveWaitFor(string(floor), PhasePostStart)
-	}
-	waitFor := resolveWaitFor(setupInfo.MergedConfig.WaitFor, floor)
-	waitFor = promoteDotfilesWaitFor(waitFor, opts.Dotfiles)
 
 	if !phaseHasCommands(all, waitFor) {
 		log.Debugf(
@@ -373,6 +368,27 @@ func RunPreAttachHooks(
 
 	deferred, err := runWithWaitFor(all, waitFor)
 	return DeferredHooks{hooks: deferred}, err
+}
+
+func (opts PreAttachOptions) effectiveWaitFor(configured string) LifecyclePhase {
+	floor := opts.WaitFor
+	if opts.Terminal != nil {
+		floor = resolveWaitFor(string(floor), PhasePostStart)
+	}
+	return promoteDotfilesWaitFor(resolveWaitFor(configured, floor), opts.Dotfiles)
+}
+
+func blockingPhases(all []phaseHook, waitFor LifecyclePhase) []phaseHook {
+	boundary := phaseIndex(waitFor)
+	for i, ph := range all {
+		if phaseIndex(ph.phase) > boundary {
+			for _, skipped := range all[i:] {
+				skipped.params.recordSkipped(reasonExplicitSkip)
+			}
+			return all[:i]
+		}
+	}
+	return all
 }
 
 func filterSkippedPhases(all []phaseHook, skip SkipPhases) []phaseHook {

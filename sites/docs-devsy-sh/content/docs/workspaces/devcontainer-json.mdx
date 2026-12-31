@@ -147,6 +147,10 @@ If any image metadata entry, Feature or project setting requests `init: true`, D
 
 `waitFor` names the lifecycle hook that `devsy workspace up` waits for before it returns. The default is `updateContentCommand`, so `postStartCommand` can finish after `up` returns.
 
+To run only the foreground work, use `devsy workspace up . --skip-non-blocking-commands`. Add `--wait-for postCreateCommand` to include that phase. A later `waitFor` in the project still takes precedence. Devsy skips the remaining background hooks, including `postAttachCommand`.
+
+To skip just one phase, use `--skip-post-create`, `--skip-post-start` or `--skip-post-attach`. For example, `--skip-post-create` still lets `postStartCommand` run. Older helpers could run skipped commands in the background. Update the CLI and workspace helper together. Remove a skip flag if you need those commands to run.
+
 A `postStartCommand` that asks for input needs an attached terminal. Add `--interactive-post-start` to that `devsy workspace up` run. The option does not change `waitFor` in this file. For the details and limits, see [Answer prompts in postStartCommand](./create-a-workspace.mdx#answer-prompts-in-poststartcommand).
 
 ## When a lifecycle command fails

@@ -355,19 +355,20 @@ func (cmd *SetupContainerCmd) finalizeSetup(ctx context.Context, state *containe
 	secretsEnv, secretsMount := state.secretsEnv, state.secretsMount
 
 	cfg := &setup.ContainerSetupConfig{
-		SetupInfo:              state.setupInfo,
-		ExtraWorkspaceEnv:      state.workspaceInfo.CLIOptions.WorkspaceEnv,
-		SecretsEnv:             secretsEnv,
-		TerminalSecretEnvNames: state.workspaceInfo.CLIOptions.TerminalSecretEnvNames,
-		SecretsMount:           secretsMount,
-		ChownProjects:          cmd.ChownWorkspace,
-		ChownVolumes:           cmd.ChownVolumes,
-		TunnelClient:           state.tunnelClient,
-		Prebuild:               cmd.Prebuild,
-		SkipPostCreate:         state.workspaceInfo.CLIOptions.SkipPostCreate,
-		SkipPostStart:          state.workspaceInfo.CLIOptions.SkipPostStart,
-		SkipPostAttach:         state.workspaceInfo.CLIOptions.SkipPostAttach,
-		WaitFor:                setup.LifecyclePhase(state.workspaceInfo.CLIOptions.WaitFor),
+		SetupInfo:               state.setupInfo,
+		ExtraWorkspaceEnv:       state.workspaceInfo.CLIOptions.WorkspaceEnv,
+		SecretsEnv:              secretsEnv,
+		TerminalSecretEnvNames:  state.workspaceInfo.CLIOptions.TerminalSecretEnvNames,
+		SecretsMount:            secretsMount,
+		ChownProjects:           cmd.ChownWorkspace,
+		ChownVolumes:            cmd.ChownVolumes,
+		TunnelClient:            state.tunnelClient,
+		Prebuild:                cmd.Prebuild,
+		SkipPostCreate:          state.workspaceInfo.CLIOptions.SkipPostCreate,
+		SkipPostStart:           state.workspaceInfo.CLIOptions.SkipPostStart,
+		SkipPostAttach:          state.skipPostAttach(),
+		SkipNonBlockingCommands: state.workspaceInfo.CLIOptions.SkipNonBlockingCommands,
+		WaitFor:                 setup.LifecyclePhase(state.workspaceInfo.CLIOptions.WaitFor),
 		Dotfiles: setup.DotfilesConfig{
 			Repository:    cmd.DotfilesRepo,
 			InstallScript: cmd.DotfilesScript,
@@ -416,14 +417,30 @@ func (cmd *SetupContainerCmd) setupPostAttach(
 		defer workers.close()
 	}
 
-	state.run.reserveWorkers(
-		!deferred.Empty(),
-		len(state.setupInfo.MergedConfig.PostAttachCommands) > 0,
-	)
 	cmd.launchWorkers(state, deferred, resolvedSetupInfo, workers)
 	state.run.sealDiscovery()
 
 	return armLifecycle(state, workers)
+}
+
+func (state *containerState) skipPostAttach() bool {
+	opts := &state.workspaceInfo.CLIOptions
+	return opts.SkipPostAttach || opts.SkipNonBlockingCommands
+}
+
+type hookWorkerSelection struct {
+	deferred   bool
+	postAttach bool
+}
+
+func (state *containerState) reserveHookWorkers(deferred setup.DeferredHooks) hookWorkerSelection {
+	selected := hookWorkerSelection{
+		deferred: !deferred.Empty(),
+		postAttach: !state.skipPostAttach() &&
+			len(state.setupInfo.MergedConfig.PostAttachCommands) > 0,
+	}
+	state.run.reserveWorkers(selected.deferred, selected.postAttach)
+	return selected
 }
 
 // launchWorkers starts the deferred and post-attach hook workers. A launch
@@ -434,15 +451,18 @@ func (cmd *SetupContainerCmd) launchWorkers(
 	resolvedSetupInfo string,
 	workers *workerReadiness,
 ) {
-	if !deferred.Empty() {
+	selected := state.reserveHookWorkers(deferred)
+	if selected.deferred {
 		reportDeferredHooks(state, deferred)
 		if err := cmd.startDeferredHooks(state, resolvedSetupInfo, workers); err != nil {
 			log.Errorf("failed to start deferred lifecycle hooks: %v", err)
 		}
 	}
 
-	if err := cmd.startPostAttachHooks(state, workers); err != nil {
-		log.Errorf("failed to start postAttachCommand: %v", err)
+	if selected.postAttach {
+		if err := cmd.startPostAttachHooks(state, workers); err != nil {
+			log.Errorf("failed to start postAttachCommand: %v", err)
+		}
 	}
 }
 
@@ -512,15 +532,7 @@ func (cmd *SetupContainerCmd) startDeferredHooks(
 	err := workers.launch("deferred-hooks", func(prepare func(*exec.Cmd)) error {
 		return command.StartBackgroundOnce("devsy.deferred-hooks", func() (*exec.Cmd, error) {
 			log.Debugf("starting deferred lifecycle hooks as background process")
-			execCmd, err := buildDeferredHooksCmd(deferredHooksArgs{
-				setupInfo:          setupInfo,
-				prebuild:           cmd.Prebuild,
-				dotfilesRepo:       cmd.DotfilesRepo,
-				dotfilesScript:     cmd.DotfilesScript,
-				dotfilesTargetPath: cmd.DotfilesTargetPath,
-				dotfilesSubmodules: cmd.DotfilesSubmodules,
-				secretsEnv:         state.secretsEnv,
-			})
+			execCmd, err := cmd.deferredHooksCommand(state, setupInfo)
 			if err != nil {
 				return nil, err
 			}
@@ -535,6 +547,27 @@ func (cmd *SetupContainerCmd) startDeferredHooks(
 	return err
 }
 
+func (cmd *SetupContainerCmd) deferredHooksCommand(
+	state *containerState,
+	setupInfo string,
+) (*exec.Cmd, error) {
+	cli := &state.workspaceInfo.CLIOptions
+	return buildDeferredHooksCmd(deferredHooksArgs{
+		setupInfo:          setupInfo,
+		prebuild:           cmd.Prebuild,
+		dotfilesRepo:       cmd.DotfilesRepo,
+		dotfilesScript:     cmd.DotfilesScript,
+		dotfilesTargetPath: cmd.DotfilesTargetPath,
+		dotfilesSubmodules: cmd.DotfilesSubmodules,
+		secretsEnv:         state.secretsEnv,
+		skip: setup.SkipPhases{
+			PostCreate: cli.SkipPostCreate,
+			PostStart:  cli.SkipPostStart,
+		},
+		waitFor: cli.WaitFor,
+	})
+}
+
 type deferredHooksArgs struct {
 	setupInfo          string
 	prebuild           bool
@@ -543,6 +576,21 @@ type deferredHooksArgs struct {
 	dotfilesTargetPath string
 	dotfilesSubmodules bool
 	secretsEnv         []string
+	skip               setup.SkipPhases
+	waitFor            string
+}
+
+func (a deferredHooksArgs) appendHookFlags(args []string) []string {
+	if a.skip.PostCreate {
+		args = append(args, names.Flag(names.SkipPostCreate))
+	}
+	if a.skip.PostStart {
+		args = append(args, names.Flag(names.SkipPostStart))
+	}
+	if a.waitFor != "" {
+		args = append(args, names.Flag(names.WaitFor), a.waitFor)
+	}
+	return args
 }
 
 func buildDeferredHooksCmd(a deferredHooksArgs) (*exec.Cmd, error) {
@@ -555,6 +603,7 @@ func buildDeferredHooksCmd(a deferredHooksArgs) (*exec.Cmd, error) {
 		cmdInternal, cmdAgent, cmdContainer, "deferred-hooks",
 		names.Flag(names.SetupInfo), a.setupInfo,
 	}
+	args = a.appendHookFlags(args)
 	if a.prebuild {
 		args = append(args, names.Flag(names.Prebuild))
 	}
@@ -735,10 +784,6 @@ func (cmd *SetupContainerCmd) startPostAttachHooks(
 	state *containerState,
 	workers *workerReadiness,
 ) error {
-	if len(state.setupInfo.MergedConfig.PostAttachCommands) == 0 {
-		return nil
-	}
-
 	built := false
 	err := workers.launch("post-attach", func(prepare func(*exec.Cmd)) error {
 		return command.StartBackground("devsy.post-attach", func() (*exec.Cmd, error) {

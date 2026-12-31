@@ -71,13 +71,37 @@ type DeferredHooksCmd struct {
 	DotfilesSubmodules bool
 	DotfilesScript     string
 	DotfilesTargetPath string
+	skip               setup.SkipPhases
+	waitFor            string
 }
 
 // NewDeferredHooksCmd creates a new command.
 func NewDeferredHooksCmd(flags *flags.GlobalFlags) *cobra.Command {
-	cmd := &DeferredHooksCmd{
-		GlobalFlags: flags,
+	return (&DeferredHooksCmd{GlobalFlags: flags}).command()
+}
+
+// Run executes the deferred lifecycle hooks.
+func (cmd *DeferredHooksCmd) Run(ctx context.Context) (retErr error) {
+	setupInfo, err := cmd.decodeSetupInfo()
+	if err != nil {
+		return err
 	}
+
+	ctx, stopActivity, err := startWorkerActivity(ctx)
+	if err != nil {
+		return fmt.Errorf("register deferred-hook activity: %w", err)
+	}
+	defer stopActivity()
+
+	secretsEnv := secretsEnvFromEnvironment()
+	session := startWorkerRun(secretsEnv)
+	ctx = session.Context(ctx)
+	defer func() { session.Finish(retErr, false) }()
+
+	return cmd.runHooks(ctx, setupInfo, secretsEnv, setup.MountSecretsForRedaction())
+}
+
+func (cmd *DeferredHooksCmd) command() *cobra.Command {
 	deferredCmd := &cobra.Command{
 		Use:   "deferred-hooks",
 		Short: "Runs deferred lifecycle hooks (phases after waitFor)",
@@ -90,6 +114,9 @@ func NewDeferredHooksCmd(flags *flags.GlobalFlags) *cobra.Command {
 		deferredCmd,
 		cliflags.String(&cmd.SetupInfo, names.SetupInfo, "", "The container setup info"),
 		cliflags.Bool(&cmd.Prebuild, names.Prebuild, false, "If true, prebuild lifecycle mode"),
+		cliflags.Bool(&cmd.skip.PostCreate, names.SkipPostCreate, false, "Skip postCreateCommand"),
+		cliflags.Bool(&cmd.skip.PostStart, names.SkipPostStart, false, "Skip postStartCommand"),
+		cliflags.String(&cmd.waitFor, names.WaitFor, "", "Minimum waitFor phase"),
 		cliflags.String(&cmd.DotfilesRepo, names.DotfilesRepo, "", "Dotfiles repository URL"),
 		cliflags.Bool(
 			&cmd.DotfilesSubmodules,
@@ -111,29 +138,24 @@ func NewDeferredHooksCmd(flags *flags.GlobalFlags) *cobra.Command {
 	return deferredCmd
 }
 
-// Run executes the deferred lifecycle hooks.
-func (cmd *DeferredHooksCmd) Run(ctx context.Context) (retErr error) {
+func (cmd *DeferredHooksCmd) decodeSetupInfo() (*config.Result, error) {
 	decompressed, err := compress.Decompress(cmd.SetupInfo)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	setupInfo := &config.Result{}
 	if err := json.Unmarshal([]byte(decompressed), setupInfo); err != nil {
-		return err
+		return nil, err
 	}
+	return setupInfo, nil
+}
 
-	ctx, stopActivity, err := startWorkerActivity(ctx)
-	if err != nil {
-		return fmt.Errorf("register deferred-hook activity: %w", err)
-	}
-	defer stopActivity()
-
-	secretsEnv := secretsEnvFromEnvironment()
-	session := startWorkerRun(secretsEnv)
-	ctx = session.Context(ctx)
-	defer func() { session.Finish(retErr, false) }()
-
+func (cmd *DeferredHooksCmd) runHooks(
+	ctx context.Context,
+	setupInfo *config.Result,
+	secretsEnv, secretsMount []string,
+) error {
 	log.Debugf("running deferred lifecycle hooks")
 	deferred, err := setup.RunPreAttachHooks(ctx, setupInfo, setup.PreAttachOptions{
 		Prebuild: cmd.Prebuild,
@@ -145,7 +167,9 @@ func (cmd *DeferredHooksCmd) Run(ctx context.Context) (retErr error) {
 			RemoteUser:    config.GetRemoteUser(setupInfo),
 		},
 		SecretsEnv:   secretsEnv,
-		SecretsMount: setup.MountSecretsForRedaction(),
+		SecretsMount: secretsMount,
+		Skip:         cmd.skip,
+		WaitFor:      setup.LifecyclePhase(cmd.waitFor),
 	})
 	if err != nil {
 		return fmt.Errorf("deferred hooks setup: %w", err)
