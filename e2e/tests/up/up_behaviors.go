@@ -36,6 +36,12 @@ var _ = ginkgo.Describe("up command behaviors", ginkgo.Label("up-behaviors"), fu
 		framework.ExpectNoError(err)
 	})
 
+	ginkgo.It(
+		"reports a coherent detached no-IDE launch timeline",
+		func(ctx context.Context) { dtc.checkDetachedNoIDETimeline(ctx) },
+		ginkgo.SpecTimeout(framework.TimeoutShort()),
+	)
+
 	ginkgo.It("uses the same configured tool order in setup and exec", func(ctx context.Context) {
 		folder, err := dtc.setupAndUp(ctx, "tests/up/testdata/remote-path-order")
 		framework.ExpectNoError(err)

@@ -213,14 +213,18 @@ func followTask(ctx context.Context, store taskFollowerStore, opts followTaskOpt
 	var last *task.State
 	tailer := newFollowTailer(opts)
 	state, err := waitForTask(ctx, store, opts, func(current *task.State) {
-		tailer.poll(os.Stderr)
-		if !opts.suppressStatus {
+		if current.Status.Terminal() {
+			tailer.flush(os.Stderr)
+		} else {
+			tailer.poll(os.Stderr)
+		}
+		if !opts.suppressStatus && !tailer.coversSnapshot(current) {
 			emitTaskTransition(last, current, opts.emitJSON)
 		}
 		last = current
 	})
-	tailer.flush(os.Stderr)
 	if err != nil {
+		tailer.flush(os.Stderr)
 		return err
 	}
 	return reportTaskState(state, opts.emitJSON)
