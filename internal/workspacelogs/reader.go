@@ -65,7 +65,7 @@ func (s *Store) Read(req ReadRequest) (*ReadResponse, error) {
 	pg := newPage(limit, maxBytes-envelopeReserve, plan.cur.Pos)
 	pg.gaps = plan.cur.Gaps
 	for _, p := range plan.m.Producers {
-		if err = s.readProducer(plan.m.RunID, p.ProducerID, plan.f, pg); err != nil {
+		if err := s.readProducer(plan.m.RunID, p.ProducerID, plan.f, pg); err != nil {
 			return nil, err
 		}
 		if pg.full {
@@ -73,6 +73,9 @@ func (s *Store) Read(req ReadRequest) (*ReadResponse, error) {
 		}
 	}
 
+	if !pg.full && !plan.m.Active() {
+		pg.recordMissingTails(plan.m)
+	}
 	return s.response(plan.m, plan.f, pg)
 }
 
@@ -336,6 +339,34 @@ func (p *page) add(rec *Record) bool {
 	return true
 }
 
+func (p *page) recordMissingTails(m *RunManifest) {
+	for _, producer := range m.Producers {
+		through := producer.AppliedSeq
+		if producer.Sealed {
+			through = max(through, 1)
+		}
+		if p.pos[producer.ProducerID] < through {
+			p.recordGap(m.RunID, producer.ProducerID, through)
+			if p.full {
+				return
+			}
+		}
+	}
+}
+
+func (p *page) recordGap(runID, producerID string, through uint64) {
+	next := p.pos[producerID] + 1
+	gap := capture(
+		Record{RunID: runID, ProducerID: producerID, Sequence: next},
+		ConditionRetentionGap,
+		fmt.Sprintf("sequences %d-%d are not retained", next, through),
+	)
+	if p.add(&gap) {
+		p.gaps = true
+		p.pos[producerID] = through
+	}
+}
+
 // consume adds one record, first reporting any missing sequence range, and
 // advances the producer position. It returns false once the page is full.
 func (p *page) consume(runID, producerID string, rec *Record, f *filter) bool {
@@ -344,16 +375,10 @@ func (p *page) consume(runID, producerID string, rec *Record, f *filter) bool {
 		return p.consumeMalformed(runID, producerID, next)
 	}
 	if rec.Sequence > next {
-		gap := capture(
-			Record{RunID: runID, ProducerID: producerID, Sequence: next},
-			ConditionRetentionGap,
-			fmt.Sprintf("sequences %d-%d are not retained", next, rec.Sequence-1),
-		)
-		if !p.add(&gap) {
+		p.recordGap(runID, producerID, rec.Sequence-1)
+		if p.full {
 			return false
 		}
-		p.gaps = true
-		p.pos[producerID] = rec.Sequence - 1
 	}
 	if f.accept(rec) && !p.add(rec) {
 		return false
