@@ -27,7 +27,27 @@ type ComposeDeleteOptions struct {
 	RemoveVolumes bool
 }
 
+func (c Compose) RequireEmpty(ctx context.Context) error {
+	ids, err := c.serviceIDs(ctx, "--all")
+	if err != nil {
+		return err
+	}
+	if len(ids) != 0 {
+		return fmt.Errorf("Compose project %s still has containers", c.Project)
+	}
+	return nil
+}
+
 func (p ComposeContainers) Name() string { return p.project.Project }
+
+func (p ComposeContainers) CheckLabels(check func(map[string]string) error) error {
+	for i := range p.found {
+		if err := check(p.found[i].Config.Labels); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func (p ComposeContainers) Limited() bool {
 	for i := range p.found {

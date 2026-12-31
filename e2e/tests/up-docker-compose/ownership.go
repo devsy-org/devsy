@@ -7,14 +7,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/devsy-org/devsy/internal/docker"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/docker/docker/api/types/container"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )
+
+const composeOwnerGuidance = "choose a distinct Compose project name"
 
 func writeComposeCollisionWorkspace(project, service string) string {
 	dir, err := framework.CreateTempDir()
@@ -45,6 +49,82 @@ services:
 		os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(composeFile), 0o600),
 	)
 	return dir
+}
+
+func (tc *testContext) verifyMixedComposeProject(ctx context.Context) {
+	project := fmt.Sprintf("mixed-%d", time.Now().UnixNano())
+	dir := writeComposeCollisionWorkspace(project, "app")
+	ownerID := project + "-owner"
+	ginkgo.DeferCleanup(tc.f.DevsyWorkspaceDelete, ownerID)
+	framework.ExpectNoError(tc.f.DevsyUp(ctx, dir, "--id", ownerID))
+	owner, err := tc.f.FindWorkspace(ctx, ownerID)
+	framework.ExpectNoError(err)
+	app, err := tc.getAppContainer(ctx, owner)
+	framework.ExpectNoError(err)
+	contract := app.Config.Labels[pkgconfig.ComposeContractLabel]
+	gomega.Expect(contract).To(gomega.ContainSubstring(owner.UID))
+	foreign := strings.Replace(contract, owner.UID, project+"-other", 1)
+	peer := tc.addComposePeer(ctx, dir, foreign)
+	gomega.Expect(peer.Config.Labels[pkgconfig.ComposeProjectLabel]).To(gomega.Equal(project))
+
+	for _, args := range [][]string{
+		{cmdWorkspace, "stop", ownerID},
+		{cmdWorkspace, "delete", ownerID, "--remove-volumes"},
+	} {
+		out, stderr, err := tc.f.ExecCommandCapture(ctx, args)
+		gomega.Expect(err).To(gomega.HaveOccurred())
+		gomega.Expect(out + stderr).
+			To(gomega.ContainSubstring(composeOwnerGuidance))
+		for _, original := range []*container.InspectResponse{app, peer} {
+			current, err := tc.inspectContainer(ctx, []string{original.ID})
+			framework.ExpectNoError(err)
+			gomega.Expect(current.State.Running).To(gomega.BeTrue())
+			gomega.Expect(current.State.StartedAt).To(gomega.Equal(original.State.StartedAt))
+		}
+	}
+	_, err = tc.f.FindWorkspace(ctx, ownerID)
+	framework.ExpectNoError(err)
+	framework.ExpectNoError(tc.dockerHelper.Stop(ctx, app.ID))
+	out, stderr, err := tc.f.ExecCommandCapture(
+		ctx,
+		[]string{cmdWorkspace, cmdSSH, ownerID, flagCommand, "true"},
+	)
+	gomega.Expect(err).To(gomega.HaveOccurred())
+	gomega.Expect(out + stderr).
+		To(gomega.ContainSubstring(composeOwnerGuidance))
+	current, err := tc.inspectContainer(ctx, []string{app.ID})
+	framework.ExpectNoError(err)
+	gomega.Expect(current.State.Running).To(gomega.BeFalse())
+}
+
+func (tc *testContext) addComposePeer(
+	ctx context.Context,
+	dir, contract string,
+) *container.InspectResponse {
+	override := filepath.Join(dir, "worker.yaml")
+	content := fmt.Sprintf(
+		"services:\n  worker:\n    labels:\n      %s: '%s'\n",
+		pkgconfig.ComposeContractLabel,
+		contract,
+	)
+	framework.ExpectNoError(os.WriteFile(override, []byte(content), 0o600))
+	args := []string{"-f", filepath.Join(dir, "compose.yaml"), "-f", override}
+	ginkgo.DeferCleanup(func(cleanup context.Context) {
+		framework.ExpectNoError(
+			tc.composeHelper.Run(cleanup, append(args, "rm", "-sf", "worker"), docker.Streams{}),
+		)
+	})
+	framework.ExpectNoError(
+		tc.composeHelper.Run(ctx, append(args, "up", "-d", "worker"), docker.Streams{}),
+	)
+	ids, err := tc.dockerHelper.FindContainer(
+		ctx,
+		[]string{pkgconfig.ComposeContractLabel + "=" + contract},
+	)
+	framework.ExpectNoError(err)
+	peer, err := tc.inspectContainer(ctx, ids)
+	framework.ExpectNoError(err)
+	return peer
 }
 
 func (tc *testContext) verifyComposeProjectCollision(ctx context.Context) {
@@ -98,5 +178,5 @@ func (tc *testContext) expectComposeCollision(
 	gomega.Expect(current.State.Status).To(gomega.Equal(original.State.Status))
 	gomega.Expect(current.State.StartedAt).To(gomega.Equal(original.State.StartedAt))
 	gomega.Expect(stdout + stderr).
-		To(gomega.ContainSubstring("choose a distinct Compose project name"))
+		To(gomega.ContainSubstring(composeOwnerGuidance))
 }

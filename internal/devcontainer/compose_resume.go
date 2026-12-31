@@ -8,6 +8,7 @@ import (
 	composetypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/devsy-org/devsy/internal/compose"
 	"github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -111,6 +112,9 @@ func (r *runner) startComposeInstance(
 	if err != nil {
 		return nil, err
 	}
+	if err := r.checkComposeRestart(ctx, params); err != nil {
+		return nil, err
+	}
 	args = r.onlyRunServices(append(args, "start"), params.runParams.parsedConfig)
 	writer := log.Writer(log.LevelInfo)
 	if err := params.composeHelper.RunWithOutput(
@@ -133,6 +137,18 @@ func (r *runner) startComposeInstance(
 		)
 	}
 	return started, nil
+}
+
+func (r *runner) checkComposeRestart(ctx context.Context, params *composeContainerParams) error {
+	project := netlimit.Compose{
+		Docker:  netlimit.HelperDocker{Helper: params.composeHelper.Docker},
+		Project: params.project.Name,
+	}
+	members, err := project.Containers(ctx)
+	if err != nil {
+		return err
+	}
+	return r.verifyComposeMembers(members)
 }
 
 func composeResumeArgs(details *config.ContainerDetails, projectName string) ([]string, error) {
