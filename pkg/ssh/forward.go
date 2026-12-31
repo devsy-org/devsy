@@ -46,15 +46,11 @@ func PortForward(
 	if err != nil {
 		return err
 	}
-	defer func() { _ = listener.Close() }()
-
-	return portForwarding(ctx, client, listener, forwardRoute{
-		srcAddr:          opts.LocalAddr,
-		dstNetwork:       opts.RemoteNetwork,
-		dstAddr:          opts.RemoteAddr,
-		exitAfterTimeout: opts.ExitAfterTimeout,
-		forwardFn:        forward,
-	})
+	return RunPortForward(ctx, client, ForwardOpts{
+		Listener:         listener,
+		RemoteAddr:       opts.RemoteAddr,
+		ExitAfterTimeout: opts.ExitAfterTimeout,
+	}, opts.RemoteNetwork)
 }
 
 // ForwardOpts groups the parameters for PortForwardWithListener so callers
@@ -75,11 +71,20 @@ func PortForwardWithListener(
 	client *ssh.Client,
 	opts ForwardOpts,
 ) error {
+	return RunPortForward(ctx, client, opts, "tcp")
+}
+
+func RunPortForward(
+	ctx context.Context,
+	client *ssh.Client,
+	opts ForwardOpts,
+	remoteNetwork string,
+) error {
 	defer func() { _ = opts.Listener.Close() }()
 
 	return portForwarding(ctx, client, opts.Listener, forwardRoute{
 		srcAddr:          opts.Listener.Addr().String(),
-		dstNetwork:       "tcp",
+		dstNetwork:       remoteNetwork,
 		dstAddr:          opts.RemoteAddr,
 		exitAfterTimeout: opts.ExitAfterTimeout,
 		forwardFn:        forward,

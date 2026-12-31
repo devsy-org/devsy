@@ -154,6 +154,14 @@ devsy workspace ssh api-fix --no-start -L 127.0.0.1:3102:127.0.0.1:3000
 
 Open `http://127.0.0.1:3101` for `api-main` and `http://127.0.0.1:3102` for `api-fix`. Keep the commands running. Stop each with Ctrl+C. The tunnels carry TCP traffic. They do not add HTTPS certificates or change a login provider's registered callback URL.
 
+If you don't need a fixed port, let the operating system choose a free one:
+
+```sh
+devsy workspace ssh api-fix --no-start --log-level info -L 127.0.0.1:0:127.0.0.1:3000
+```
+
+Use the address after `Forwarding local` in the log. For `-R`, the first address listens in the workspace instead. The message confirms the tunnel has a listener. The app on the other end still needs to be running. A busy fixed port fails instead of switching to a different one.
+
 #### Use a different HTTPS name for each app
 
 If both apps already serve HTTPS on port 3000, you can use the same tunnels with `https://api-main.localhost:3101` and `https://api-fix.localhost:3102`. The port selects the workspace. The name lets the client check the app's certificate and keeps host-only cookies separate. Two ports on `localhost` alone don't separate cookies.

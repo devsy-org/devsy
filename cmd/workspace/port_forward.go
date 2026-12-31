@@ -64,34 +64,56 @@ func (cmd *SSHCmd) forwardPortsIfRequested(
 }
 
 type forwardDirection struct {
-	logPrefix string // e.g. "Forwarding" or "Reverse forwarding"
-	logLabel  string // e.g. "port-forward" or "reverse port-forward"
-	forward   func(ctx context.Context, client *ssh.Client, mapping port.Mapping, timeout time.Duration) error
+	logLabel string
+	forward  func(ctx context.Context, client *ssh.Client, mapping port.Mapping, timeout time.Duration) error
 }
 
 var (
 	directionForward = forwardDirection{
-		logPrefix: "Forwarding",
-		logLabel:  "port-forward",
+		logLabel: "port-forward",
 		forward: func(ctx context.Context, client *ssh.Client, mapping port.Mapping, timeout time.Duration) error {
-			return devssh.PortForward(ctx, client, devssh.PortForwardOpts{
-				LocalNetwork:     mapping.Host.Protocol,
-				LocalAddr:        mapping.Host.Address,
-				RemoteNetwork:    mapping.Container.Protocol,
+			var config net.ListenConfig
+			listener, err := config.Listen(ctx, mapping.Host.Protocol, mapping.Host.Address)
+			if err != nil {
+				return err
+			}
+			log.Infof(
+				"Forwarding local %s/%s to remote %s/%s",
+				mapping.Host.Protocol,
+				listener.Addr(),
+				mapping.Container.Protocol,
+				mapping.Container.Address,
+			)
+			return devssh.RunPortForward(ctx, client, devssh.ForwardOpts{
+				Listener:         listener,
 				RemoteAddr:       mapping.Container.Address,
 				ExitAfterTimeout: timeout,
-			})
+			}, mapping.Container.Protocol)
 		},
 	}
 	directionReverse = forwardDirection{
-		logPrefix: "Reverse forwarding",
-		logLabel:  "reverse port-forward",
+		logLabel: "reverse port-forward",
 		forward: func(ctx context.Context, client *ssh.Client, mapping port.Mapping, timeout time.Duration) error {
-			return devssh.ReversePortForward(ctx, client, devssh.PortForwardOpts{
+			listener, err := devssh.ReverseListen(
+				client,
+				mapping.Host.Protocol,
+				mapping.Host.Address,
+			)
+			if err != nil {
+				return err
+			}
+			log.Infof(
+				"Reverse forwarding remote %s/%s to local %s/%s",
+				mapping.Host.Protocol,
+				listener.Addr(),
+				mapping.Container.Protocol,
+				mapping.Container.Address,
+			)
+			return devssh.RunReverseForward(ctx, client, devssh.ReverseForwardOpts{
+				Listener:         listener,
 				LocalNetwork:     mapping.Container.Protocol,
 				LocalAddr:        mapping.Container.Address,
-				RemoteNetwork:    mapping.Host.Protocol,
-				RemoteAddr:       mapping.Host.Address,
+				RemoteAddr:       listener.Addr().String(),
 				ExitAfterTimeout: timeout,
 			})
 		},
@@ -119,14 +141,6 @@ func runPortForwards(ctx context.Context, containerClient *ssh.Client, run portF
 			return fmt.Errorf("parse port mapping: %w", err)
 		}
 
-		log.Infof(
-			"%s local %s/%s to remote %s/%s",
-			run.dir.logPrefix,
-			mapping.Host.Protocol,
-			mapping.Host.Address,
-			mapping.Container.Protocol,
-			mapping.Container.Address,
-		)
 		go runPortForward(ctx, containerClient, singlePortForward{
 			dir:         run.dir,
 			timeout:     run.timeout,
