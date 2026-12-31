@@ -18,7 +18,6 @@ import (
 	"github.com/devsy-org/devsy/internal/devcontainer/feature"
 	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
 	"github.com/devsy-org/devsy/internal/dockerfile"
-	"github.com/devsy-org/devsy/internal/image"
 	"github.com/devsy-org/devsy/internal/status"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -443,22 +442,6 @@ func (r *runner) findPrebuildImage(
 
 	log.Info("no usable prebuilt image, building the image")
 	return nil, nil
-}
-
-func (r *runner) lookupPrebuildImage(
-	ctx context.Context,
-	prebuildImage, targetArch string,
-) (*config.ImageDetails, error) {
-	img, err := image.GetImageForArch(ctx, prebuildImage, targetArch)
-	if err != nil || img == nil {
-		return nil, err
-	}
-
-	imageDetails, err := r.inspectImage(ctx, prebuildImage)
-	if err != nil {
-		return nil, fmt.Errorf("get image details: %w", err)
-	}
-	return imageDetails, nil
 }
 
 func prebuildMissReason(err error, targetArch string) string {

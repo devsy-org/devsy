@@ -48,6 +48,8 @@ With Devsy 1.33.0 or later, the workspace log says what happened. It reports `us
 | The registry refused access | Run `docker login` for the registry. |
 | No `linux/<arch>` variant | Prebuild on that architecture. |
 
+An Arm workspace can use a matching `linux/arm64` prebuild even if the tag has no `linux/amd64` image. If an older CLI reports a missing platform for a tag that already contains the target architecture, update Devsy before rebuilding the image.
+
 Prebuilds are not looked up for Docker Compose configurations. An `image` without features has nothing to build.
 
 ## Prebuild in GitHub Actions
