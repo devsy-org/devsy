@@ -66,7 +66,17 @@ func WithPortFilter(f PortFilter) WatcherOption {
 // When set, the watcher resolves attributes for each discovered port and
 // passes them to the Forwarder. Ports with onAutoForward=ignore are skipped.
 func WithPortAttributes(resolver PortAttributeResolver) WatcherOption {
-	return func(w *Watcher) { w.attrResolver = resolver }
+	return func(w *Watcher) {
+		w.attrResolver = resolver
+		w.skipProcess = false
+	}
+}
+
+func WithNumericPortAttributes(resolver PortAttributeResolver) WatcherOption {
+	return func(w *Watcher) {
+		w.attrResolver = resolver
+		w.skipProcess = true
+	}
 }
 
 type Watcher struct {
@@ -74,6 +84,7 @@ type Watcher struct {
 	ports        map[string]watchedPort
 	portFilter   PortFilter
 	attrResolver PortAttributeResolver
+	skipProcess  bool
 }
 
 type watchedPort struct {
@@ -212,20 +223,37 @@ func (w *Watcher) resolveAttr(port string, pid int) PortForwardAttribute {
 }
 
 func (w *Watcher) findPorts() (map[string]listenerIdentity, error) {
-	tcpSocks, err := TCPSocks(func(s *SockTabEntry) bool {
-		return s.State == Listen
-	})
-	if err != nil {
-		return nil, err
-	}
+	return w.findPortsFrom(readSocktab, extractProcInfo)
+}
 
-	tcp6Socks, err := TCP6Socks(func(s *SockTabEntry) bool {
-		return s.State == Listen
-	})
+func (w *Watcher) findPortsFrom(
+	read func(string, AcceptFn) ([]SockTabEntry, error),
+	associate func([]SockTabEntry),
+) (map[string]listenerIdentity, error) {
+	socks, err := read(pathTCPTab, eligibleListener)
 	if err != nil {
 		return nil, err
 	}
-	return w.listenPortsInRange(tcpSocks, tcp6Socks), nil
+	tcp6Socks, err := read(pathTCP6Tab, eligibleListener)
+	if err != nil {
+		return nil, err
+	}
+	if w.attrResolver == nil || w.skipProcess {
+		return w.listenPortsInRange(socks, tcp6Socks), nil
+	}
+	socks = append(socks, tcp6Socks...)
+	if len(socks) > 0 {
+		associate(socks)
+	}
+	return w.listenPortsInRange(socks), nil
+}
+
+func eligibleListener(sock *SockTabEntry) bool {
+	return sock.State == Listen && inForwardRange(sock.LocalAddr)
+}
+
+func inForwardRange(addr *SockAddr) bool {
+	return addr != nil && addr.Port >= 1024 && addr.Port <= 12000
 }
 
 // listenPortsInRange collects the ports of listening sockets whose LocalAddr
@@ -242,7 +270,7 @@ func (w *Watcher) listenPortsInRange(tables ...[]SockTabEntry) map[string]listen
 }
 
 func (w *Watcher) selectListener(listeners map[string]listenerIdentity, sock *SockTabEntry) {
-	if sock.LocalAddr == nil || sock.LocalAddr.Port < 1024 || sock.LocalAddr.Port > 12000 {
+	if !inForwardRange(sock.LocalAddr) {
 		return
 	}
 	port := strconv.Itoa(int(sock.LocalAddr.Port))
