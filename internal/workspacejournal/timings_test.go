@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/status"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLastRun_TimesTheStepsOfTheLatestRun(t *testing.T) {
@@ -70,6 +71,51 @@ func TestLastRun_KeepsHostAndAgentStepsTogether(t *testing.T) {
 	run, ok := LastRun(events)
 	if !ok || len(run.Steps) != 2 || run.DurationMillis != 5000 {
 		t.Fatalf("run = %+v", run)
+	}
+}
+
+func TestLastRunSeparatesLifecycleCommands(t *testing.T) {
+	const root = "root"
+	event := func(sec int64, phase status.Phase, state status.State) Event {
+		return Event{
+			Timestamp: time.Unix(sec, 0),
+			Pipeline:  status.PipelineWorkspaceUp,
+			Phase:     phase,
+			State:     state,
+		}
+	}
+	for _, phase := range []status.Phase{
+		status.PhaseStoppingWorkspace, status.PhaseDeletingWorkspace, status.PhaseImportingWorkspace,
+	} {
+		t.Run(string(phase), func(t *testing.T) {
+			begin := event(10, phase, status.StateStarted)
+			begin.OperationID = root
+			child := event(11, status.PhaseStoppingWorkspace, status.StateSucceeded)
+			child.ParentOperationID = root
+			end := event(12, phase, status.StateFailed)
+			end.OperationID = root
+			events := []Event{
+				event(1, status.PhaseResolvingConfig, status.StateStarted),
+				begin,
+				child,
+				end,
+			}
+			previous, ok := LastRun(events)
+			require.True(t, ok)
+			require.Equal(t, int64(2000), previous.DurationMillis)
+			require.Len(t, previous.Steps, 2)
+			require.Equal(t, 1, previous.Steps[1].Depth)
+
+			events = append(events,
+				event(100, status.PhaseResolvingConfig, status.StateStarted),
+				event(101, status.PhaseReady, status.StateSucceeded),
+			)
+			run, ok := LastRun(events)
+			require.True(t, ok)
+			require.Equal(t, time.Unix(100, 0), run.Started)
+			require.Equal(t, int64(1000), run.DurationMillis)
+			require.Len(t, run.Steps, 1)
+		})
 	}
 }
 

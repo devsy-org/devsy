@@ -47,7 +47,22 @@ func (b *runBuilder) startsNewRun(e Event) bool {
 	if e.Pipeline != b.run.Pipeline || b.ended {
 		return true
 	}
-	return e.State == status.StateStarted && e.ParentOperationID == "" && b.top[stepName(e)]
+	return e.State == status.StateStarted && e.ParentOperationID == "" &&
+		(standaloneOperation(e) || b.top[stepName(e)])
+}
+
+func standaloneOperation(e Event) bool {
+	if e.ParentOperationID != "" || e.Step != "" {
+		return false
+	}
+	switch e.Phase {
+	case status.PhaseStoppingWorkspace,
+		status.PhaseDeletingWorkspace,
+		status.PhaseImportingWorkspace:
+		return true
+	default:
+		return false
+	}
 }
 
 func stepName(e Event) string {
@@ -86,6 +101,7 @@ func (b *runBuilder) add(e Event) {
 	}
 	if e.State != status.StateStarted {
 		delete(b.open, key)
+		b.ended = standaloneOperation(e)
 	}
 }
 
