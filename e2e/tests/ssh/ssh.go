@@ -84,6 +84,38 @@ var _ = ginkgo.Describe("devsy ssh test suite", ginkgo.Label("ssh"), ginkgo.Orde
 		},
 	)
 
+	ginkgo.It("reports only bound SSH listeners and their assigned ports",
+		ginkgo.SpecTimeout(framework.TimeoutModerate()), func(ctx ginkgo.SpecContext) {
+			f, tempDir := setupSSHWorkspace(ctx, initialDir, "tests/ssh/testdata/local-test")
+			framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+			forward := func(flag, source string) (string, error) {
+				_, stderr, err := f.ExecCommandCapture(ctx, []string{
+					cmdWorkspace, cmdSSH, tempDir, flag, source + ":127.0.0.1:3000",
+					names.Flag(names.ForwardPortsTimeout), "500ms",
+					names.Flag(names.LogLevel), "info", names.Flag(names.LogFormat), "plain",
+				})
+				return stderr, err
+			}
+			var config net.ListenConfig
+			busy, err := config.Listen(ctx, "tcp", "127.0.0.1:0")
+			framework.ExpectNoError(err)
+			defer func() { _ = busy.Close() }()
+			stderr, err := forward("-L", busy.Addr().String())
+			gomega.Expect(err).To(gomega.HaveOccurred())
+			gomega.Expect(stderr).To(gomega.ContainSubstring(busy.Addr().String()))
+			gomega.Expect(stderr).NotTo(gomega.ContainSubstring("Forwarding local"))
+
+			const assigned = `tcp/127\.0\.0\.1:[1-9]\d*`
+			stderr, err = forward("-L", "127.0.0.1:0")
+			framework.ExpectNoError(err)
+			gomega.Expect(stderr).
+				To(gomega.MatchRegexp(`Forwarding local ` + assigned + ` to remote tcp/127\.0\.0\.1:3000`))
+			stderr, err = forward("-R", "127.0.0.1:0")
+			framework.ExpectNoError(err)
+			gomega.Expect(stderr).
+				To(gomega.MatchRegexp(`Reverse forwarding remote ` + assigned + ` to local tcp/127\.0\.0\.1:3000`))
+		})
+
 	ginkgo.It("preserves SSH query strings and rejects conflicting commands before startup",
 		ginkgo.SpecTimeout(framework.TimeoutModerate()), func(ctx ginkgo.SpecContext) {
 			f, tempDir := setupSSHWorkspace(ctx, initialDir, "tests/ssh/testdata/local-test")
