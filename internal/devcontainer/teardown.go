@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/netlimit"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -61,9 +62,11 @@ func (r *runner) deletePlan(
 		if project.limited {
 			return r.limitedTeardown(ctx, project.members, details, options)
 		}
-		if err := r.checkRemainingProject(ctx, details, d, options); err != nil {
-			log.Warnf("leaving workspace resources unchanged: %v", err)
-			return nil, err
+		if details == nil {
+			if err := r.checkSavedComposeProject(ctx, "", options); err != nil {
+				log.Warnf("leaving workspace resources unchanged: %v", err)
+				return nil, err
+			}
 		}
 	}
 	return r.buildTeardownPlan(details, options), nil
@@ -91,7 +94,11 @@ func (r *runner) limitedTeardown(
 	return plan, nil
 }
 
-func savedComposeProject(ws *provider.Workspace) (string, error) {
+func (r *runner) savedComposeProject() (string, error) {
+	if !r.localDockerProject() || r.isImportedWorkspace() {
+		return "", nil
+	}
+	ws := r.workspaceConfig.Workspace
 	result, err := provider.LoadWorkspaceResult(ws.Context, ws.ID)
 	if err != nil || result == nil || result.ContainerDetails == nil {
 		return "", err
@@ -99,19 +106,18 @@ func savedComposeProject(ws *provider.Workspace) (string, error) {
 	return result.ContainerDetails.Config.Labels[pkgconfig.ComposeProjectLabel], nil
 }
 
-func (r *runner) checkRemainingProject(
+func (r *runner) checkSavedComposeProject(
 	ctx context.Context,
-	details *config.ContainerDetails,
-	d driver.DockerHelperProvider,
+	destination string,
 	options DeleteOptions,
 ) error {
-	info := r.workspaceConfig
-	if details != nil || info.Agent.Local != pkgconfig.BoolTrue || !info.Agent.IsDockerDriver() {
-		return nil
-	}
-	project, err := savedComposeProject(info.Workspace)
-	if err != nil || project == "" {
+	project, err := r.savedComposeProject()
+	if err != nil || project == "" || project == destination {
 		return err
+	}
+	d, ok := r.driver.(driver.DockerHelperProvider)
+	if !ok {
+		return fmt.Errorf("cannot inspect Compose project %q without Docker", project)
 	}
 	helper, err := d.DockerHelper()
 	if err != nil {
@@ -121,10 +127,34 @@ func (r *runner) checkRemainingProject(
 	cleanup := netlimit.ComposeDeleteOptions{RemoveVolumes: options.RemoveVolumes}
 	if err := inventory.CheckRemoval(ctx, cleanup); err != nil {
 		return fmt.Errorf(
-			"main container missing; inspect Compose project %q before retrying: %w",
+			"inspect Compose project %q before retrying or restore its original name: %w",
 			project,
 			err,
 		)
+	}
+	return nil
+}
+
+func (r *runner) localDockerProject() bool {
+	agent := &r.workspaceConfig.Agent
+	return agent.Local == pkgconfig.BoolTrue && agent.IsDockerDriver()
+}
+
+func (r *runner) verifyComposeRemoval(
+	ctx context.Context,
+	helper *docker.DockerHelper,
+	project string,
+	removeVolumes bool,
+) error {
+	if !r.localDockerProject() {
+		return nil
+	}
+	inventory := netlimit.Compose{Docker: netlimit.HelperDocker{Helper: helper}, Project: project}
+	options := netlimit.ComposeDeleteOptions{RemoveVolumes: removeVolumes}
+	if err := inventory.CheckRemoval(ctx, options); err != nil {
+		err = fmt.Errorf("inspect Compose project %q after incomplete cleanup: %w", project, err)
+		log.Warnf("%v", err)
+		return err
 	}
 	return nil
 }

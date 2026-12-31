@@ -58,8 +58,37 @@ func TestDeleteMissingPrimaryChecksSavedComposeProject(t *testing.T) {
 	require.ErrorContains(t, err, "exit status")
 	dir, err := provider.GetWorkspaceDir(ws.Context, ws.ID)
 	require.NoError(t, err)
+	require.NoError(t, r.checkSavedComposeProject(t.Context(), composeTestProject, DeleteOptions{}))
+	err = r.checkSavedComposeProject(t.Context(), "other", DeleteOptions{})
+	require.ErrorContains(t, err, "exit status")
 	writeFile(t, filepath.Join(dir, provider.WorkspaceResultFile), "{")
 	require.ErrorIs(t, r.Delete(t.Context(), DeleteOptions{}), ErrTeardownPreflight)
+}
+
+func TestVerifyComposeRemovalChecksRequestedResources(t *testing.T) {
+	r := newTestRunner(&mockDriver{})
+	r.workspaceConfig.Agent = provider.ProviderAgentConfig{Local: pkgconfig.BoolTrue}
+	for _, tc := range []struct {
+		name   string
+		script string
+		want   string
+	}{
+		{"listing failed", `exit 48`, "exit status"},
+		{"orphan", `echo orphan`, "still has containers"},
+		{"volume in use", `if [ "$1" = volume ]; then echo data; fi`, "project volumes remain"},
+		{"volume listing failed", `if [ "$1" = volume ]; then exit 48; fi`, "list Compose volumes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := composeScript(t, tc.script)
+			helper := &docker.DockerHelper{DockerCommand: script.Command}
+			err := r.verifyComposeRemoval(t.Context(), helper, composeTestProject, true)
+			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, composeTestProject)
+		})
+	}
+	script := composeScript(t, `if [ "$1" = volume ]; then exit 48; fi`)
+	helper := &docker.DockerHelper{DockerCommand: script.Command}
+	require.NoError(t, r.verifyComposeRemoval(t.Context(), helper, composeTestProject, false))
 }
 
 func TestFindComposeContainerForUpRequiresCompleteInventory(t *testing.T) {

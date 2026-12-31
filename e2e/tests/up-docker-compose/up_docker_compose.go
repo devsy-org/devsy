@@ -64,6 +64,18 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"keeps the workspace when Compose down leaves an orphan",
+			func(ctx context.Context) { tc.verifyComposeOrphan(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"recovers a missing Compose service without abandoning its helper",
+			func(ctx context.Context) { tc.verifyComposeProjectSwitch(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"keeps a partial Compose project until its last helper is gone",
 			func(ctx context.Context) { tc.verifyPartialComposeRetry(ctx) },
 			ginkgo.SpecTimeout(framework.TimeoutLong()),
