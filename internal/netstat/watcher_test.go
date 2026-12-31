@@ -11,19 +11,19 @@ type mockForwarder struct {
 	forwarded     []string
 	forwardedAttr []PortForwardAttribute
 	stopped       []string
-	forwardErr    error
-	stopErr       error
+	forwardErrors map[string]error
+	stopErrors    map[string]error
 }
 
 func (m *mockForwarder) Forward(port string, attr PortForwardAttribute) error {
 	m.forwarded = append(m.forwarded, port)
 	m.forwardedAttr = append(m.forwardedAttr, attr)
-	return m.forwardErr
+	return m.forwardErrors[port]
 }
 
 func (m *mockForwarder) StopForward(port string) error {
 	m.stopped = append(m.stopped, port)
-	return m.stopErr
+	return m.stopErrors[port]
 }
 
 func TestNewWatcher_NilFilter(t *testing.T) {
@@ -189,7 +189,7 @@ func TestStartPort_OnAutoForwardIgnoreSkips(t *testing.T) {
 }
 
 func TestStartPort_ForwardErrorPropagates(t *testing.T) {
-	mf := &mockForwarder{forwardErr: assert.AnError}
+	mf := &mockForwarder{forwardErrors: map[string]error{"8080": assert.AnError}}
 	w := NewWatcher(mf)
 
 	err := w.startPort("8080")
@@ -208,7 +208,7 @@ func TestStopRemovedPorts_StopsGonePorts(t *testing.T) {
 }
 
 func TestStopRemovedPorts_StopErrorPropagates(t *testing.T) {
-	mf := &mockForwarder{stopErr: assert.AnError}
+	mf := &mockForwarder{stopErrors: map[string]error{"8080": assert.AnError}}
 	w := NewWatcher(mf)
 	w.forwardedPorts = map[string]bool{"8080": true}
 
@@ -230,4 +230,32 @@ func TestStartNewPorts_StartsOnlyNewPorts(t *testing.T) {
 		mf.forwarded,
 		"already-forwarded ports must not be re-forwarded",
 	)
+}
+
+func TestWatcherReconcilesAndRetriesOnlyFailedTransitions(t *testing.T) {
+	mf := &mockForwarder{
+		forwardErrors: map[string]error{"9001": assert.AnError},
+		stopErrors:    map[string]error{"9002": assert.AnError},
+	}
+	w := NewWatcher(mf)
+	w.forwardedPorts = map[string]bool{"9000": true, "9002": true, "9003": true}
+	scan := map[string]bool{"9000": true, "9001": true, "9004": true}
+
+	err := w.reconcile(scan)
+	require.ErrorContains(t, err, "error forwarding port 9001")
+	require.ErrorContains(t, err, "error stop forwarding port 9002")
+	assert.ElementsMatch(t, []string{"9001", "9004"}, mf.forwarded)
+	assert.ElementsMatch(t, []string{"9002", "9003"}, mf.stopped)
+
+	delete(mf.forwardErrors, "9001")
+	delete(mf.stopErrors, "9002")
+	mf.forwarded, mf.stopped = nil, nil
+	require.NoError(t, w.reconcile(scan))
+	assert.Equal(t, []string{"9001"}, mf.forwarded)
+	assert.Equal(t, []string{"9002"}, mf.stopped)
+
+	mf.forwarded, mf.stopped = nil, nil
+	require.NoError(t, w.reconcile(scan))
+	assert.Empty(t, mf.forwarded)
+	assert.Empty(t, mf.stopped)
 }

@@ -3,6 +3,7 @@ package tunnel
 import (
 	"context"
 	"fmt"
+	"net"
 	"runtime"
 	"slices"
 	"strconv"
@@ -10,7 +11,6 @@ import (
 	"sync"
 
 	"github.com/devsy-org/devsy/internal/netstat"
-	portpkg "github.com/devsy-org/devsy/internal/port"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
@@ -28,14 +28,14 @@ type PortAttributeResolver func(port string) config2.PortAttribute
 // for each port a new go routine is used to manage the SSH channel.
 func newForwarder(
 	sshClient *ssh.Client,
-	forwardedPorts []string,
+	excludedPorts []string,
 	resolver PortAttributeResolver,
-) netstat.Forwarder {
+) *forwarder {
 	return &forwarder{
-		sshClient:      sshClient,
-		forwardedPorts: forwardedPorts,
-		portMap:        map[string]context.CancelFunc{},
-		resolver:       resolver,
+		sshClient:     sshClient,
+		excludedPorts: excludedPorts,
+		portMap:       map[string]activeForward{},
+		resolver:      resolver,
 	}
 }
 
@@ -43,12 +43,22 @@ func newForwarder(
 type forwarder struct {
 	sync.Mutex
 
-	sshClient      *ssh.Client
-	forwardedPorts []string
-	resolver       PortAttributeResolver
+	sshClient     *ssh.Client
+	excludedPorts []string
+	resolver      PortAttributeResolver
 
-	portMap    map[string]context.CancelFunc
+	portMap    map[string]activeForward
 	openedOnce map[string]bool
+}
+
+type activeForward struct {
+	listener net.Listener
+	cancel   context.CancelFunc
+}
+
+func (a activeForward) stop() {
+	a.cancel()
+	_ = a.listener.Close()
 }
 
 // Forward opens an SSH channel in the existing connection with channel type "direct-tcpip" to forward the local port.
@@ -56,7 +66,10 @@ func (f *forwarder) Forward(port string, _ netstat.PortForwardAttribute) error {
 	f.Lock()
 	defer f.Unlock()
 
-	if f.isExcluded(port) || f.portMap[port] != nil {
+	if f.portMap == nil {
+		return context.Canceled
+	}
+	if f.isExcluded(port) || f.portMap[port].listener != nil {
 		return nil
 	}
 
@@ -66,54 +79,22 @@ func (f *forwarder) Forward(port string, _ netstat.PortForwardAttribute) error {
 		return nil
 	}
 
-	localAddr := "localhost:" + port
-	if err := ensureLocalPortAvailable(port, localAddr, attr); err != nil {
+	ctx := context.Background()
+	warnIfElevationNeeded(port, attr)
+	listener, err := listenForwardPort(ctx, port, attr)
+	if err != nil {
+		if attr.RequireLocalPort {
+			log.Warnf("Port %s required but unavailable, skipping forward", port)
+		}
 		return err
 	}
 
-	warnIfElevationNeeded(port, attr)
-
-	cancelCtx, cancel := context.WithCancel(context.Background())
-	f.portMap[port] = cancel
-
+	ctx, cancel := context.WithCancel(ctx)
+	f.portMap[port] = activeForward{listener: listener, cancel: cancel}
 	logStartForwarding(port, attr)
+	go f.serveForward(ctx, port, listener)
+	f.maybeOpenBrowser(ctx, port, attr)
 
-	go func(port string) {
-		network := tcp
-		err := devssh.PortForward(
-			cancelCtx,
-			f.sshClient,
-			devssh.PortForwardOpts{
-				LocalNetwork:  network,
-				LocalAddr:     localAddr,
-				RemoteNetwork: network,
-				RemoteAddr:    "localhost:" + port,
-			},
-		)
-		if err != nil {
-			log.Errorf("Error port forwarding %s: %v", port, err)
-			f.Lock()
-			if cancelCtx.Err() == nil && f.portMap[port] != nil {
-				cancel()
-				delete(f.portMap, port)
-			}
-			f.Unlock()
-		}
-	}(port)
-
-	f.maybeOpenBrowser(cancelCtx, port, attr)
-
-	return nil
-}
-
-func ensureLocalPortAvailable(port, localAddr string, attr config2.PortAttribute) error {
-	if !attr.RequireLocalPort {
-		return nil
-	}
-	if ok, _ := portpkg.IsAvailable(localAddr); !ok {
-		log.Warnf("Port %s required but unavailable, skipping forward", port)
-		return fmt.Errorf("required local port %s unavailable", port)
-	}
 	return nil
 }
 
@@ -155,7 +136,8 @@ func (f *forwarder) StopForward(port string) error {
 	f.Lock()
 	defer f.Unlock()
 
-	if f.isExcluded(port) || f.portMap[port] == nil {
+	active, ok := f.portMap[port]
+	if !ok {
 		return nil
 	}
 
@@ -166,14 +148,62 @@ func (f *forwarder) StopForward(port string) error {
 	} else {
 		log.Infof("Stop port-forwarding on port %s", port)
 	}
-	f.portMap[port]()
+	active.stop()
 	delete(f.portMap, port)
 
 	return nil
 }
 
+func (f *forwarder) close() {
+	f.Lock()
+	defer f.Unlock()
+	for _, active := range f.portMap {
+		active.stop()
+	}
+	f.portMap = nil
+}
+
+func (f *forwarder) serveForward(ctx context.Context, port string, listener net.Listener) {
+	err := devssh.PortForwardWithListener(ctx, f.sshClient, devssh.ForwardOpts{
+		Listener:   listener,
+		RemoteAddr: net.JoinHostPort("localhost", port),
+	})
+	if err != nil && ctx.Err() == nil {
+		log.Errorf("Error port forwarding %s: %v", port, err)
+	}
+
+	f.Lock()
+	defer f.Unlock()
+	if active := f.portMap[port]; active.listener == listener {
+		active.cancel()
+		delete(f.portMap, port)
+	}
+}
+
+func listenForwardPort(
+	ctx context.Context,
+	port string,
+	attr config2.PortAttribute,
+) (net.Listener, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	listener, err := (&net.ListenConfig{}).Listen(ctx, tcp, net.JoinHostPort("localhost", port))
+	if err != nil {
+		if attr.RequireLocalPort {
+			return nil, fmt.Errorf("required local port %s unavailable: %w", port, err)
+		}
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		_ = listener.Close()
+		return nil, err
+	}
+	return listener, nil
+}
+
 func (f *forwarder) isExcluded(port string) bool {
-	return slices.Contains(f.forwardedPorts, port)
+	return slices.Contains(f.excludedPorts, port)
 }
 
 func (f *forwarder) resolveAttr(port string) config2.PortAttribute {

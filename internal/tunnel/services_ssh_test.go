@@ -59,6 +59,13 @@ func TestOptionalGitHubServiceFallbackAcrossSSH(t *testing.T) {
 
 func failingServicesSSH(t *testing.T, diagnostic string) *ssh.Client {
 	t.Helper()
+	return newServicesTestSSH(t, func(conn net.Conn, config *ssh.ServerConfig) {
+		serveServicesFailure(conn, config, diagnostic)
+	})
+}
+
+func newServicesTestSSH(t *testing.T, serve func(net.Conn, *ssh.ServerConfig)) *ssh.Client {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	signer, err := ssh.NewSignerFromKey(key)
@@ -74,7 +81,7 @@ func failingServicesSSH(t *testing.T, diagnostic string) *ssh.Client {
 		if err != nil {
 			return
 		}
-		serveServicesFailure(conn, serverConfig, diagnostic)
+		serve(conn, serverConfig)
 	}()
 	t.Cleanup(func() { _ = listener.Close(); <-done })
 	conn, err := net.DialTimeout("tcp", listener.Addr().String(), 5*time.Second)

@@ -2,12 +2,15 @@ package tunnel
 
 import (
 	"context"
+	"net"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/netstat"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewPortAttributeResolver_ExactPort(t *testing.T) {
@@ -54,20 +57,13 @@ func TestForwarder_SkipsIgnoredPort(t *testing.T) {
 	resolver := func(_ string) config2.PortAttribute {
 		return config2.PortAttribute{OnAutoForward: config2.AutoForwardIgnore}
 	}
-	f := &forwarder{
-		forwardedPorts: nil,
-		portMap:        map[string]context.CancelFunc{},
-		resolver:       resolver,
-	}
+	f := &forwarder{resolver: resolver}
 	attr := f.resolveAttr("3000")
 	assert.False(t, attr.ShouldAutoForward())
 }
 
 func TestForwarder_ResolveAttr_NilResolver(t *testing.T) {
-	f := &forwarder{
-		resolver: nil,
-		portMap:  map[string]context.CancelFunc{},
-	}
+	f := &forwarder{}
 	attr := f.resolveAttr("3000")
 	assert.Equal(t, config2.PortAttribute{}, attr)
 	assert.True(t, attr.ShouldAutoForward())
@@ -92,25 +88,33 @@ func TestForwarder_Protocol_HTTPS(t *testing.T) {
 	assert.Equal(t, config2.ProtocolHTTPS, got.Protocol)
 }
 
-func TestForwarder_Forward_OpenBrowserAction_TriggersOpen(t *testing.T) {
+func TestForwarderRetriesOccupiedPortBeforeOpeningBrowser(t *testing.T) {
 	opened := withFakeOpener(t)
-	resolver := func(_ string) config2.PortAttribute {
-		return config2.PortAttribute{OnAutoForward: config2.AutoForwardOpenBrowser}
-	}
-	f := &forwarder{
-		portMap:    map[string]context.CancelFunc{},
-		openedOnce: map[string]bool{},
-		resolver:   resolver,
-	}
-	t.Cleanup(func() { _ = f.StopForward("19999") })
+	blocker := holdForwardPort(t)
+	port := loopbackPort(blocker)
+	f := newForwarder(nil, nil, func(string) config2.PortAttribute {
+		return config2.PortAttribute{OnAutoForward: config2.AutoForwardOpenBrowserOnce}
+	})
+	t.Cleanup(f.close)
 
-	err := f.Forward("19999", netstat.PortForwardAttribute{})
-	assert.NoError(t, err)
+	err := f.Forward(port, netstat.PortForwardAttribute{})
+	require.ErrorAs(t, err, new(*net.OpError))
+	require.False(t, f.openedOnce[port])
+	assertLoopbackListenerUsable(t, blocker)
+	require.NoError(t, blocker.Close())
 
-	assert.Eventually(t, func() bool {
-		return opened.Len() == 1
-	}, time.Second, 10*time.Millisecond)
-	assert.Equal(t, "http://localhost:19999", opened.Snapshot()[0])
+	require.NoError(t, f.Forward(port, netstat.PortForwardAttribute{}))
+	assertPortHeld(t, port)
+	require.Eventually(t, func() bool { return opened.Len() == 1 }, time.Second, time.Millisecond)
+	assert.Equal(t, []string{"http://localhost:" + port}, opened.Snapshot())
+
+	require.NoError(t, f.StopForward(port))
+	require.NoError(t, f.Forward(port, netstat.PortForwardAttribute{}))
+	assertPortHeld(t, port)
+	assert.Never(t, func() bool { return opened.Len() > 1 }, 30*time.Millisecond, time.Millisecond)
+	f.close()
+	assertPortReleased(t, port)
+	require.ErrorIs(t, f.Forward(port, netstat.PortForwardAttribute{}), context.Canceled)
 }
 
 func TestForwarder_Forward_NotifyAction_DoesNotTriggerOpen(t *testing.T) {
@@ -118,16 +122,58 @@ func TestForwarder_Forward_NotifyAction_DoesNotTriggerOpen(t *testing.T) {
 	resolver := func(_ string) config2.PortAttribute {
 		return config2.PortAttribute{OnAutoForward: config2.AutoForwardNotify}
 	}
-	f := &forwarder{
-		portMap:    map[string]context.CancelFunc{},
-		openedOnce: map[string]bool{},
-		resolver:   resolver,
+	f := newForwarder(nil, nil, resolver)
+	t.Cleanup(f.close)
+	blocker := holdForwardPort(t)
+	port := loopbackPort(blocker)
+	require.NoError(t, blocker.Close())
+
+	require.NoError(t, f.Forward(port, netstat.PortForwardAttribute{}))
+
+	assert.Never(t, func() bool { return opened.Len() > 0 }, 30*time.Millisecond, time.Millisecond)
+}
+
+func holdForwardPort(t *testing.T) *net.TCPListener {
+	t.Helper()
+	listener, err := net.Listen(tcp, "localhost:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	return listener.(*net.TCPListener)
+}
+
+func loopbackPort(listener *net.TCPListener) string {
+	return strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+}
+
+func assertLoopbackListenerUsable(t *testing.T, listener *net.TCPListener) {
+	t.Helper()
+	dialer := net.Dialer{Timeout: time.Second}
+	client, err := dialer.DialContext(t.Context(), tcp, listener.Addr().String())
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+	require.NoError(t, listener.SetDeadline(time.Now().Add(time.Second)))
+	accepted, err := listener.Accept()
+	require.NoError(t, err)
+	require.NoError(t, accepted.Close())
+}
+
+func assertPortHeld(t *testing.T, port string) {
+	t.Helper()
+	listener, err := net.Listen(tcp, net.JoinHostPort("localhost", port))
+	if err == nil {
+		_ = listener.Close()
 	}
-	t.Cleanup(func() { _ = f.StopForward("19998") })
+	require.ErrorAs(t, err, new(*net.OpError))
+}
 
-	err := f.Forward("19998", netstat.PortForwardAttribute{})
-	assert.NoError(t, err)
-
-	time.Sleep(50 * time.Millisecond)
-	assert.Empty(t, opened.Snapshot())
+func assertPortReleased(t *testing.T, port string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		listener, err := net.Listen(tcp, net.JoinHostPort("localhost", port))
+		if err != nil {
+			return false
+		}
+		_ = listener.Close()
+		return true
+	}, time.Second, time.Millisecond)
 }
