@@ -260,23 +260,32 @@ func TestStartDevContainerRequireExistingResumesWithoutRecreate(t *testing.T) {
 }
 
 func TestEnsureDevContainerRequireRunningNeverStarts(t *testing.T) {
-	stopped := &config.ContainerDetails{State: config.ContainerDetailsState{
-		Status: config.ContainerStatusExited,
-	}}
-	for name, found := range map[string]*config.ContainerDetails{"stopped": stopped, "missing": nil} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status config.ContainerStatus
+		err    error
+	}{
+		{name: "stopped", status: config.ContainerStatusExited, err: clierr.ErrWorkspaceNotRunning},
+		{name: "missing", err: clierr.ErrWorkspaceNotRunning},
+		{name: "running", status: config.ContainerStatusRunning},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var found *config.ContainerDetails
+			if tc.status != "" {
+				found = &config.ContainerDetails{
+					State: config.ContainerDetailsState{Status: tc.status},
+				}
+			}
 			ups := 0
-			runner := upCountingRunner{findResult: found, ups: &ups}
+			stub := stubRunner{findResult: found}
+			runner := upCountingRunner{stubRunner: stub, ups: &ups}
 			cmd := &ContainerTunnelCmd{RequireRunning: true}
+			info := &provider2.AgentWorkspaceInfo{Workspace: &provider2.Workspace{UID: "legacy"}}
 
-			err := cmd.ensureDevContainer(
-				context.Background(),
-				&provider2.AgentWorkspaceInfo{},
-				runner,
-			)
+			err := cmd.ensureDevContainer(t.Context(), info, runner)
 
-			if !errors.Is(err, clierr.ErrWorkspaceNotRunning) {
-				t.Fatalf("got %v, want ErrWorkspaceNotRunning", err)
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("got %v, want %v", err, tc.err)
 			}
 			if ups != 0 {
 				t.Fatal("require-running must not reach Up")

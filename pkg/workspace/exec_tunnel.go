@@ -38,16 +38,15 @@ func NewWorkspaceRuntime(
 		return nil, err
 	}
 	agent := info.Agent
-	boundDocker := info.Machine != nil && agent.IsDockerDriver() && agent.Local == ""
-	if !boundDocker && !usesAgentRuntime(agent) {
+	if !usesAgentRuntime(agent) {
 		return localWorkspaceRuntime(workspaceClient.WorkspaceConfig(), agent, override)
 	}
 	if override != "" {
 		return nil, errors.New("--docker-path cannot override an agent-side runtime")
 	}
 	return &tunnelRuntime{
-		client: full, config: cfg, requireExisting: boundDocker,
-		requireRunning: agent.Driver == provider.KubernetesDriver,
+		client: full, config: cfg,
+		requireRunning: agent.IsDockerDriver() || agent.Driver == provider.KubernetesDriver,
 	}, nil
 }
 
@@ -88,10 +87,9 @@ func localWorkspaceRuntime(
 }
 
 type tunnelRuntime struct {
-	client          client.WorkspaceClient
-	config          *config.Config
-	requireExisting bool
-	requireRunning  bool
+	client         client.WorkspaceClient
+	config         *config.Config
+	requireRunning bool
 }
 
 func (r *tunnelRuntime) FindRunning(
@@ -159,9 +157,6 @@ func (r *tunnelRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) 
 		return -1, err
 	}
 	containerTunnel := tunnel.NewContainerTunnel(r.client).ForExec(req.Target.User)
-	if r.requireExisting {
-		containerTunnel = containerTunnel.RequireExisting()
-	}
 	if r.requireRunning {
 		containerTunnel = containerTunnel.RequireRunning()
 	}

@@ -76,7 +76,6 @@ func (s *tunnelExecSuite) TestRoutesAgentRuntimesWithoutLocalExecutable() {
 			resolved, err := NewWorkspaceRuntime(&config.Config{}, c, "")
 			s.Require().NoError(err)
 			s.Require().IsType(&tunnelRuntime{}, resolved)
-			s.Equal(driver == provider.KubernetesDriver, resolved.(*tunnelRuntime).requireRunning)
 			_, err = NewWorkspaceRuntime(&config.Config{}, c, "docker")
 			s.ErrorContains(err, "cannot override")
 		})
@@ -88,19 +87,6 @@ func (s *tunnelExecSuite) TestRoutesAgentRuntimesWithoutLocalExecutable() {
 	resolved, err := NewWorkspaceRuntime(&config.Config{}, c, "")
 	s.Require().NoError(err)
 	s.IsType(&DockerRuntime{}, resolved)
-}
-
-func (s *tunnelExecSuite) TestRoutesRemoteDockerHostsThroughTheAgent() {
-	for _, driver := range []string{"", provider.DockerDriver} {
-		c := &tunnelWorkspaceClient{
-			workspace: &provider.Workspace{ID: "remote-host"},
-			info:      provider.ProviderAgentConfig{Driver: driver},
-		}
-		resolved, err := NewWorkspaceRuntime(&config.Config{}, c, "")
-		s.Require().NoError(err)
-		s.Require().IsType(&tunnelRuntime{}, resolved)
-		s.False(resolved.(*tunnelRuntime).requireExisting)
-	}
 }
 
 func (s *tunnelExecSuite) TestFindRequiresRunningOwnedWorkspaceAndMetadata() {
@@ -452,30 +438,37 @@ func answerContainerTunnel(
 		record := filepath.Join(filepath.Clean(recordDir), containerTunnelRecord)
 		// #nosec G703 -- recordDir is the parent test's TempDir
 		_ = os.WriteFile(record, []byte(payload.Command), 0o600)
-		if strings.Contains(payload.Command, "--"+names.RequireExisting) {
-			_, _ = fmt.Fprintf(channel.Stderr(),
-				"%v: the workspace container does not exist\n",
-				devcontainer.ErrRequireExistingViolated,
-			)
-		}
 		_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{1}))
 		return
 	}
 }
 
-func (s *tunnelExecSuite) TestBoundDockerExecRequiresExistingUnlessLocalIsFalse() {
+func (s *tunnelExecSuite) TestRemoteExecTunnelRunningRequirement() {
 	if runtime.GOOS == execTestWindowsOS {
 		s.T().Skip("re-executes the test binary as a POSIX host agent")
 	}
 	executable, err := os.Executable()
 	s.Require().NoError(err)
 	for _, tc := range []struct {
-		name            string
-		local           types.StrBool
-		requireExisting bool
+		name           string
+		driver         string
+		local          types.StrBool
+		machine        *provider.Machine
+		requireRunning bool
 	}{
-		{name: "agent.local unset", local: "", requireExisting: true},
-		{name: "agent.local false", local: types.StrBool(config.BoolFalse)},
+		{name: "default Docker driver", requireRunning: true},
+		{name: "standalone Docker", driver: provider.DockerDriver, requireRunning: true},
+		{
+			name: "bound Docker with local unset", driver: provider.DockerDriver,
+			machine: &provider.Machine{ID: "bound-machine"}, requireRunning: true,
+		},
+		{
+			name: "bound Docker with local false", driver: provider.DockerDriver, local: config.BoolFalse,
+			machine: &provider.Machine{ID: "bound-machine"}, requireRunning: true,
+		},
+		{name: "Kubernetes", driver: provider.KubernetesDriver, requireRunning: true},
+		{name: "external", driver: provider.ExternalDriver},
+		{name: "MicroSandbox", driver: provider.MicrosandboxDriver},
 	} {
 		s.Run(tc.name, func() {
 			recordDir := s.T().TempDir()
@@ -484,10 +477,10 @@ func (s *tunnelExecSuite) TestBoundDockerExecRequiresExistingUnlessLocalIsFalse(
 				tunnelWorkspaceClient: &tunnelWorkspaceClient{
 					workspace: &provider.Workspace{ID: "bound-exec"},
 					info: provider.ProviderAgentConfig{
-						Driver: provider.DockerDriver,
+						Driver: tc.driver,
 						Local:  tc.local,
 					},
-					machine: &provider.Machine{ID: "bound-machine"},
+					machine: tc.machine,
 				},
 				agentPath: executable,
 			}
@@ -502,10 +495,7 @@ func (s *tunnelExecSuite) TestBoundDockerExecRequiresExistingUnlessLocalIsFalse(
 			)
 			s.Require().NoError(err)
 			s.Contains(string(command), "internal agent container-tunnel")
-			if tc.requireExisting {
-				s.Contains(string(command), "--"+names.RequireExisting)
-				return
-			}
+			s.Equal(tc.requireRunning, strings.Contains(string(command), "--"+names.RequireRunning))
 			s.NotContains(string(command), "--"+names.RequireExisting)
 		})
 	}
