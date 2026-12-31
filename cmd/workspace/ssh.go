@@ -74,7 +74,8 @@ type SSHCmd struct {
 	exit                 func(int)
 	resume               *stdioResume
 
-	limited bool
+	limited     bool
+	environment map[string]string
 }
 
 // NewSSHCmd creates a new ssh command.
@@ -188,7 +189,7 @@ func (cmd *SSHCmd) registerEnvFlags(sshCmd *cobra.Command) {
 		cliflags.StringArray(&cmd.SendEnvVars, names.SendEnv, nil,
 			"Specifies which local env variables shall be sent to the container."),
 		cliflags.StringArray(&cmd.SetEnvVars, names.SetEnv, nil,
-			"Specifies env variables to be set in the container."),
+			"Set NAME=VALUE for this session. Overrides --send-env and keeps any '=' in VALUE."),
 	)
 }
 
@@ -199,7 +200,7 @@ func (cmd *SSHCmd) registerSessionFlags(sshCmd *cobra.Command) {
 			&cmd.Command,
 			names.Command,
 			"",
-			"The command to execute within the workspace",
+			"Run a command in the workspace. Use a separate session for standalone -L or -R forwards.",
 		),
 		cliflags.String(&cmd.User, names.User, "", "The user of the workspace to use"),
 		cliflags.String(&cmd.WorkDir, names.Workdir, "", "The working directory in the container"),
@@ -339,23 +340,30 @@ func (cmd *SSHCmd) startProxyTunnel(
 	})
 }
 
-func (cmd *SSHCmd) retrieveEnVars() (map[string]string, error) {
-	envVars := make(map[string]string)
-	for _, envVar := range cmd.SendEnvVars {
-		envVarValue, exist := os.LookupEnv(envVar)
-		if exist {
-			envVars[envVar] = envVarValue
-		}
+func (cmd *SSHCmd) prepareSession() error {
+	if cmd.Command != "" && (len(cmd.ForwardPorts) > 0 || cmd.standaloneReverse()) {
+		return fmt.Errorf("run --command and standalone -L or -R forwards in separate SSH sessions")
 	}
+	envVars := cmd.copiedEnvironment()
 	for _, envVar := range cmd.SetEnvVars {
-		parts := strings.Split(envVar, "=")
-		if len(parts) != 2 {
-			return nil, fmt.Errorf("invalid env var: %s", envVar)
+		key, value, ok := strings.Cut(envVar, "=")
+		if !ok || key == "" {
+			return fmt.Errorf("--set-env requires NAME=VALUE")
 		}
-		envVars[parts[0]] = parts[1]
+		envVars[key] = value
 	}
+	cmd.environment = envVars
+	return nil
+}
 
-	return envVars, nil
+func (cmd *SSHCmd) copiedEnvironment() map[string]string {
+	values := make(map[string]string, len(cmd.SendEnvVars)+len(cmd.SetEnvVars))
+	for _, key := range cmd.SendEnvVars {
+		if value, ok := os.LookupEnv(key); ok {
+			values[key] = value
+		}
+	}
+	return values
 }
 
 func (cmd *SSHCmd) checkRunning(ctx context.Context, client client2.BaseWorkspaceClient) error {
@@ -402,11 +410,6 @@ func (cmd *SSHCmd) jumpContainer(
 		return err
 	}
 
-	envVars, err := cmd.retrieveEnVars()
-	if err != nil {
-		return err
-	}
-
 	// tunnel to container
 	containerTunnel := tunnel.NewContainerTunnel(client)
 	if cmd.NoStart {
@@ -419,7 +422,7 @@ func (cmd *SSHCmd) jumpContainer(
 
 			// start ssh tunnel
 			return cmd.startTunnel(ctx, devsyConfig, containerClient, client)
-		}, devsyConfig, envVars)
+		}, devsyConfig, cmd.environment)
 }
 
 func (cmd *SSHCmd) startTunnel(
@@ -448,11 +451,11 @@ func (cmd *SSHCmd) startTunnel(
 	}
 	command := tunnel.BuildSSHServerCommand(server)
 
-	envVars, err := cmd.retrieveEnVars()
-	if err != nil {
-		return err
+	envVars := cmd.environment
+	if len(githubEnv) > 0 {
+		envVars = maps.Clone(envVars)
+		maps.Copy(envVars, githubEnv)
 	}
-	maps.Copy(envVars, githubEnv)
 
 	if cmd.Stdio {
 		return cmd.runStdioTunnel(ctx, containerClient, server, devssh.RunOptions{
