@@ -2,8 +2,11 @@
 set -eu
 
 case "$1:$#" in
-    ps:1|info:1) exit 0 ;;
-    version:*|--version:*) printf 'Docker version 29.0.0\n'; exit 0 ;;
+    ps:1 | info:1) exit 0 ;;
+    version:* | --version:*)
+        printf 'Docker version 29.0.0\n'
+        exit 0
+        ;;
 esac
 
 trace="$FIXTURE_DIR/docker-calls"
@@ -15,7 +18,7 @@ fi
 if [ "$1" = inspect ] && [ "$(cat "$trace")" = ps ]; then
     state=running
 fi
-printf '%s\n' "$1" >> "$trace"
+printf '%s\n' "$1" >>"$trace"
 
 case "$1" in
     ps)
@@ -37,5 +40,8 @@ case "$1" in
         command=$(printf '%s' "$3" | sed "s|/usr/local/bin|$fixture_path|g")
         exec sh -c "$command"
         ;;
-    *) printf 'Unexpected Docker command: %s\n' "$1" >&2; exit 1 ;;
+    *)
+        printf 'Unexpected Docker command: %s\n' "$1" >&2
+        exit 1
+        ;;
 esac
