@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/agent"
 	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/options"
@@ -76,27 +77,7 @@ func moveWorkspaceContent(devsyConfig *config.Config, oldName, newName string) (
 	return true, nil
 }
 
-// stopWorkspaceIfRunning acquires a lock on the workspace, checks its status,
-// and stops it if it is not already stopped.
-func stopWorkspaceIfRunning(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	wsConfig *provider.Workspace,
-) error {
-	wsClient, err := Get(ctx, GetOptions{
-		DevsyConfig: devsyConfig,
-		Args:        []string{wsConfig.ID},
-		Owner:       platform.AllOwnerFilter,
-	})
-	if err != nil {
-		return fmt.Errorf("get workspace client: %w", err)
-	}
-
-	if err := wsClient.Lock(ctx); err != nil {
-		return fmt.Errorf("lock workspace: %w", err)
-	}
-	defer wsClient.Unlock()
-
+func stopWorkspaceIfRunning(ctx context.Context, wsClient client2.BaseWorkspaceClient) error {
 	status, err := wsClient.Status(ctx, client2.StatusOptions{ContainerStatus: true})
 	if err != nil {
 		return fmt.Errorf("get workspace status: %w", err)
@@ -106,7 +87,7 @@ func stopWorkspaceIfRunning(
 		return nil
 	}
 
-	log.Infof("stopping workspace %s before rename", wsConfig.ID)
+	log.Infof("stopping workspace %s before rename", wsClient.Workspace())
 	if err := wsClient.Stop(ctx, client2.StopOptions{}); err != nil {
 		return fmt.Errorf("stop workspace before rename: %w", err)
 	}
@@ -278,7 +259,39 @@ func Rename(ctx context.Context, opts RenameOptions) error {
 		return err
 	}
 
-	if err := stopWorkspaceIfRunning(ctx, opts.DevsyConfig, wsConfig); err != nil {
+	wsClient, err := Get(ctx, GetOptions{
+		DevsyConfig: opts.DevsyConfig,
+		Args:        []string{wsConfig.ID},
+		Owner:       platform.AllOwnerFilter,
+	})
+	if err != nil {
+		return fmt.Errorf("get workspace client: %w", err)
+	}
+	if err := wsClient.Lock(ctx); err != nil {
+		return fmt.Errorf("lock workspace: %w", err)
+	}
+	defer wsClient.Unlock()
+
+	current, err := provider.LoadWorkspaceConfig(opts.DevsyConfig.DefaultContext, opts.OldName)
+	if err != nil {
+		return fmt.Errorf("reload workspace before rename: %w", err)
+	}
+	if current.UID != wsConfig.UID || current.UID != wsClient.WorkspaceConfig().UID {
+		return fmt.Errorf("workspace %s was replaced before rename", opts.OldName)
+	}
+	return renameLocked(ctx, opts, wsClient, current)
+}
+
+func renameLocked(
+	ctx context.Context,
+	opts RenameOptions,
+	wsClient client2.BaseWorkspaceClient,
+	wsConfig *provider.Workspace,
+) error {
+	if err := checkRenameKeepsFiles(opts.DevsyConfig, wsConfig); err != nil {
+		return err
+	}
+	if err := stopWorkspaceIfRunning(ctx, wsClient); err != nil {
 		return err
 	}
 
@@ -319,10 +332,6 @@ func loadRenameSource(opts RenameOptions) (*provider.Workspace, error) {
 		)
 	}
 
-	if err := checkRenameKeepsFiles(opts.DevsyConfig, wsConfig); err != nil {
-		return nil, err
-	}
-
 	if err := ValidateRenameTarget(
 		opts.DevsyConfig,
 		opts.OldName,
@@ -343,9 +352,6 @@ func checkRenameKeepsFiles(devsyConfig *config.Config, wsConfig *provider.Worksp
 	if err != nil {
 		return fmt.Errorf("load workspace result: %w", err)
 	}
-	if result == nil {
-		return nil
-	}
 	providerWithOptions, err := FindProvider(devsyConfig, wsConfig.Provider.Name)
 	if err != nil {
 		return fmt.Errorf("load provider %s: %w", wsConfig.Provider.Name, err)
@@ -354,6 +360,9 @@ func checkRenameKeepsFiles(devsyConfig *config.Config, wsConfig *provider.Worksp
 		devsyConfig, providerWithOptions.Config, wsConfig, nil,
 	)
 	if local, err := agentConfig.Local.Bool(); err == nil && local {
+		return checkLocalRename(wsConfig, agentConfig)
+	}
+	if result == nil {
 		return nil
 	}
 	return fmt.Errorf(
@@ -361,6 +370,24 @@ func checkRenameKeepsFiles(devsyConfig *config.Config, wsConfig *provider.Worksp
 			"and renaming would leave them behind",
 		wsConfig.ID, wsConfig.Provider.Name,
 	)
+}
+
+func checkLocalRename(ws *provider.Workspace, cfg provider.ProviderAgentConfig) error {
+	if !cfg.IsDockerDriver() || ws.Source.Container != "" {
+		return nil
+	}
+	labels, err := agent.ReadWorkspaceIDLabels(ws, cfg.DataPath)
+	if err != nil {
+		return fmt.Errorf("read workspace identity before rename: %w", err)
+	}
+	if len(labels) != 0 {
+		return fmt.Errorf(
+			"cannot rename a workspace created with --id-label; "+
+				"use workspace edit %s --display-name <name> instead",
+			ws.ID,
+		)
+	}
+	return nil
 }
 
 func relocateWorkspace(opts RenameOptions, wsConfig *provider.Workspace) error {

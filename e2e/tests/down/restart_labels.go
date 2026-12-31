@@ -33,7 +33,7 @@ func verifyRestartLabels(ctx context.Context) {
 	gomega.Expect(original).To(gomega.HaveLen(1))
 	framework.ExpectNoError(f.DevsyStop(ctx, name))
 	for _, flags := range [][]string{nil, {recreateFlag, labelFlag, "devsy.restart=changed", labelFlag, empty}} {
-		args := []string{"workspace", "up", name, "--ide", "none", "--trust", noDaemonFlag}
+		args := []string{workspaceCommand, "up", name, "--ide", "none", "--trust", noDaemonFlag}
 		out, stderr, err := f.ExecCommandCapture(ctx, append(args, flags...))
 		gomega.Expect(err).To(gomega.HaveOccurred())
 		gomega.Expect(out + stderr).To(gomega.ContainSubstring(labelFlag))
