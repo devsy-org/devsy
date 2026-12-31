@@ -21,8 +21,7 @@ const (
 	tcp = "tcp"
 )
 
-// PortAttributeResolver resolves port attributes for a given port string.
-type PortAttributeResolver func(port string) config2.PortAttribute
+type PortAttributeResolver func(port, processPattern string) config2.PortAttribute
 
 // newForwarder returns a new forwarder using an SSH client and list of ports to forward,
 // for each port a new go routine is used to manage the SSH channel.
@@ -54,6 +53,7 @@ type forwarder struct {
 type activeForward struct {
 	listener net.Listener
 	cancel   context.CancelFunc
+	label    string
 }
 
 func (a activeForward) stop() {
@@ -62,7 +62,7 @@ func (a activeForward) stop() {
 }
 
 // Forward opens an SSH channel in the existing connection with channel type "direct-tcpip" to forward the local port.
-func (f *forwarder) Forward(port string, _ netstat.PortForwardAttribute) error {
+func (f *forwarder) Forward(port string, hint netstat.PortForwardAttribute) error {
 	f.Lock()
 	defer f.Unlock()
 
@@ -73,7 +73,7 @@ func (f *forwarder) Forward(port string, _ netstat.PortForwardAttribute) error {
 		return nil
 	}
 
-	attr := f.resolveAttr(port)
+	attr := f.resolveAttr(port, hint.ProcessPattern)
 	if !attr.ShouldAutoForward() {
 		log.Debugf("Skipping port %s: onAutoForward=ignore", port)
 		return nil
@@ -90,7 +90,7 @@ func (f *forwarder) Forward(port string, _ netstat.PortForwardAttribute) error {
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
-	f.portMap[port] = activeForward{listener: listener, cancel: cancel}
+	f.portMap[port] = activeForward{listener: listener, cancel: cancel, label: attr.Label}
 	logStartForwarding(port, attr)
 	go f.serveForward(ctx, port, listener)
 	f.maybeOpenBrowser(ctx, port, attr)
@@ -141,8 +141,7 @@ func (f *forwarder) StopForward(port string) error {
 		return nil
 	}
 
-	attr := f.resolveAttr(port)
-	label := attr.Label
+	label := active.label
 	if label != "" {
 		log.Infof("Stop port-forwarding on port %s (%s)", port, label)
 	} else {
@@ -206,11 +205,11 @@ func (f *forwarder) isExcluded(port string) bool {
 	return slices.Contains(f.excludedPorts, port)
 }
 
-func (f *forwarder) resolveAttr(port string) config2.PortAttribute {
+func (f *forwarder) resolveAttr(port, pattern string) config2.PortAttribute {
 	if f.resolver == nil {
 		return config2.PortAttribute{}
 	}
-	return f.resolver(port)
+	return f.resolver(port, pattern)
 }
 
 // NewPortAttributeResolver builds a resolver from the devcontainer config.
@@ -218,11 +217,15 @@ func NewPortAttributeResolver(
 	portsAttrs map[string]config2.PortAttribute,
 	fallback *config2.PortAttribute,
 ) PortAttributeResolver {
-	return func(port string) config2.PortAttribute {
+	rules := config2.NewPortRules(portsAttrs, fallback)
+	return func(port, pattern string) config2.PortAttribute {
 		portNum, err := strconv.Atoi(port)
 		if err != nil {
 			return config2.PortAttribute{}
 		}
-		return config2.ResolvePortAttribute(portNum, portsAttrs, fallback)
+		if attr, ok := rules.Number(portNum); ok {
+			return attr
+		}
+		return rules.FromPattern(pattern)
 	}
 }

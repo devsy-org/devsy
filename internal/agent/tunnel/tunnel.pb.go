@@ -264,10 +264,11 @@ func (*StopForwardPortResponse) Descriptor() ([]byte, []int) {
 }
 
 type ForwardPortRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Port          string                 `protobuf:"bytes,1,opt,name=port,proto3" json:"port,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Port           string                 `protobuf:"bytes,1,opt,name=port,proto3" json:"port,omitempty"`
+	ProcessPattern string                 `protobuf:"bytes,2,opt,name=processPattern,proto3" json:"processPattern,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ForwardPortRequest) Reset() {
@@ -303,6 +304,13 @@ func (*ForwardPortRequest) Descriptor() ([]byte, []int) {
 func (x *ForwardPortRequest) GetPort() string {
 	if x != nil {
 		return x.Port
+	}
+	return ""
+}
+
+func (x *ForwardPortRequest) GetProcessPattern() string {
+	if x != nil {
+		return x.ProcessPattern
 	}
 	return ""
 }
@@ -1870,9 +1878,10 @@ const file_tunnel_proto_rawDesc = "" +
 	"\rgeneratedOnly\x18\x02 \x01(\bR\rgeneratedOnly\",\n" +
 	"\x16StopForwardPortRequest\x12\x12\n" +
 	"\x04port\x18\x01 \x01(\tR\x04port\"\x19\n" +
-	"\x17StopForwardPortResponse\"(\n" +
+	"\x17StopForwardPortResponse\"P\n" +
 	"\x12ForwardPortRequest\x12\x12\n" +
-	"\x04port\x18\x01 \x01(\tR\x04port\"\x15\n" +
+	"\x04port\x18\x01 \x01(\tR\x04port\x12&\n" +
+	"\x0eprocessPattern\x18\x02 \x01(\tR\x0eprocessPattern\"\x15\n" +
 	"\x13ForwardPortResponse\"#\n" +
 	"\aMessage\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\"H\n" +

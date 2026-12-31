@@ -364,8 +364,19 @@ func forwardPorts(ctx context.Context, client tunnel.TunnelClient) error {
 	return netstat.NewWatcher(&forwarder{ctx: ctx, client: client}, opts...).Run(ctx)
 }
 
+func readPortResult() ([]byte, error) {
+	primary, _ := os.ReadFile(config.DevContainerResultSelectorPath)
+	if string(primary) != config.DevContainerResultPath {
+		fallback, _ := os.ReadFile(config.DevContainerResultFallbackSelectorPath)
+		if string(fallback) == config.DevContainerResultFallbackPath {
+			return os.ReadFile(config.DevContainerResultFallbackPath)
+		}
+	}
+	return os.ReadFile(config.DevContainerResultPath)
+}
+
 func portOptionsFromResult() []netstat.WatcherOption {
-	raw, err := os.ReadFile(config.DevContainerResultPath)
+	raw, err := readPortResult()
 	if err != nil {
 		log.Debugf("could not read result for port attributes: %v", err)
 		return nil
@@ -379,24 +390,8 @@ func portOptionsFromResult() []netstat.WatcherOption {
 	if mc == nil || (len(mc.PortsAttributes) == 0 && mc.OtherPortsAttributes == nil) {
 		return nil
 	}
-	pa, opa := mc.PortsAttributes, mc.OtherPortsAttributes
-	resolver := func(port string) netstat.PortForwardAttribute {
-		portNum, err := strconv.Atoi(port)
-		if err != nil {
-			return netstat.PortForwardAttribute{}
-		}
-		attr := devconfig.ResolvePortAttribute(portNum, pa, opa)
-		return netstat.PortForwardAttribute{
-			Label:            attr.Label,
-			Protocol:         attr.Protocol,
-			OnAutoForward:    attr.OnAutoForward,
-			RequireLocalPort: attr.RequireLocalPort,
-			ElevateIfNeeded:  attr.ElevateIfNeeded,
-		}
-	}
-	return []netstat.WatcherOption{
-		netstat.WithPortAttributes(resolver),
-	}
+	rules := devconfig.NewPortRules(mc.PortsAttributes, mc.OtherPortsAttributes)
+	return []netstat.WatcherOption{netstat.WithPortAttributes(listenerResolver(rules))}
 }
 
 type forwarder struct {
@@ -410,7 +405,9 @@ func (f *forwarder) Forward(port string, attr netstat.PortForwardAttribute) erro
 	if attr.Label != "" {
 		log.Debugf("forwarding port %s (%s, protocol=%s)", port, attr.Label, attr.Protocol)
 	}
-	_, err := f.client.ForwardPort(f.ctx, &tunnel.ForwardPortRequest{Port: port})
+	_, err := f.client.ForwardPort(f.ctx, &tunnel.ForwardPortRequest{
+		Port: port, ProcessPattern: attr.ProcessPattern,
+	})
 	return err
 }
 

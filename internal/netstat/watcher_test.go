@@ -7,229 +7,183 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	forward8080 = "forward 8080"
+	stop8080    = "stop 8080"
+)
+
 type mockForwarder struct {
 	forwarded     []string
 	forwardedAttr []PortForwardAttribute
 	stopped       []string
+	calls         []string
 	forwardErrors map[string]error
 	stopErrors    map[string]error
 }
 
 func (m *mockForwarder) Forward(port string, attr PortForwardAttribute) error {
+	m.calls = append(m.calls, "forward "+port)
 	m.forwarded = append(m.forwarded, port)
 	m.forwardedAttr = append(m.forwardedAttr, attr)
 	return m.forwardErrors[port]
 }
 
 func (m *mockForwarder) StopForward(port string) error {
+	m.calls = append(m.calls, "stop "+port)
 	m.stopped = append(m.stopped, port)
 	return m.stopErrors[port]
 }
 
-func TestNewWatcher_NilFilter(t *testing.T) {
-	w := NewWatcher(&mockForwarder{})
-	assert.Nil(t, w.portFilter)
-	assert.Nil(t, w.attrResolver)
-}
-
-func TestNewWatcher_WithPortFilter(t *testing.T) {
-	f := func(string) bool { return true }
-	w := NewWatcher(&mockForwarder{}, WithPortFilter(f))
-	assert.NotNil(t, w.portFilter)
-}
-
-func TestNewWatcher_WithPortAttributes(t *testing.T) {
-	resolver := func(port string) PortForwardAttribute {
-		return PortForwardAttribute{Label: "test", Protocol: "https"}
-	}
-	w := NewWatcher(&mockForwarder{}, WithPortAttributes(resolver))
-	assert.NotNil(t, w.attrResolver)
-}
-
-func TestWatcher_PortFilterSkipsIgnored(t *testing.T) {
+func TestWatcherSkipsFilteredPortsAndForwardsDefault(t *testing.T) {
 	mf := &mockForwarder{}
-	w := NewWatcher(mf, WithPortFilter(func(port string) bool {
-		return port != "9090"
-	}))
+	w := NewWatcher(mf, WithPortFilter(func(port string) bool { return port != "9090" }))
+	scan := map[string]listenerIdentity{"8080": {}, "9090": {}}
 
-	w.forwardedPorts = map[string]bool{}
-
-	assert.False(t, w.portFilter("9090"), "filter should reject 9090")
-	assert.True(t, w.portFilter("8080"), "filter should accept 8080")
-}
-
-func TestWatcher_ResolveAttr_NilResolver(t *testing.T) {
-	w := NewWatcher(&mockForwarder{})
-	attr := w.resolveAttr("3000")
-	assert.Equal(t, PortForwardAttribute{}, attr)
-}
-
-func TestWatcher_ResolveAttr_WithResolver(t *testing.T) {
-	resolver := func(port string) PortForwardAttribute {
-		if port == "3000" {
-			return PortForwardAttribute{
-				Label:         "Web App",
-				Protocol:      "https",
-				OnAutoForward: AutoForwardSilent,
-			}
-		}
-		return PortForwardAttribute{OnAutoForward: AutoForwardIgnore}
-	}
-	w := NewWatcher(&mockForwarder{}, WithPortAttributes(resolver))
-
-	attr := w.resolveAttr("3000")
-	assert.Equal(t, "Web App", attr.Label)
-	assert.Equal(t, "https", attr.Protocol)
-	assert.Equal(t, AutoForwardSilent, attr.OnAutoForward)
-
-	attr = w.resolveAttr("9999")
-	assert.Equal(t, "ignore", attr.OnAutoForward)
-}
-
-func TestWatcher_PortAttributes_IgnoreSkipsForward(t *testing.T) {
-	resolver := func(port string) PortForwardAttribute {
-		if port == "9501" {
-			return PortForwardAttribute{OnAutoForward: AutoForwardIgnore}
-		}
-		return PortForwardAttribute{OnAutoForward: AutoForwardSilent, Label: "Allowed"}
-	}
-	w := NewWatcher(&mockForwarder{}, WithPortAttributes(resolver))
-
-	// Verify that ignore causes skip in the resolver logic
-	attr := w.resolveAttr("9501")
-	assert.Equal(t, "ignore", attr.OnAutoForward)
-
-	attr = w.resolveAttr("9500")
-	assert.Equal(t, AutoForwardSilent, attr.OnAutoForward)
-	assert.Equal(t, "Allowed", attr.Label)
-}
-
-func TestWatcher_OnAutoForwardSilent_Forwards(t *testing.T) {
-	mf := &mockForwarder{}
-	resolver := func(port string) PortForwardAttribute {
-		return PortForwardAttribute{OnAutoForward: AutoForwardSilent, Label: "Silent Service"}
-	}
-	w := NewWatcher(mf, WithPortAttributes(resolver))
-
-	attr := w.resolveAttr("8080")
-	assert.Equal(t, AutoForwardSilent, attr.OnAutoForward)
-	assert.NotEqual(t, AutoForwardIgnore, attr.OnAutoForward, "silent should not skip")
-}
-
-func TestWatcher_OnAutoForwardNotify_Forwards(t *testing.T) {
-	mf := &mockForwarder{}
-	resolver := func(port string) PortForwardAttribute {
-		return PortForwardAttribute{OnAutoForward: "notify", Label: "Notify Service"}
-	}
-	w := NewWatcher(mf, WithPortAttributes(resolver))
-
-	attr := w.resolveAttr("8080")
-	assert.Equal(t, "notify", attr.OnAutoForward)
-	assert.NotEqual(t, AutoForwardIgnore, attr.OnAutoForward, "notify should not skip")
+	require.NoError(t, w.reconcile(scan))
+	require.NoError(t, w.reconcile(nil))
+	assert.Equal(t, []string{forward8080, stop8080}, mf.calls)
+	assert.Equal(t, []PortForwardAttribute{{}}, mf.forwardedAttr)
 }
 
 func TestListenPortsInRange_FiltersByRange(t *testing.T) {
+	w := NewWatcher(&mockForwarder{})
 	socks := []SockTabEntry{
-		{LocalAddr: &SockAddr{Port: 80}},    // below range
-		{LocalAddr: &SockAddr{Port: 1024}},  // range start
-		{LocalAddr: &SockAddr{Port: 8080}},  // in range
-		{LocalAddr: &SockAddr{Port: 12000}}, // range end
-		{LocalAddr: &SockAddr{Port: 13000}}, // above range
-		{LocalAddr: nil},                    // malformed, must not panic
+		{LocalAddr: &SockAddr{Port: 80}},
+		{LocalAddr: &SockAddr{Port: 1024}},
+		{LocalAddr: &SockAddr{Port: 8080}, ino: "71"},
+		{LocalAddr: &SockAddr{Port: 12000}},
+		{LocalAddr: &SockAddr{Port: 13000}},
+		{LocalAddr: nil},
 	}
 
-	got := listenPortsInRange(socks)
+	got := w.listenPortsInRange(socks)
 
-	assert.Equal(t, map[string]bool{"1024": true, "8080": true, "12000": true}, got)
+	assert.Equal(t, map[string]listenerIdentity{
+		"1024":  {},
+		"8080":  {inode: "71"},
+		"12000": {},
+	}, got)
 }
 
-func TestListenPortsInRange_NilLocalAddrDoesNotPanic(t *testing.T) {
-	socks := []SockTabEntry{{LocalAddr: nil}}
-
-	assert.NotPanics(t, func() {
-		got := listenPortsInRange(socks)
-		assert.Empty(t, got)
-	})
-}
-
-func TestStartPort_ForwardsWithAttr(t *testing.T) {
+func TestWatcherKeepsSelectedListenerWhenSocketsOverlap(t *testing.T) {
+	const port = "8080"
 	mf := &mockForwarder{}
-	resolver := func(port string) PortForwardAttribute {
-		return PortForwardAttribute{Label: "svc", Protocol: "tcp", OnAutoForward: "notify"}
-	}
-	w := NewWatcher(mf, WithPortAttributes(resolver))
+	w := NewWatcher(mf, WithPortAttributes(func(_ string, pid int) PortForwardAttribute {
+		return PortForwardAttribute{
+			ProcessPattern:   "service",
+			Label:            "listener",
+			RequireLocalPort: pid == 12,
+		}
+	}))
+	addr := &SockAddr{Port: 8080}
+	unknown := SockTabEntry{LocalAddr: addr, ino: "10"}
+	first := SockTabEntry{LocalAddr: addr, ino: "30", Process: &Process{Pid: 12}}
+	second := SockTabEntry{LocalAddr: addr, ino: "40", Process: &Process{Pid: 12}}
+	initial := map[string]listenerIdentity{port: {inode: "30", pid: 12}}
 
-	err := w.startPort("8080")
-	assert.NoError(t, err)
-	assert.Equal(t, []string{"8080"}, mf.forwarded)
-	require.Len(t, mf.forwardedAttr, 1)
-	assert.Equal(t, "svc", mf.forwardedAttr[0].Label)
-	assert.Equal(t, "notify", mf.forwardedAttr[0].OnAutoForward)
-}
-
-func TestStartPort_PortFilterSkips(t *testing.T) {
-	mf := &mockForwarder{}
-	w := NewWatcher(mf, WithPortFilter(func(port string) bool { return port != "9090" }))
-
-	err := w.startPort("9090")
-	assert.NoError(t, err)
-	assert.Empty(t, mf.forwarded, "filtered port must not be forwarded")
-}
-
-func TestStartPort_OnAutoForwardIgnoreSkips(t *testing.T) {
-	mf := &mockForwarder{}
-	resolver := func(port string) PortForwardAttribute {
-		return PortForwardAttribute{OnAutoForward: AutoForwardIgnore}
-	}
-	w := NewWatcher(mf, WithPortAttributes(resolver))
-
-	err := w.startPort("8080")
-	assert.NoError(t, err)
-	assert.Empty(t, mf.forwarded, "ignored port must not be forwarded")
-}
-
-func TestStartPort_ForwardErrorPropagates(t *testing.T) {
-	mf := &mockForwarder{forwardErrors: map[string]error{"8080": assert.AnError}}
-	w := NewWatcher(mf)
-
-	err := w.startPort("8080")
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "error forwarding port 8080")
-}
-
-func TestStopRemovedPorts_StopsGonePorts(t *testing.T) {
-	mf := &mockForwarder{}
-	w := NewWatcher(mf)
-	w.forwardedPorts = map[string]bool{"8080": true, "9090": true}
-
-	err := w.stopRemovedPorts(map[string]bool{"9090": true})
-	assert.NoError(t, err)
-	assert.Equal(t, []string{"8080"}, mf.stopped)
-}
-
-func TestStopRemovedPorts_StopErrorPropagates(t *testing.T) {
-	mf := &mockForwarder{stopErrors: map[string]error{"8080": assert.AnError}}
-	w := NewWatcher(mf)
-	w.forwardedPorts = map[string]bool{"8080": true}
-
-	err := w.stopRemovedPorts(map[string]bool{})
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "error stop forwarding port 8080")
-}
-
-func TestStartNewPorts_StartsOnlyNewPorts(t *testing.T) {
-	mf := &mockForwarder{}
-	w := NewWatcher(mf)
-	w.forwardedPorts = map[string]bool{"8080": true}
-
-	err := w.startNewPorts(map[string]bool{"8080": true, "9090": true})
-	assert.NoError(t, err)
 	assert.Equal(
 		t,
-		[]string{"9090"},
-		mf.forwarded,
-		"already-forwarded ports must not be re-forwarded",
+		initial,
+		w.listenPortsInRange([]SockTabEntry{first}, []SockTabEntry{second, unknown}),
 	)
+	scan := w.listenPortsInRange([]SockTabEntry{unknown, second}, []SockTabEntry{first})
+	assert.Equal(t, initial, scan)
+	require.NoError(t, w.reconcile(scan))
+
+	newcomer := SockTabEntry{LocalAddr: addr, ino: "20", Process: &Process{Pid: 11}}
+	require.NoError(
+		t,
+		w.reconcile(w.listenPortsInRange([]SockTabEntry{newcomer, unknown, first, second})),
+	)
+	assert.Equal(t, []string{forward8080}, mf.calls)
+
+	require.NoError(t, w.reconcile(w.listenPortsInRange([]SockTabEntry{second, newcomer, unknown})))
+	assert.Equal(t, []string{forward8080, stop8080, forward8080}, mf.calls)
+	require.Len(t, mf.forwardedAttr, 2)
+	assert.True(t, mf.forwardedAttr[0].RequireLocalPort)
+	assert.False(t, mf.forwardedAttr[1].RequireLocalPort)
+}
+
+func TestWatcherReevaluatesIgnoredAndForwardedListeners(t *testing.T) {
+	const port = "8080"
+	mf := &mockForwarder{}
+	ignored := PortForwardAttribute{OnAutoForward: AutoForwardIgnore, ProcessPattern: "ignored"}
+	allowed := PortForwardAttribute{
+		OnAutoForward:  AutoForwardSilent,
+		Label:          "Web App",
+		ProcessPattern: "web",
+	}
+	policies := map[int]PortForwardAttribute{11: ignored, 12: allowed}
+	var resolvedPIDs []int
+	w := NewWatcher(mf, WithPortAttributes(func(_ string, pid int) PortForwardAttribute {
+		resolvedPIDs = append(resolvedPIDs, pid)
+		return policies[pid]
+	}))
+	scan := map[string]listenerIdentity{port: {inode: "100", pid: 11}}
+
+	require.NoError(t, w.reconcile(scan))
+	require.NoError(t, w.reconcile(scan))
+	assert.Empty(t, mf.calls)
+
+	scan[port] = listenerIdentity{inode: "100", pid: 12}
+	require.NoError(t, w.reconcile(scan))
+	assert.Equal(t, []PortForwardAttribute{allowed}, mf.forwardedAttr)
+
+	policies[12] = ignored
+	scan[port] = listenerIdentity{inode: "101", pid: 12}
+	require.NoError(t, w.reconcile(scan))
+	require.NoError(t, w.reconcile(nil))
+	assert.Equal(t, []string{forward8080, stop8080}, mf.calls)
+	assert.Equal(t, []int{11, 12, 12}, resolvedPIDs)
+}
+
+func TestWatcherKeepsForwardWhenNonPatternPolicyIsUnchanged(t *testing.T) {
+	const port = "8080"
+	mf := &mockForwarder{}
+	var resolvedPIDs []int
+	w := NewWatcher(mf, WithPortAttributes(func(_ string, pid int) PortForwardAttribute {
+		resolvedPIDs = append(resolvedPIDs, pid)
+		return PortForwardAttribute{Label: "Number rule", OnAutoForward: "notify"}
+	}))
+
+	require.NoError(t, w.reconcile(map[string]listenerIdentity{port: {inode: "100", pid: 12}}))
+	scan := w.listenPortsInRange([]SockTabEntry{{LocalAddr: &SockAddr{Port: 8080}, ino: "101"}})
+	require.NoError(t, w.reconcile(scan))
+	require.NoError(t, w.reconcile(scan))
+
+	assert.Equal(t, []int{12, 0}, resolvedPIDs)
+	assert.Equal(t, []string{forward8080}, mf.calls)
+}
+
+func TestWatcherRetriesStopBeforeForwardingReplacement(t *testing.T) {
+	const port = "8080"
+	mf := &mockForwarder{stopErrors: map[string]error{port: assert.AnError}}
+	oldPolicy := PortForwardAttribute{ProcessPattern: "old"}
+	newPolicy := PortForwardAttribute{ProcessPattern: "new"}
+	w := NewWatcher(mf, WithPortAttributes(func(_ string, pid int) PortForwardAttribute {
+		if pid == 12 {
+			return oldPolicy
+		}
+		return newPolicy
+	}))
+	old := listenerIdentity{inode: "100", pid: 12}
+	replacement := listenerIdentity{inode: "101", pid: 13}
+	scan := map[string]listenerIdentity{port: old}
+	require.NoError(t, w.reconcile(scan))
+
+	scan[port] = replacement
+	require.ErrorIs(t, w.reconcile(scan), assert.AnError)
+	assert.Equal(t, []string{forward8080, stop8080}, mf.calls)
+
+	scan[port] = old
+	require.ErrorIs(t, w.reconcile(scan), assert.AnError)
+	assert.Equal(t, []string{forward8080, stop8080, stop8080}, mf.calls)
+
+	delete(mf.stopErrors, port)
+	scan[port] = replacement
+	require.NoError(t, w.reconcile(scan))
+	assert.Equal(t, []string{forward8080, stop8080, stop8080, stop8080, forward8080}, mf.calls)
+	assert.Equal(t, []PortForwardAttribute{oldPolicy, newPolicy}, mf.forwardedAttr)
 }
 
 func TestWatcherReconcilesAndRetriesOnlyFailedTransitions(t *testing.T) {
@@ -238,8 +192,9 @@ func TestWatcherReconcilesAndRetriesOnlyFailedTransitions(t *testing.T) {
 		stopErrors:    map[string]error{"9002": assert.AnError},
 	}
 	w := NewWatcher(mf)
-	w.forwardedPorts = map[string]bool{"9000": true, "9002": true, "9003": true}
-	scan := map[string]bool{"9000": true, "9001": true, "9004": true}
+	require.NoError(t, w.reconcile(map[string]listenerIdentity{"9000": {}, "9002": {}, "9003": {}}))
+	mf.forwarded = nil
+	scan := map[string]listenerIdentity{"9000": {}, "9001": {}, "9004": {}}
 
 	err := w.reconcile(scan)
 	require.ErrorContains(t, err, "error forwarding port 9001")

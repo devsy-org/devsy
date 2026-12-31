@@ -23,6 +23,7 @@ type PortForwardAttribute struct {
 	Label            string
 	Protocol         string
 	OnAutoForward    string
+	ProcessPattern   string
 	RequireLocalPort bool
 	ElevateIfNeeded  bool
 }
@@ -33,7 +34,7 @@ type Forwarder interface {
 }
 
 // PortAttributeResolver resolves port forwarding attributes for a given port.
-type PortAttributeResolver func(port string) PortForwardAttribute
+type PortAttributeResolver func(port string, pid int) PortForwardAttribute
 
 // PortFilter decides whether a discovered port should be auto-forwarded.
 // Return true to forward, false to skip.
@@ -42,8 +43,8 @@ type PortFilter func(port string) bool
 //nolint:funcorder
 func NewWatcher(forwarder Forwarder, opts ...WatcherOption) *Watcher {
 	w := &Watcher{
-		forwarder:      forwarder,
-		forwardedPorts: map[string]bool{},
+		forwarder: forwarder,
+		ports:     make(map[string]watchedPort),
 	}
 	for _, o := range opts {
 		o(w)
@@ -69,10 +70,21 @@ func WithPortAttributes(resolver PortAttributeResolver) WatcherOption {
 }
 
 type Watcher struct {
-	forwarder      Forwarder
-	forwardedPorts map[string]bool
-	portFilter     PortFilter
-	attrResolver   PortAttributeResolver
+	forwarder    Forwarder
+	ports        map[string]watchedPort
+	portFilter   PortFilter
+	attrResolver PortAttributeResolver
+}
+
+type watchedPort struct {
+	listener listenerIdentity
+	attr     PortForwardAttribute
+	stopping bool
+}
+
+type listenerIdentity struct {
+	inode string
+	pid   int
 }
 
 func (w *Watcher) Run(ctx context.Context) error {
@@ -98,55 +110,68 @@ func (w *Watcher) runOnce() error {
 	return w.reconcile(newPorts)
 }
 
-func (w *Watcher) reconcile(newPorts map[string]bool) error {
-	stopErr := w.stopRemovedPorts(newPorts)
-	startErr := w.startNewPorts(newPorts)
-	return errors.Join(stopErr, startErr)
-}
-
-func (w *Watcher) stopRemovedPorts(newPorts map[string]bool) error {
+func (w *Watcher) reconcile(newPorts map[string]listenerIdentity) error {
 	var failures []error
-	for port := range w.forwardedPorts {
-		if newPorts[port] {
+	for port := range w.ports {
+		if _, listening := newPorts[port]; listening {
 			continue
 		}
+		if err := w.stopPort(port); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	for port, listener := range newPorts {
+		if err := w.reconcilePort(port, listener); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (w *Watcher) reconcilePort(port string, listener listenerIdentity) error {
+	previous, tracked := w.ports[port]
+	stable := tracked && !previous.stopping
+	if stable && previous.listener == listener {
+		return nil
+	}
+
+	attr := w.resolveAttr(port, listener.pid)
+	if stable && previous.attr == attr {
+		previous.listener = listener
+		w.ports[port] = previous
+		return nil
+	}
+	if err := w.stopPort(port); err != nil {
+		return err
+	}
+	if err := w.startPort(port, attr); err != nil {
+		return err
+	}
+	w.ports[port] = watchedPort{listener: listener, attr: attr}
+	return nil
+}
+
+func (w *Watcher) stopPort(port string) error {
+	previous, tracked := w.ports[port]
+	if !tracked {
+		return nil
+	}
+	if previous.attr.OnAutoForward != AutoForwardIgnore {
 		log.Debugf("Stop port %s", port)
 		if err := w.forwarder.StopForward(port); err != nil {
-			failures = append(failures, fmt.Errorf("error stop forwarding port %s: %w", port, err))
-			continue
+			previous.stopping = true
+			w.ports[port] = previous
+			return fmt.Errorf("error stop forwarding port %s: %w", port, err)
 		}
-		delete(w.forwardedPorts, port)
 	}
-	return errors.Join(failures...)
+	delete(w.ports, port)
+	return nil
 }
 
-func (w *Watcher) startNewPorts(newPorts map[string]bool) error {
-	var failures []error
-	for port := range newPorts {
-		if w.forwardedPorts[port] {
-			continue
-		}
-		if err := w.startPort(port); err != nil {
-			failures = append(failures, err)
-			continue
-		}
-		w.forwardedPorts[port] = true
-	}
-	return errors.Join(failures...)
-}
-
-func (w *Watcher) startPort(port string) error {
-	if w.portFilter != nil && !w.portFilter(port) {
-		log.Debugf("Skipping port %s (filtered)", port)
-		return nil
-	}
-
-	attr := w.resolveAttr(port)
+func (w *Watcher) startPort(port string, attr PortForwardAttribute) error {
 	if attr.OnAutoForward == AutoForwardIgnore {
-		log.Debugf("Skipping port %s (onAutoForward=ignore)", port)
 		return nil
 	}
-
 	if err := w.forwarder.Forward(port, attr); err != nil {
 		return fmt.Errorf("error forwarding port %s: %w", port, err)
 	}
@@ -171,14 +196,22 @@ func logDiscoveredPort(port string, attr PortForwardAttribute) {
 	}
 }
 
-func (w *Watcher) resolveAttr(port string) PortForwardAttribute {
+func (w *Watcher) resolveAttr(port string, pid int) PortForwardAttribute {
+	if w.portFilter != nil && !w.portFilter(port) {
+		log.Debugf("Skipping port %s (filtered)", port)
+		return PortForwardAttribute{OnAutoForward: AutoForwardIgnore}
+	}
 	if w.attrResolver == nil {
 		return PortForwardAttribute{}
 	}
-	return w.attrResolver(port)
+	attr := w.attrResolver(port, pid)
+	if attr.OnAutoForward == AutoForwardIgnore {
+		log.Debugf("Skipping port %s (onAutoForward=ignore)", port)
+	}
+	return attr
 }
 
-func (w *Watcher) findPorts() (map[string]bool, error) {
+func (w *Watcher) findPorts() (map[string]listenerIdentity, error) {
 	tcpSocks, err := TCPSocks(func(s *SockTabEntry) bool {
 		return s.State == Listen
 	})
@@ -192,22 +225,46 @@ func (w *Watcher) findPorts() (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	tcpSocks = append(tcpSocks, tcp6Socks...)
-
-	return listenPortsInRange(tcpSocks), nil
+	return w.listenPortsInRange(tcpSocks, tcp6Socks), nil
 }
 
 // listenPortsInRange collects the ports of listening sockets whose LocalAddr
 // falls within the auto-forward range (1024-12000). Skips malformed entries
 // with nil LocalAddr to avoid panics.
-func listenPortsInRange(socks []SockTabEntry) map[string]bool {
-	retSocks := map[string]bool{}
-	for _, sock := range socks {
-		if sock.LocalAddr == nil || sock.LocalAddr.Port < 1024 || sock.LocalAddr.Port > 12000 {
-			continue
+func (w *Watcher) listenPortsInRange(tables ...[]SockTabEntry) map[string]listenerIdentity {
+	listeners := make(map[string]listenerIdentity)
+	for _, socks := range tables {
+		for i := range socks {
+			w.selectListener(listeners, &socks[i])
 		}
-
-		retSocks[strconv.Itoa(int(sock.LocalAddr.Port))] = true
 	}
-	return retSocks
+	return listeners
+}
+
+func (w *Watcher) selectListener(listeners map[string]listenerIdentity, sock *SockTabEntry) {
+	if sock.LocalAddr == nil || sock.LocalAddr.Port < 1024 || sock.LocalAddr.Port > 12000 {
+		return
+	}
+	port := strconv.Itoa(int(sock.LocalAddr.Port))
+	candidate := listenerIdentity{inode: sock.ino}
+	if sock.Process != nil {
+		candidate.pid = sock.Process.Pid
+	}
+	selected, found := listeners[port]
+	if !found || candidate.preferredTo(selected, w.ports[port].listener) {
+		listeners[port] = candidate
+	}
+}
+
+func (l listenerIdentity) preferredTo(other, previous listenerIdentity) bool {
+	if (l.pid == 0) != (other.pid == 0) {
+		return l.pid != 0
+	}
+	if l == previous || other == previous {
+		return l == previous
+	}
+	if l.pid != other.pid {
+		return l.pid < other.pid
+	}
+	return l.inode < other.inode
 }

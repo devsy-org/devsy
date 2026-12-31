@@ -13,6 +13,14 @@
     "9503": {
       "requireLocalPort": true,
       "onAutoForward": "silent"
+    },
+    ".*allowed-command-marker.*": {
+      "label": "AllowedMarkerService",
+      "onAutoForward": "silent"
+    },
+    ".*ignored-command-marker.*": {
+      "label": "IgnoredMarkerService",
+      "onAutoForward": "ignore"
     }
   },
   "otherPortsAttributes": {

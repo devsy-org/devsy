@@ -48,6 +48,7 @@ message StopForwardPortResponse {
 
 message ForwardPortRequest {
   string port = 1;
+  string processPattern = 2;
 }
 
 message ForwardPortResponse {

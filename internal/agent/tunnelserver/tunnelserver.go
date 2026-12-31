@@ -228,7 +228,9 @@ func (t *tunnelServer) ForwardPort(
 		return nil, fmt.Errorf("cannot forward ports")
 	}
 
-	err := t.forwarder.Forward(portRequest.Port, netstat.PortForwardAttribute{})
+	err := t.forwarder.Forward(portRequest.Port, netstat.PortForwardAttribute{
+		ProcessPattern: portRequest.ProcessPattern,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("error forwarding port %s: %w", portRequest.Port, err)
 	}
