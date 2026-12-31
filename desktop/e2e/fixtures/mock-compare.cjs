@@ -165,7 +165,11 @@ module.exports = function compare(args, out) {
     if (!entry?.tree || guard !== `--require-tree=${entry.tree}` || !command || providers.length < 1 || providers.length > 16) fail("invalid matrix request")
     state.matrix = { name, candidate, tree: entry.tree, providers, command }
     save(state)
-    const targets = providers.map((provider) => ({ provider, ran: provider !== "offline", passed: provider === "docker" }))
+    const targets = providers.map((provider) => {
+      if (provider === "offline") return { provider, ran: false, passed: false, phase: "preparation", outcome: "not_run", reason: "preparation_failed", cleanup_failed: false }
+      if (provider === "remote") return { provider, ran: true, passed: false, phase: "command", outcome: "failed", reason: "command_failed", cleanup_failed: true }
+      return { provider, ran: true, passed: true, phase: "command", outcome: "passed", cleanup_failed: false }
+    })
     const passed = targets.every((target) => target.passed)
     if (!passed) process.exitCode = 1
     return out(JSON.stringify({ comparison: name, candidate, tree: entry.tree, passed, targets }, null, 2))

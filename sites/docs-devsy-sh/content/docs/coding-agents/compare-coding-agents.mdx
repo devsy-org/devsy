@@ -142,7 +142,11 @@ devsy agent compare matrix fix-login claude-2 --require-tree "$reviewed_tree" \
   --test-cmd 'make test' --timeout 30m --result-format json
 ```
 
-The timeout applies separately to each target. At most two run at once by default. Devsy checks provider configuration before launching anything. A failed target does not cancel the rest. Inspect `targets` in request order: `ran` says whether Devsy reached the test command, `passed` includes successful cleanup. Require both exit zero and an overall `passed: true`. The summary omits command output. To diagnose a failure, run `compare check` explicitly on that provider. Neither command keeps a branch or calls the writer.
+The timeout applies separately to each target. At most two run at once by default. Devsy checks provider configuration before launching anything. A failed target does not cancel the rest. Require both exit zero and an overall `passed: true`.
+
+Read `targets` in request order. `ran` says whether Devsy reached the test command. `phase` distinguishes preparation from the command itself. The command's `outcome` is `not_run`, `passed` or `failed`. On failure, `reason` distinguishes preparation and command errors from cancellation and timeout. If `cleanup_failed` is true, check the provider for a leftover workspace. A passing command with failed cleanup still has `passed: false`.
+
+The summary omits command output. To see setup output, [run a single check](#check-a-saved-change-on-another-provider) with the same provider, tree and test command. This creates a fresh workspace and can incur charges. Neither command keeps a branch or calls the writer.
 
 ## Answer, resume, and stop
 

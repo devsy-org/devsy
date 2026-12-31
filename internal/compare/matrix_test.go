@@ -2,6 +2,7 @@ package compare
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"testing"
@@ -29,7 +30,7 @@ func TestMatrixReportsPartialChecksInRequestOrder(t *testing.T) {
 	ready := &localWorkspaces{dirs: map[string]string{}}
 	broken := &localWorkspaces{dirs: map[string]string{}, down: true}
 	failedCleanup := &localWorkspaces{dirs: map[string]string{}}
-	denied := errors.New("cleanup failed")
+	denied := errors.New("secret cleanup output")
 	workspaces := map[string]batch.Workspaces{
 		readyProvider:    ready,
 		downProvider:     broken,
@@ -47,11 +48,35 @@ func TestMatrixReportsPartialChecksInRequestOrder(t *testing.T) {
 	require.False(t, result.Passed)
 	require.Equal(t, []TargetResult{
 		{
-			Provider: downProvider,
+			Provider:      downProvider,
+			Phase:         MatrixPhasePreparation,
+			Outcome:       MatrixOutcomeNotRun,
+			Reason:        MatrixReasonPreparation,
+			CleanupFailed: true,
 		},
-		{Provider: readyProvider, Ran: true, Passed: true},
-		{Provider: leftoverProvider, Ran: true},
+		{
+			Provider: readyProvider,
+			Ran:      true,
+			Passed:   true,
+			Phase:    MatrixPhaseCommand,
+			Outcome:  MatrixOutcomePassed,
+		},
+		{
+			Provider:      leftoverProvider,
+			Ran:           true,
+			Phase:         MatrixPhaseCommand,
+			Outcome:       MatrixOutcomePassed,
+			CleanupFailed: true,
+		},
 	}, result.Targets)
+	encoded, marshalErr := json.Marshal(result)
+	require.NoError(t, marshalErr)
+	require.NotContains(t, string(encoded), "secret cleanup output")
+	require.JSONEq(
+		t,
+		`{"provider":"leftover","ran":true,"passed":false,"phase":"command","outcome":"passed","cleanup_failed":true}`,
+		string(mustMarshalTarget(t, result.Targets[2])),
+	)
 	require.Equal(t, before, *candidate)
 	require.Equal(t, 1, ready.ups)
 	require.Len(t, ready.deleted, 1)
@@ -64,6 +89,35 @@ func TestMatrixReportsPartialChecksInRequestOrder(t *testing.T) {
 	require.False(t, result.Passed)
 	require.True(t, result.Targets[0].Ran)
 	require.False(t, result.Targets[0].Passed)
+	require.Equal(t, MatrixOutcomeFailed, result.Targets[0].Outcome)
+	require.Equal(t, MatrixReasonCommand, result.Targets[0].Reason)
+	req.Providers = []string{leftoverProvider}
+	result, err = f.runner.Matrix(t.Context(), c, candidate, req)
+	require.ErrorIs(t, err, denied)
+	require.True(t, result.Targets[0].CleanupFailed)
+	require.Equal(t, MatrixOutcomeFailed, result.Targets[0].Outcome)
+	require.Equal(t, MatrixReasonCommand, result.Targets[0].Reason)
+}
+
+func mustMarshalTarget(t *testing.T, target TargetResult) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(target)
+	require.NoError(t, err)
+	return encoded
+}
+
+func TestMatrixReasonsAreBounded(t *testing.T) {
+	require.Equal(
+		t,
+		MatrixReasonTimeout,
+		matrixReason(context.DeadlineExceeded, MatrixPhasePreparation),
+	)
+	require.Equal(t, MatrixReasonCanceled, matrixReason(context.Canceled, MatrixPhaseCommand))
+	require.Equal(
+		t,
+		MatrixReasonPreparation,
+		matrixReason(errors.New("private"), MatrixPhasePreparation),
+	)
 }
 
 func TestMatrixRejectsDuplicateOrCancelledWorkBeforeLaunch(t *testing.T) {
@@ -86,4 +140,6 @@ func TestMatrixRejectsDuplicateOrCancelledWorkBeforeLaunch(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.False(t, result.Passed)
 	require.False(t, result.Targets[0].Ran)
+	require.Equal(t, MatrixOutcomeNotRun, result.Targets[0].Outcome)
+	require.Equal(t, MatrixReasonCanceled, result.Targets[0].Reason)
 }

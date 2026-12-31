@@ -17,10 +17,32 @@ type MatrixRequest struct {
 	Timeout   time.Duration
 }
 
+type MatrixPhase string
+
+type MatrixOutcome string
+
+type MatrixReason string
+
+const (
+	MatrixPhasePreparation  MatrixPhase   = "preparation"
+	MatrixPhaseCommand      MatrixPhase   = "command"
+	MatrixOutcomeNotRun     MatrixOutcome = "not_run"
+	MatrixOutcomePassed     MatrixOutcome = "passed"
+	MatrixOutcomeFailed     MatrixOutcome = "failed"
+	MatrixReasonPreparation MatrixReason  = "preparation_failed"
+	MatrixReasonCommand     MatrixReason  = "command_failed"
+	MatrixReasonCanceled    MatrixReason  = "canceled"
+	MatrixReasonTimeout     MatrixReason  = "timed_out"
+)
+
 type TargetResult struct {
-	Provider string `json:"provider"`
-	Ran      bool   `json:"ran"`
-	Passed   bool   `json:"passed"`
+	Provider      string        `json:"provider"`
+	Ran           bool          `json:"ran"`
+	Passed        bool          `json:"passed"`
+	Phase         MatrixPhase   `json:"phase"`
+	Outcome       MatrixOutcome `json:"outcome"`
+	Reason        MatrixReason  `json:"reason,omitempty"`
+	CleanupFailed bool          `json:"cleanup_failed"`
 }
 
 type MatrixResult struct {
@@ -68,7 +90,8 @@ func (r *Runner) Matrix(
 		target := &result.Targets[i]
 		target.Provider = provider
 		group.Go(func() error {
-			if ctx.Err() != nil {
+			if err := ctx.Err(); err != nil {
+				target.record(nil, err)
 				return nil
 			}
 			timed, cancel := context.WithTimeout(ctx, req.Timeout)
@@ -79,8 +102,7 @@ func (r *Runner) Matrix(
 				candidate,
 				CheckRequest{Provider: provider, Command: req.Command, Log: io.Discard},
 			)
-			target.Ran = checked != nil
-			target.Passed = target.Ran && checked.Passed && err == nil
+			target.record(checked, err)
 			if err != nil {
 				failures[i] = fmt.Errorf("check on %s: %w", provider, err)
 			}
@@ -91,4 +113,38 @@ func (r *Runner) Matrix(
 	err := errors.Join(errors.Join(failures...), ctx.Err())
 	result.Passed = err == nil
 	return result, err
+}
+
+func (t *TargetResult) record(checked *CheckResult, err error) {
+	t.Phase = MatrixPhasePreparation
+	t.Outcome = MatrixOutcomeNotRun
+	if checked != nil {
+		t.Ran = true
+		t.Phase = MatrixPhaseCommand
+		t.Outcome = MatrixOutcomeFailed
+		if checked.Passed {
+			t.Outcome = MatrixOutcomePassed
+			t.Passed = err == nil
+		}
+	}
+	if cleanup, ok := errors.AsType[*cleanupError](err); ok {
+		t.CleanupFailed = true
+		err = cleanup.beforeCleanup
+	}
+	if err != nil {
+		t.Reason = matrixReason(err, t.Phase)
+	}
+}
+
+func matrixReason(err error, phase MatrixPhase) MatrixReason {
+	if errors.Is(err, context.Canceled) {
+		return MatrixReasonCanceled
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return MatrixReasonTimeout
+	}
+	if phase == MatrixPhaseCommand {
+		return MatrixReasonCommand
+	}
+	return MatrixReasonPreparation
 }

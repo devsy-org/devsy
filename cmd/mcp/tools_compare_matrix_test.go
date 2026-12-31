@@ -177,10 +177,18 @@ func TestCompareMatrixPreservesOrderedOperationalFailures(t *testing.T) {
 	require.NoError(t, err)
 	var report compare.MatrixResult
 	require.NoError(t, json.Unmarshal(data, &report))
-	assert.Equal(t, compare.MatrixResult{
-		Comparison: in.Name, Candidate: in.Candidate, Tree: in.RequireTree,
-		Targets: []compare.TargetResult{{Provider: matrixFirst}, {Provider: matrixSecond}},
-	}, report)
+	assert.Equal(t, in.Name, report.Comparison)
+	assert.Equal(t, in.Candidate, report.Candidate)
+	assert.Equal(t, in.RequireTree, report.Tree)
+	assert.False(t, report.Passed)
+	require.Len(t, report.Targets, 2)
+	for i, target := range report.Targets {
+		assert.Equal(t, in.TargetProviders[i], target.Provider)
+		assert.False(t, target.Ran)
+		assert.False(t, target.Passed)
+		assert.Equal(t, compare.MatrixOutcomeNotRun, target.Outcome)
+		assert.Equal(t, compare.MatrixReasonPreparation, target.Reason)
+	}
 
 	status, err := client.CallTool(t.Context(), &sdkmcp.CallToolParams{
 		Name: "compare_status", Arguments: compareNameInput{Name: in.Name},

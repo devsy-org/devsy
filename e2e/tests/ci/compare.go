@@ -124,6 +124,8 @@ func checkMatrix(ctx context.Context, f *framework.Framework, tree string) {
 	for i, name := range []string{comparisonDocker, alternateName} {
 		gomega.Expect(result.Targets[i].Provider).To(gomega.Equal(name))
 		gomega.Expect(result.Targets[i].Passed).To(gomega.BeTrue())
+		gomega.Expect(result.Targets[i].Outcome).To(gomega.Equal(compare.MatrixOutcomePassed))
+		gomega.Expect(result.Targets[i].CleanupFailed).To(gomega.BeFalse())
 	}
 	gomega.Expect(comparisonWorkspaceProviders(ctx, f)).To(gomega.Equal(before))
 }

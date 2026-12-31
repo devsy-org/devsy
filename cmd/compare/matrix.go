@@ -144,15 +144,35 @@ func (s *session) checkTargets(targets []string) error {
 	return nil
 }
 
+func matrixVerdict(target compare.TargetResult) string {
+	verdict := "not run"
+	if target.Ran {
+		verdict = string(target.Outcome)
+	}
+	switch target.Reason {
+	case compare.MatrixReasonPreparation:
+		verdict += ": preparation failed; rerun with 'devsy agent compare check' on this provider for setup output"
+	case compare.MatrixReasonCommand:
+		verdict = "command failed"
+	case compare.MatrixReasonCanceled:
+		verdict += ": canceled"
+	case compare.MatrixReasonTimeout:
+		verdict += ": timed out"
+	}
+	if target.CleanupFailed {
+		verdict += "; workspace cleanup failed"
+	}
+	return verdict
+}
+
 func showMatrix(cmd *cobra.Command, result *compare.MatrixResult) error {
 	out := cmd.OutOrStdout()
 	for _, target := range result.Targets {
 		if _, err := fmt.Fprintf(
 			out,
-			"%s: ran=%t passed=%t (tree %s)\n",
+			"%s: %s (tree %s)\n",
 			target.Provider,
-			target.Ran,
-			target.Passed,
+			matrixVerdict(target),
 			result.Tree,
 		); err != nil {
 			return err

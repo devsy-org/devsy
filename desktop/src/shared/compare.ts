@@ -102,6 +102,10 @@ export interface CompareMatrixTarget {
   provider: string
   ran: boolean
   passed: boolean
+  phase?: "preparation" | "command"
+  outcome?: "not_run" | "passed" | "failed"
+  reason?: "preparation_failed" | "command_failed" | "canceled" | "timed_out"
+  cleanup_failed?: boolean
 }
 
 export interface CompareMatrixResult
