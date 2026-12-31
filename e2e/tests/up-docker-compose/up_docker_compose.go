@@ -618,6 +618,24 @@ var _ = ginkgo.Describe(
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
 		ginkgo.It(
+			"installs features outside the Compose service context",
+			func(ctx context.Context) {
+				tempDir, _, err := tc.setupAndStartWorkspace(
+					ctx,
+					"tests/up-docker-compose/testdata/docker-compose-sibling-features",
+				)
+				framework.ExpectNoError(err)
+				_, err = tc.f.DevsySSH(
+					ctx,
+					tempDir,
+					"test -f /tmp/feature-ready && test -f /service/marker && test ! -e /service/ignored",
+				)
+				framework.ExpectNoError(err)
+			},
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"overlay feature lifecycle survives SSH restarts without the overlay",
 			func(ctx context.Context) {
 				tempDir, err := setupWorkspace(

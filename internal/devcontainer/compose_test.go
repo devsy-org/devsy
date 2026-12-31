@@ -363,6 +363,38 @@ func (s *PrepareBuildContextSuite) TestCustomBuildContext() {
 	s.NotContains(result.dockerfileContent, "COPY ./"+config.DevsyContextFeatureFolder+"/")
 }
 
+func (s *PrepareBuildContextSuite) TestSiblingContextKeepsOriginalSources() {
+	const original = "FROM alpine AS DEVSY-FEATURES-1\nCOPY ./" + config.DevsyContextFeatureFolder + "/ /data/\n"
+	const generated = "COPY ./" + config.DevsyContextFeatureFolder + "/ /tmp/build-features/"
+	const assets = "../assets"
+	const existing = "devsy-features"
+	contexts := composetypes.Mapping{existing: assets}
+	service := &composetypes.ServiceConfig{Build: &composetypes.BuildConfig{
+		Context: "/workspace/app", AdditionalContexts: contexts,
+	}}
+	info := &feature.BuildInfo{
+		FeaturesFolder:    workspaceDevcontainerFeaturesFolder,
+		DockerfileContent: generated,
+	}
+	result, err := s.runner.prepareBuildContext(service,
+		filepath.Join(info.FeaturesFolder, dockerfileWithFeatures), original+generated, info)
+	s.Require().NoError(err)
+	override := s.runner.createComposeService(&composeServiceParams{
+		composeService: service, featuresBuildInfo: info, buildContext: result.context,
+	})
+	s.Require().NoError(result.addFeatureSource(override.Build, info))
+	s.Equal(service.Build.Context, override.Build.Context)
+	s.Equal(composetypes.Mapping{existing: assets}, service.Build.AdditionalContexts)
+	s.Equal(composetypes.Mapping{
+		existing:           assets,
+		"devsy-features-2": info.FeaturesFolder,
+	}, override.Build.AdditionalContexts)
+	s.Equal(
+		original+"COPY --from=devsy-features-2 / /tmp/build-features/",
+		result.dockerfileContent,
+	)
+}
+
 func (s *PrepareBuildContextSuite) TestCustomBuildContextPreservesWhitespace() {
 	dockerfileContent := "COPY  ./" + config.DevsyContextFeatureFolder + "/ /tmp/\n" +
 		"ADD\t./" + config.DevsyContextFeatureFolder + "/ /other/"

@@ -1,0 +1,8 @@
+services:
+  app:
+    build:
+      context: ./service
+      target: app
+    command: sleep infinity
+    volumes:
+      - .:/workspaces

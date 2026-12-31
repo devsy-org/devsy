@@ -1,0 +1,6 @@
+{
+  "dockerComposeFile": "compose.yaml",
+  "service": "app",
+  "workspaceFolder": "/workspaces",
+  "features": { "./feature": {} }
+}

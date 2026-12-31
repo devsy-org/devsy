@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -590,6 +591,10 @@ func (r *runner) setBuildPathsForContext(
 		return "", "", err
 	}
 
+	if !filepath.IsLocal(relDockerfilePath) {
+		return relDockerfilePath, dockerfileContent, nil
+	}
+
 	absFeatureFolder, err := filepath.Abs(featuresFolder)
 	if err != nil {
 		return "", "", err
@@ -637,14 +642,6 @@ func (r *runner) extendedDockerComposeBuild(params *extendedComposeBuildParams) 
 		return "", err
 	}
 
-	if err := os.WriteFile(
-		params.dockerFilePath,
-		[]byte(result.dockerfileContent),
-		0o600,
-	); err != nil {
-		return "", err
-	}
-
 	service := r.createComposeService(&composeServiceParams{
 		composeService:          params.composeService,
 		buildImageName:          params.buildImageName,
@@ -652,7 +649,54 @@ func (r *runner) extendedDockerComposeBuild(params *extendedComposeBuildParams) 
 		buildContext:            result.context,
 		featuresBuildInfo:       params.featuresBuildInfo,
 	})
+	if !filepath.IsLocal(result.dockerfilePathInContext) {
+		if err := result.addFeatureSource(service.Build, params.featuresBuildInfo); err != nil {
+			return "", err
+		}
+	}
+	if err := os.WriteFile(
+		params.dockerFilePath,
+		[]byte(result.dockerfileContent),
+		0o600,
+	); err != nil {
+		return "", err
+	}
 	return r.writeComposeFile(service)
+}
+
+func (b *buildContextResult) addFeatureSource(
+	build *composetypes.BuildConfig,
+	info *feature.BuildInfo,
+) error {
+	const source = "COPY ./" + config.DevsyContextFeatureFolder + "/ "
+	generated := strings.TrimSpace(info.DockerfileContent)
+	original, ok := strings.CutSuffix(b.dockerfileContent, generated)
+	if !ok || !strings.Contains(generated, source) {
+		return errors.New("cannot locate the generated Compose feature copy")
+	}
+	sourceName := composeFeatureSourceName(build.AdditionalContexts, original)
+	contexts := make(composetypes.Mapping, len(build.AdditionalContexts)+1)
+	maps.Copy(contexts, build.AdditionalContexts)
+	contexts[sourceName] = info.FeaturesFolder
+	build.AdditionalContexts = contexts
+	b.dockerfileContent = original + strings.Replace(
+		generated,
+		source,
+		"COPY --from="+sourceName+" / ",
+		1,
+	)
+	return nil
+}
+
+func composeFeatureSourceName(contexts composetypes.Mapping, original string) string {
+	lower := strings.ToLower(original)
+	candidate := "devsy-features"
+	for i := 1; ; i++ {
+		if _, used := contexts[candidate]; !used && !strings.Contains(lower, candidate) {
+			return candidate
+		}
+		candidate = fmt.Sprintf("devsy-features-%d", i)
+	}
 }
 
 func (r *runner) prepareBuildContext(
