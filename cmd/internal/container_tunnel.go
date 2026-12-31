@@ -23,6 +23,7 @@ import (
 	"github.com/devsy-org/devsy/internal/trust"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/encoding"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
@@ -114,16 +115,23 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 		return err
 	}
 
+	requireRunning := cmd.RequireRunning && cmd.workspaceExec &&
+		workspaceInfo.Agent.IsDockerDriver()
 	return agent.Tunnel(ctx, agent.TunnelOptions{
 		Exec: func(ctx context.Context, req agent.ExecRequest) error {
-			return runner.Command(ctx, devcontainer.CommandParams{
-				User:      req.User,
-				Command:   req.Command,
-				Stdin:     req.Stdin,
-				Stdout:    req.Stdout,
-				Stderr:    req.Stderr,
-				RawStdout: true,
+			commandErr := runner.Command(ctx, devcontainer.CommandParams{
+				User:           req.User,
+				Command:        req.Command,
+				Stdin:          req.Stdin,
+				Stdout:         req.Stdout,
+				Stderr:         req.Stderr,
+				RawStdout:      true,
+				RequireRunning: requireRunning,
 			})
+			if requireRunning && errors.Is(commandErr, driver.ErrNotRunning) {
+				return stoppedExecError{commandErr}
+			}
+			return commandErr
 		},
 		RuntimeHealthCheck: containerRuntimeHealthCheck(workspaceInfo),
 		WorkspaceExec:      cmd.workspaceExec,
@@ -135,6 +143,12 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 		RemoteAgentPath:    workspaceInfo.Agent.ContainerInstallPath(),
 		DownloadURL:        workspaceInfo.Agent.DownloadURL,
 	})
+}
+
+type stoppedExecError struct{ error }
+
+func (e stoppedExecError) Unwrap() []error {
+	return []error{clierr.ErrWorkspaceNotRunning, docker.ErrContainerTerminal, e.error}
 }
 
 func (cmd *ContainerTunnelCmd) ensureDevContainer(

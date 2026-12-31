@@ -29,6 +29,8 @@ const (
 	snapshotImageLabel = "sh.devsy.snapshot=true"
 )
 
+var errContainerNotFound = errors.New("container not found")
+
 func (d *dockerDriver) requireDevContainer(
 	ctx context.Context,
 	workspaceID string,
@@ -37,7 +39,7 @@ func (d *dockerDriver) requireDevContainer(
 	if err != nil {
 		return nil, err
 	} else if container == nil {
-		return nil, fmt.Errorf("container not found")
+		return nil, errContainerNotFound
 	}
 	return container, nil
 }
@@ -49,6 +51,9 @@ func (d *dockerDriver) CommandDevContainer(
 	defer func() { err = withContextErr(ctx, err) }()
 
 	container, err := d.requireDevContainer(ctx, params.WorkspaceID)
+	if params.RequireRunning && errors.Is(err, errContainerNotFound) {
+		return fmt.Errorf("%w: %w", driver.ErrNotRunning, err)
+	}
 	if err != nil {
 		return err
 	}
