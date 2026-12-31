@@ -224,9 +224,22 @@ func (p *procFd) assignSocketProcess(lname string, buf []byte) error {
 		if err := p.ensureProcess(buf); err != nil {
 			return err
 		}
-		sk.Process = p.p
+		sk.addOwner(p.p)
 	}
 	return nil
+}
+
+func (s *SockTabEntry) addOwner(owner *Process) {
+	if s.Process == nil {
+		s.Process = owner
+		return
+	}
+	if s.Process.Pid == owner.Pid {
+		return
+	}
+	if n := len(s.otherPIDs); n == 0 || s.otherPIDs[n-1] != owner.Pid {
+		s.otherPIDs = append(s.otherPIDs, owner.Pid)
+	}
 }
 
 func (p *procFd) ensureProcess(buf []byte) error {

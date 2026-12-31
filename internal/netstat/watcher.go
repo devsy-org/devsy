@@ -94,8 +94,9 @@ type watchedPort struct {
 }
 
 type listenerIdentity struct {
-	inode string
-	pid   int
+	inode     string
+	pid       int
+	otherPIDs []int
 }
 
 func (w *Watcher) Run(ctx context.Context) error {
@@ -142,11 +143,11 @@ func (w *Watcher) reconcile(newPorts map[string]listenerIdentity) error {
 func (w *Watcher) reconcilePort(port string, listener listenerIdentity) error {
 	previous, tracked := w.ports[port]
 	stable := tracked && !previous.stopping
-	if stable && previous.listener == listener {
+	if stable && listener.unchangedWithoutProcess(previous.listener) {
 		return nil
 	}
 
-	attr := w.resolveAttr(port, listener.pid)
+	attr := w.resolveAttr(port, listener)
 	if stable && previous.attr == attr {
 		previous.listener = listener
 		w.ports[port] = previous
@@ -207,7 +208,7 @@ func logDiscoveredPort(port string, attr PortForwardAttribute) {
 	}
 }
 
-func (w *Watcher) resolveAttr(port string, pid int) PortForwardAttribute {
+func (w *Watcher) resolveAttr(port string, listener listenerIdentity) PortForwardAttribute {
 	if w.portFilter != nil && !w.portFilter(port) {
 		log.Debugf("Skipping port %s (filtered)", port)
 		return PortForwardAttribute{OnAutoForward: AutoForwardIgnore}
@@ -215,9 +216,21 @@ func (w *Watcher) resolveAttr(port string, pid int) PortForwardAttribute {
 	if w.attrResolver == nil {
 		return PortForwardAttribute{}
 	}
-	attr := w.attrResolver(port, pid)
+	attr := w.ownerAttributes(port, listener)
 	if attr.OnAutoForward == AutoForwardIgnore {
 		log.Debugf("Skipping port %s (onAutoForward=ignore)", port)
+	}
+	return attr
+}
+
+func (w *Watcher) ownerAttributes(port string, listener listenerIdentity) PortForwardAttribute {
+	attr := w.attrResolver(port, listener.pid)
+	for _, pid := range listener.otherPIDs {
+		next := w.attrResolver(port, pid)
+		if next.ProcessPattern != "" &&
+			(attr.ProcessPattern == "" || next.ProcessPattern < attr.ProcessPattern) {
+			attr = next
+		}
 	}
 	return attr
 }
@@ -274,7 +287,7 @@ func (w *Watcher) selectListener(listeners map[string]listenerIdentity, sock *So
 		return
 	}
 	port := strconv.Itoa(int(sock.LocalAddr.Port))
-	candidate := listenerIdentity{inode: sock.ino}
+	candidate := listenerIdentity{inode: sock.ino, otherPIDs: sock.otherPIDs}
 	if sock.Process != nil {
 		candidate.pid = sock.Process.Pid
 	}
@@ -284,12 +297,20 @@ func (w *Watcher) selectListener(listeners map[string]listenerIdentity, sock *So
 	}
 }
 
+func (l listenerIdentity) unchangedWithoutProcess(previous listenerIdentity) bool {
+	return l.pid == 0 && l.sameOwner(previous)
+}
+
+func (l listenerIdentity) sameOwner(other listenerIdentity) bool {
+	return l.inode == other.inode && l.pid == other.pid
+}
+
 func (l listenerIdentity) preferredTo(other, previous listenerIdentity) bool {
 	if (l.pid == 0) != (other.pid == 0) {
 		return l.pid != 0
 	}
-	if l == previous || other == previous {
-		return l == previous
+	if l.sameOwner(previous) || other.sameOwner(previous) {
+		return l.sameOwner(previous)
 	}
 	if l.pid != other.pid {
 		return l.pid < other.pid

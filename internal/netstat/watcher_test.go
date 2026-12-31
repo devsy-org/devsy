@@ -259,7 +259,7 @@ func TestWatcherReevaluatesIgnoredAndForwardedListeners(t *testing.T) {
 	require.NoError(t, w.reconcile(scan))
 	require.NoError(t, w.reconcile(nil))
 	assert.Equal(t, []string{forward8080, stop8080}, mf.calls)
-	assert.Equal(t, []int{11, 12, 12}, resolvedPIDs)
+	assert.Equal(t, []int{11, 11, 12, 12}, resolvedPIDs)
 }
 
 func TestWatcherKeepsForwardWhenNonPatternPolicyIsUnchanged(t *testing.T) {
@@ -278,6 +278,28 @@ func TestWatcherKeepsForwardWhenNonPatternPolicyIsUnchanged(t *testing.T) {
 
 	assert.Equal(t, []int{12, 0}, resolvedPIDs)
 	assert.Equal(t, []string{forward8080}, mf.calls)
+}
+
+func TestWatcherRefreshesSharedSocketCommands(t *testing.T) {
+	mf := &mockForwarder{}
+	policies := map[int]PortForwardAttribute{}
+	w := NewWatcher(mf, WithPortAttributes(func(_ string, pid int) PortForwardAttribute {
+		return policies[pid]
+	}))
+	sockets := []SockTabEntry{{LocalAddr: &SockAddr{Port: 8080}, ino: "42"}}
+	sockets[0].addOwner(&Process{Pid: 1})
+	sockets[0].addOwner(&Process{Pid: 2})
+	scan := w.listenPortsInRange(sockets)
+	require.NoError(t, w.reconcile(scan))
+	policies[1] = PortForwardAttribute{ProcessPattern: "server", OnAutoForward: AutoForwardIgnore}
+	require.NoError(t, w.reconcile(scan))
+	assert.Equal(t, []string{forward8080, stop8080}, mf.calls)
+	policies[2] = PortForwardAttribute{ProcessPattern: "child", Label: "active"}
+	require.NoError(t, w.reconcile(scan))
+	require.NoError(t, w.reconcile(scan))
+	assert.Equal(t, []string{forward8080, stop8080, forward8080}, mf.calls)
+	require.Len(t, mf.forwardedAttr, 2)
+	assert.Equal(t, "active", mf.forwardedAttr[1].Label)
 }
 
 func TestWatcherRetriesStopBeforeForwardingReplacement(t *testing.T) {
