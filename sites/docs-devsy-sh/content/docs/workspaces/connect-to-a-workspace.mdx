@@ -152,6 +152,19 @@ devsy workspace ssh api-fix --no-start -L 127.0.0.1:3102:127.0.0.1:3000
 
 Open `http://127.0.0.1:3101` for `api-main` and `http://127.0.0.1:3102` for `api-fix`. Keep the commands running. Stop each with Ctrl+C. The tunnels carry TCP traffic. They do not add HTTPS certificates or change a login provider's registered callback URL.
 
+#### Use a different HTTPS name for each app
+
+If both apps already serve HTTPS on port 3000, you can use the same tunnels with `https://api-main.localhost:3101` and `https://api-fix.localhost:3102`. The port selects the workspace. The name lets the client check the app's certificate and keeps host-only cookies separate. Two ports on `localhost` alone don't separate cookies.
+
+Use these names only if your client resolves them to loopback. Each app needs a certificate for its own name that your client trusts. For a command-line check with a development CA, point `curl` at the CA's public certificate:
+
+```sh
+curl --cacert dev-ca.pem https://api-main.localhost:3101/
+curl --cacert dev-ca.pem https://api-fix.localhost:3102/
+```
+
+This doesn't change browser trust. If your login provider allows only one callback URL, keep that exact hostname, port and path on one workspace. Register another callback before using the second workspace for login.
+
 ### Lost connections
 
 An SSH session survives a lost connection, such as a network change or a sleeping laptop.
