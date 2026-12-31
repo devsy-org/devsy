@@ -149,8 +149,22 @@ func checkMatrixReport(ctx context.Context, client *framework.MCPClient, tree st
 	gomega.Expect(failed).To(gomega.Equal(!pass))
 	gomega.Expect(out).To(gomega.HaveKeyWithValue("tree", tree))
 	gomega.Expect(out).To(gomega.HaveKeyWithValue("passed", pass))
-	gomega.Expect(out["targets"]).To(gomega.Equal([]any{
-		map[string]any{"provider": matrixAlternate, "ran": true, "passed": pass},
-		map[string]any{"provider": matrixDocker, "ran": true, "passed": pass},
-	}))
+	targets, ok := out["targets"].([]any)
+	gomega.Expect(ok).To(gomega.BeTrue())
+	gomega.Expect(targets).To(gomega.HaveLen(2))
+	for i, provider := range []string{matrixAlternate, matrixDocker} {
+		target := targets[i]
+		gomega.Expect(target).To(gomega.HaveKeyWithValue("provider", provider))
+		gomega.Expect(target).To(gomega.HaveKeyWithValue("ran", true))
+		gomega.Expect(target).To(gomega.HaveKeyWithValue("passed", pass))
+		gomega.Expect(target).To(gomega.HaveKeyWithValue("phase", "command"))
+		gomega.Expect(target).To(gomega.HaveKeyWithValue("cleanup_failed", false))
+		if pass {
+			gomega.Expect(target).To(gomega.HaveKeyWithValue("outcome", "passed"))
+			gomega.Expect(target).NotTo(gomega.HaveKey("reason"))
+		} else {
+			gomega.Expect(target).To(gomega.HaveKeyWithValue("outcome", "failed"))
+			gomega.Expect(target).To(gomega.HaveKeyWithValue("reason", "command_failed"))
+		}
+	}
 }

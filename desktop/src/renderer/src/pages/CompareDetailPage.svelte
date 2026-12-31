@@ -668,10 +668,18 @@ onDestroy(() => {
                 <p>Recheck {checkResult.passed ? "passed" : "did not pass"} for {checkResult.candidate} (tree <span class="font-mono">{checkResult.tree}</span>).</p>
                 <ol aria-label="Provider results" class="divide-y rounded-md border">
                   {#each checkResult.targets as target (target.provider)}
-                    {@const verdict = !target.ran ? "Not run" : target.passed ? "Passed" : "Failed"}
+                    {@const verdict = !target.ran ? "Not run" : target.passed || target.outcome === "passed" ? "Passed" : "Failed"}
                     <li class="flex flex-wrap justify-between gap-x-4 gap-y-1 px-3 py-2">
                       <span class="min-w-0 font-medium">{target.provider}</span>
                       <span class={testsTone(verdict.toLowerCase())}>{verdict}</span>
+                      {#if target.reason === "preparation_failed"}
+                        <p class="w-full text-muted-foreground">Preparation failed. For setup output, rerun <code>devsy agent compare check</code> with this provider and the same tree and test command. This starts a new workspace.</p>
+                      {:else if target.reason === "timed_out" || target.reason === "canceled"}
+                        <p class="w-full text-muted-foreground">{target.reason === "timed_out" ? "Timed out" : "Canceled"} during {target.ran ? "the check" : "preparation"}.</p>
+                      {/if}
+                      {#if target.cleanup_failed}
+                        <p class="w-full text-destructive">Workspace cleanup failed. Check this provider for a leftover workspace.</p>
+                      {/if}
                     </li>
                   {/each}
                 </ol>

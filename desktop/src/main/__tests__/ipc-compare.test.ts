@@ -248,6 +248,55 @@ describe("compare_matrix", () => {
     }
   }
 
+  it("preserves the check outcome separately from cleanup and setup failures", async () => {
+    const targets = [
+      {
+        provider: "incus",
+        ran: true,
+        passed: false,
+        phase: "command",
+        outcome: "passed",
+        cleanup_failed: true,
+      },
+      {
+        provider: "docker",
+        ran: true,
+        passed: false,
+        phase: "command",
+        outcome: "failed",
+        reason: "timed_out",
+        cleanup_failed: false,
+      },
+      {
+        provider: "offline",
+        ran: false,
+        passed: false,
+        phase: "preparation",
+        outcome: "not_run",
+        reason: "preparation_failed",
+        cleanup_failed: false,
+      },
+    ]
+    const detailed = { ...report, targets }
+    await expect(setup(JSON.stringify(detailed)).invoke()).resolves.toEqual(
+      detailed,
+    )
+    for (const change of [
+      { passed: true },
+      { ran: false },
+      { outcome: "unknown" },
+      { reason: "command_failed" },
+    ]) {
+      const inconsistent = {
+        ...report,
+        targets: [{ ...targets[0], ...change }, ...targets.slice(1)],
+      }
+      await expect(
+        setup(JSON.stringify(inconsistent)).invoke(),
+      ).rejects.toThrow("No valid recheck report")
+    }
+  })
+
   it("returns ordered mixed outcomes from a nonzero exit while guarding the exact tree", async () => {
     const { invoke, runStreaming } = setup()
     await expect(invoke()).resolves.toEqual(report)

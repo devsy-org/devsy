@@ -126,6 +126,27 @@ function matrixArgs(request: CompareMatrixRequest): string[] {
   ]
 }
 
+function validMatrixOutcome(value: Partial<CompareMatrixTarget>): boolean {
+  const { phase, outcome, reason, cleanup_failed: cleanup } = value
+  if (outcome === undefined)
+    return phase === undefined && reason === undefined && cleanup === undefined
+  if (
+    typeof cleanup !== "boolean" ||
+    value.passed !== (outcome === "passed" && !cleanup)
+  )
+    return false
+  const interrupted = reason === "canceled" || reason === "timed_out"
+  if (!value.ran)
+    return (
+      phase === "preparation" &&
+      outcome === "not_run" &&
+      (interrupted || reason === "preparation_failed")
+    )
+  if (phase !== "command") return false
+  if (outcome === "passed") return reason === undefined
+  return outcome === "failed" && (interrupted || reason === "command_failed")
+}
+
 function isMatrixTarget(
   target: unknown,
   provider: string,
@@ -135,7 +156,8 @@ function isMatrixTarget(
     value?.provider === provider &&
     typeof value.ran === "boolean" &&
     typeof value.passed === "boolean" &&
-    (value.ran || !value.passed)
+    (value.ran || !value.passed) &&
+    validMatrixOutcome(value)
   )
 }
 

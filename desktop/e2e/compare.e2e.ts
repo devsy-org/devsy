@@ -164,10 +164,15 @@ test.describe("Compare agents", () => {
     await run.press("Enter")
     const results = form.getByRole("list", { name: "Provider results" })
     await expect(results.getByRole("listitem")).toHaveText([
-      /offline\s+Not run/,
+      /offline\s+Not run.*Preparation failed.*devsy agent compare check/s,
       /docker\s+Passed/,
-      /remote\s+Failed/,
+      /remote\s+Failed.*Workspace cleanup failed/s,
     ])
+    await results.scrollIntoViewIfNeeded()
+    await page.screenshot({
+      path: test.info().outputPath("provider-results.png"),
+      animations: "disabled",
+    })
     expect(
       await form.evaluate(
         (element) => element.scrollWidth === element.clientWidth,

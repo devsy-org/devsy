@@ -68,6 +68,13 @@ func (r *Runner) Check(
 	})
 }
 
+type cleanupError struct {
+	error
+	beforeCleanup error
+}
+
+func (e *cleanupError) Unwrap() error { return e.error }
+
 func (r *Runner) checkCopy(
 	ctx context.Context, dir string, req CheckRequest, result CheckResult,
 ) (checked *CheckResult, err error) {
@@ -77,7 +84,13 @@ func (r *Runner) checkCopy(
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer cancel()
 		if removeErr := ws.Delete(cleanup, id, req.Log); removeErr != nil {
-			err = errors.Join(err, fmt.Errorf("delete check workspace %s: %w", id, removeErr))
+			err = &cleanupError{
+				error: errors.Join(
+					err,
+					fmt.Errorf("delete check workspace %s: %w", id, removeErr),
+				),
+				beforeCleanup: err,
+			}
 		}
 	}()
 	if err := ws.Up(ctx, batch.UpRequest{
