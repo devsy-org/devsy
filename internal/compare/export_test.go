@@ -48,7 +48,7 @@ func TestExportIgnoresLocalDiffPresentation(t *testing.T) {
 	runGit(t, f.source, "commit", "-qam", "add context")
 	c, err := New(
 		"context",
-		f.options(Agent{Name: writerAgent, Command: `sed -i s/old/new/ README.md`}),
+		f.options(Agent{Name: writerAgent, Command: `printf 'start\nnew\nend\n' > README.md`}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, f.runner.Run(t.Context(), c))
