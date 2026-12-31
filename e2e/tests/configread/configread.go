@@ -230,6 +230,25 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 			)
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
+	ginkgo.It("keeps distinct mounts with equals signs in their paths", func(ctx context.Context) {
+		f := framework.NewDefaultFramework(initialDir + "/bin")
+		dir := ginkgo.GinkgoT().TempDir()
+		writePlanFixture(dir, planRootFile, `{"image":"example","mounts":[
+			"type=bind,source=/branch=one,target=/work=one",
+			"type=bind,src=/branch=two,dst=/work=two"
+		]}`)
+		result, err := f.ExecCommandJSON(ctx, []string{
+			cmdConfig, cmdRead, workspaceFolder, dir, includeMergedConfiguration,
+		})
+		framework.ExpectNoError(err)
+		for _, key := range []string{"configuration", "mergedConfiguration"} {
+			gomega.Expect(result[key]).To(gomega.HaveKeyWithValue("mounts", gomega.ConsistOf(
+				map[string]any{"type": "bind", "source": "/branch=one", "target": "/work=one"},
+				map[string]any{"type": "bind", "source": "/branch=two", "target": "/work=two"},
+			)))
+		}
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+
 	ginkgo.It("fails with missing workspace folder", func(ctx context.Context) {
 		f := framework.NewDefaultFramework(initialDir + "/bin")
 

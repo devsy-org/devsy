@@ -173,6 +173,21 @@ func TestMountTmpfsAccessors(t *testing.T) {
 	}
 }
 
+func TestParseMountPreservesEquals(t *testing.T) {
+	for _, fields := range []string{
+		"source=/host=a=b,target=/work=a=b",
+		"src=/host=a=b,dst=/work=a=b",
+		"src=/host=a=b,destination=/work=a=b",
+		"workspaceMount=/host=a=b,workspaceFolder=/work=a=b",
+	} {
+		mount := ParseMount("type=bind," + fields + ",readonly,option=a=b,external=true")
+		const want = "type=bind,src=/host=a=b,dst=/work=a=b,readonly,option=a=b"
+		if !mount.External || mount.String() != want {
+			t.Errorf("ParseMount(%q) = %+v, want external mount %q", fields, mount, want)
+		}
+	}
+}
+
 func TestMountString(t *testing.T) {
 	tests := []struct {
 		name string
