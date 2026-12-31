@@ -7,12 +7,13 @@ import (
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
 	"github.com/moby/buildkit/frontend/dockerfile/shell"
+	"github.com/moby/buildkit/util/gitutil"
 )
 
 func (d *Dockerfile) contextSources(cmd any) []string {
 	switch cmd := cmd.(type) {
 	case *instructions.AddCommand:
-		return slices.DeleteFunc(d.sourceWords(cmd.SourcePaths), remoteSource)
+		return slices.DeleteFunc(d.sourceWords(cmd.SourcePaths), gitutil.IsGitTransport)
 	case *instructions.CopyCommand:
 		if cmd.From != "" {
 			return nil
@@ -23,10 +24,6 @@ func (d *Dockerfile) contextSources(cmd any) []string {
 	default:
 		return nil
 	}
-}
-
-func remoteSource(source string) bool {
-	return strings.Contains(source, "://") || strings.HasPrefix(source, "git@")
 }
 
 func (d *Dockerfile) sourceWords(sources []string) []string {

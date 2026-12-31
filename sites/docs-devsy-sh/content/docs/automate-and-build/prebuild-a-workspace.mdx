@@ -126,6 +126,8 @@ A wildcard exception in `.dockerignore` can bring a file back into the build. Fo
 
 If your Dockerfile quotes source names, for example `COPY "package.json" /app/` or `ADD 'metadata.txt' /app/`, regenerate the prebuild after upgrading. Older versions could reuse the previous image after you edited those files.
 
+Regenerate the prebuild too if you use a wildcard to copy a linked directory or files inside it, such as `COPY current/*.json /app/` with `current` pointing to `packages/v1`. The same applies to local names like `ADD git@local.txt /app/`. Older versions could mistake that filename for a Git address.
+
 Without a Dockerfile, Devsy hashes the folder that holds `devcontainer.json`.
 
 The image tag is `devsy-` followed by 32 hex characters. Devsy looks for that tag in each prebuild repository and uses the image it finds.

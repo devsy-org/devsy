@@ -21,6 +21,13 @@ const (
 	imageCat    = "/bin/cat"
 )
 
+type localBuildInputs struct {
+	copySource string
+	addSource  string
+	manifest   string
+	metadata   string
+}
+
 var _ = ginkgo.Describe(
 	"testing up command for dockerfile builds",
 	ginkgo.Label("up-provider-docker"),
@@ -203,9 +210,10 @@ var _ = ginkgo.Describe(
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 		)
 
-		ginkgo.It(
-			"rebuilds after edits to quoted COPY and ADD sources",
-			func(ctx context.Context) {
+		ginkgo.DescribeTable(
+			"rebuilds after edits to local COPY and ADD sources",
+			func(ctx context.Context, inputs localBuildInputs) {
+				manifest, metadata := inputs.manifest, inputs.metadata
 				dir, err := setupWorkspace(
 					"tests/up/testdata/docker-dockerfile-buildcontext", initialDir, f,
 				)
@@ -216,12 +224,16 @@ var _ = ginkgo.Describe(
 						os.WriteFile(filepath.Join(dir, name), []byte(value), 0o600),
 					)
 				}
-				write("Dockerfile", `FROM ghcr.io/devsy-org/test-images/base:ubuntu
-COPY "manifest" /app/
-ADD 'metadata' /app/
-`)
-				write("manifest", "first")
-				write("metadata", "old")
+				if folder := filepath.Dir(manifest); folder != "." {
+					framework.ExpectNoError(os.MkdirAll(filepath.Join(dir, folder), 0o750))
+					framework.ExpectNoError(os.Symlink(folder, filepath.Join(dir, "current")))
+				}
+				write("Dockerfile", fmt.Sprintf(`FROM ghcr.io/devsy-org/test-images/base:ubuntu
+COPY %s /app/
+ADD %s /app/
+`, inputs.copySource, inputs.addSource))
+				write(manifest, "first")
+				write(metadata, "old")
 				framework.ExpectNoError(f.DevsyUp(ctx, dir))
 				workspace, err := f.FindWorkspace(ctx, dir)
 				framework.ExpectNoError(err)
@@ -235,21 +247,28 @@ ADD 'metadata' /app/
 						compatibilityExecCommand,
 						container.ID,
 						imageCat,
-						"/app/manifest",
-						"/app/metadata",
+						"/app/" + filepath.Base(manifest),
+						"/app/" + metadata,
 					}, docker.Streams{Stdout: &out, Stderr: ginkgo.GinkgoWriter})
 					framework.ExpectNoError(err)
 					gomega.Expect(out.String()).To(gomega.Equal(want))
 				}
 				check("firstold")
-				write("manifest", "second")
+				write(manifest, "second")
 				framework.ExpectNoError(f.DevsyUpRecreate(ctx, dir))
 				check("secondold")
-				write("metadata", "new")
+				write(metadata, "new")
 				framework.ExpectNoError(f.DevsyUpRecreate(ctx, dir))
 				check("secondnew")
 			},
-			ginkgo.SpecTimeout(framework.TimeoutLong()),
+			ginkgo.Entry("quoted sources", localBuildInputs{
+				copySource: `"manifest"`, addSource: "'metadata'",
+				manifest: "manifest", metadata: "metadata",
+			}, ginkgo.SpecTimeout(framework.TimeoutLong())),
+			ginkgo.Entry("linked wildcard and local ADD", localBuildInputs{
+				copySource: "current/*.json", addSource: "git@local.txt",
+				manifest: "packages/v1/manifest.json", metadata: "git@local.txt",
+			}, ginkgo.SpecTimeout(framework.TimeoutLong())),
 		)
 
 		ginkgo.It(

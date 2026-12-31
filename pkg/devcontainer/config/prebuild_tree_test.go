@@ -26,6 +26,31 @@ func TestPrebuildHashSelectedNestedLinkRetarget(t *testing.T) {
 	require.Equal(t, before, prebuildProjectHash(t, root, dockerfilePath, recipe))
 }
 
+func TestPrebuildHashLinkedWildcardInputs(t *testing.T) {
+	for _, source := range []string{"current/*.json", "curr*", "cur[r]ent"} {
+		t.Run(source, func(t *testing.T) {
+			root := t.TempDir()
+			writeProjectFile(t, root, "packages/v1/app.json", "first")
+			writeProjectFile(t, root, ".dockerignore", "packages/v1/ignored.json\n")
+			require.NoError(t, os.Symlink("packages/v1", filepath.Join(root, "current")))
+			key := func() string {
+				t.Helper()
+				return prebuildProjectHash(t, root, filepath.Join(root, "Dockerfile"),
+					"FROM alpine\nCOPY "+source+" /app/")
+			}
+			before := key()
+			writeProjectFile(t, root, "packages/v1/ignored.json", "ignored")
+			writeProjectFile(t, root, "packages/v2/app.json", "other")
+			if source == "current/*.json" {
+				writeProjectFile(t, root, "packages/v1/notes.txt", "unrelated")
+			}
+			require.Equal(t, before, key())
+			writeProjectFile(t, root, "packages/v1/app.json", "second")
+			require.NotEqual(t, before, key())
+		})
+	}
+}
+
 func TestPrebuildHashSelectedEmptyDirectory(t *testing.T) {
 	const recipe = "FROM alpine\nCOPY selected /src/"
 	root := t.TempDir()

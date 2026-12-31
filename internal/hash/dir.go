@@ -93,18 +93,34 @@ func isRegularFileInside(srcPath, entry string) bool {
 }
 
 func withSymlinkTargets(srcPath string, includeFiles []string) []string {
-	expanded := slices.Clone(includeFiles)
+	expanded := slices.Clip(includeFiles)
 	for _, include := range includeFiles {
-		resolved, err := filepath.EvalSymlinks(filepath.Join(srcPath, filepath.FromSlash(include)))
-		if err != nil {
-			continue
+		prefix, suffix := include, ""
+		if i := strings.IndexAny(include, `*?[`); i >= 0 {
+			prefix, _ = path.Split(include[:i])
+			if prefix == "" {
+				continue
+			}
+			suffix = include[len(prefix):]
 		}
-		relative, err := filepath.Rel(srcPath, resolved)
-		if err == nil && filepath.IsLocal(relative) {
-			expanded = append(expanded, filepath.ToSlash(relative))
+		if target := linkTarget(srcPath, prefix); target != "" {
+			expanded = append(expanded, path.Join(target, suffix))
 		}
 	}
 	return expanded
+}
+
+func linkTarget(root, name string) string {
+	entry := filepath.Join(root, filepath.FromSlash(name))
+	resolved, err := filepath.EvalSymlinks(entry)
+	if err != nil || resolved == entry {
+		return ""
+	}
+	relative, err := filepath.Rel(root, resolved)
+	if err != nil || !filepath.IsLocal(relative) {
+		return ""
+	}
+	return filepath.ToSlash(relative)
 }
 
 func validateAndPreparePath(srcPath string) (string, error) {
@@ -157,6 +173,14 @@ func collectFiles(
 	if err := filepath.WalkDir(srcPath, walker.walkDirFunc); err != nil {
 		return nil, fmt.Errorf("failed to hash %s: %w", srcPath, err)
 	}
+	if len(walker.linkTargets) != 0 {
+		walker.includeFiles = walker.linkTargets
+		if err := filepath.WalkDir(srcPath, walker.walkDirFunc); err != nil {
+			return nil, fmt.Errorf("failed to hash linked sources in %s: %w", srcPath, err)
+		}
+		slices.Sort(retFiles)
+		retFiles = slices.Compact(retFiles)
+	}
 
 	return retFiles, nil
 }
@@ -165,6 +189,7 @@ type fileWalker struct {
 	srcPath      string
 	pm           *patternmatcher.PatternMatcher
 	includeFiles []string
+	linkTargets  []string
 	retFiles     *[]string
 }
 
@@ -195,11 +220,29 @@ func (w *fileWalker) processEntry(relFilePath string, d os.DirEntry) error {
 		return nil
 	}
 
-	if d.Type().IsRegular() || d.Type()&os.ModeSymlink != 0 {
-		*w.retFiles = append(*w.retFiles, relFilePath)
+	if d.Type()&os.ModeSymlink != 0 {
+		w.includeGlobTarget(relFilePath)
+	} else if !d.Type().IsRegular() {
+		return nil
 	}
+	*w.retFiles = append(*w.retFiles, relFilePath)
 
 	return nil
+}
+
+func (w *fileWalker) includeGlobTarget(name string) {
+	for _, pattern := range w.includeFiles {
+		if !strings.ContainsAny(pattern, `*?[`) {
+			continue
+		}
+		if matched, _ := path.Match(pattern, name); !matched {
+			continue
+		}
+		if target := linkTarget(w.srcPath, name); target != "" {
+			w.linkTargets = append(w.linkTargets, target)
+		}
+		return
+	}
 }
 
 func (w *fileWalker) shouldSkip(relFilePath string, d os.DirEntry) (bool, error) {
