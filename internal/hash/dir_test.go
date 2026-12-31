@@ -289,6 +289,27 @@ func (s *HashTestSuite) TestDirectoryHash_IncludePatterns() {
 	}
 }
 
+func (s *HashTestSuite) TestDirectoryHash_NestedIncludesKeepSelectedSubtrees() {
+	s.createFile("apps/api/src/main.go", "initial")
+	s.createFile("apps/api/src/vendor/dependency.go", "vendored")
+	s.createFile("apps/web/main.go", "other")
+	s.createSymlink("shared", "apps/api/src")
+	excludes := []string{"**/vendor"}
+	for _, include := range []string{"apps/*/src", "a?ps/api/src/*.go", "apps/[aw]pi/src", "shared"} {
+		before, err := DirectoryHash(s.tempDir, excludes, []string{include})
+		s.Require().NoError(err)
+		s.createFile("apps/api/src/main.go", "selected by "+include)
+		after, err := DirectoryHash(s.tempDir, excludes, []string{include})
+		s.Require().NoError(err)
+		s.NotEqual(before, after, include)
+		s.createFile("apps/api/src/vendor/dependency.go", "ignored by "+include)
+		s.createFile("apps/web/main.go", "not selected by "+include)
+		unchanged, err := DirectoryHash(s.tempDir, excludes, []string{include})
+		s.Require().NoError(err)
+		s.Equal(after, unchanged, include)
+	}
+}
+
 func (s *HashTestSuite) TestDirectoryHash_SymlinkDirectory() {
 	s.createFile("target/file.txt", "content")
 	s.createSymlink("link", "target")

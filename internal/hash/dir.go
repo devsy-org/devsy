@@ -175,6 +175,9 @@ func (w *fileWalker) processEntry(relFilePath string, d os.DirEntry) error {
 		return nil
 	}
 
+	if d.IsDir() {
+		return w.visitDirectory(relFilePath)
+	}
 	if !w.shouldIncludeFile(relFilePath) {
 		return nil
 	}
@@ -218,6 +221,27 @@ func (w *fileWalker) shouldIncludeFile(relFilePath string) bool {
 	return slices.ContainsFunc(w.includeFiles, func(pattern string) bool {
 		return matchesPathOrParent(pattern, relFilePath)
 	})
+}
+
+func (w *fileWalker) visitDirectory(dir string) error {
+	if dir == "." || w.shouldIncludeFile(dir) || w.couldIncludeDescendant(dir) {
+		return nil
+	}
+	return filepath.SkipDir
+}
+
+func (w *fileWalker) couldIncludeDescendant(dir string) bool {
+	for _, pattern := range w.includeFiles {
+		if strings.ContainsAny(pattern, `[\`) {
+			return true
+		}
+		for prefix := path.Dir(pattern); prefix != "." && prefix != "/"; prefix = path.Dir(prefix) {
+			if matched, _ := path.Match(prefix, dir); matched || prefix == dir {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func matchesPathOrParent(pattern, relFilePath string) bool {
