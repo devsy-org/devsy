@@ -3,6 +3,7 @@ package configapply
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -133,6 +134,29 @@ var _ = ginkgo.Describe(
 				lifecycleHookTimeout,
 			),
 		)
+
+		ginkgo.It("reports named failures by key regardless of which command finishes first",
+			func(ctx context.Context) {
+				containerID := startAlpineContainer(ctx)
+				ginkgo.DeferCleanup(removeContainer, containerID)
+				dir := ginkgo.GinkgoT().TempDir()
+				f := framework.NewDefaultFramework(filepath.Join(initialDir, "bin"))
+				for _, delayed := range []string{"a", "b"} {
+					hook := map[string]string{"a": "exit 3", "b": "exit 7"}
+					hook[delayed] = "sleep 0.5; " + hook[delayed]
+					writeDevcontainerJSON(dir, map[string]any{
+						imageKey: alpineImage, postCreateCommandKey: hook,
+					})
+					_, stderr, err := f.ExecCommandCapture(ctx, []string{
+						configGroup, applyCommand, containerFlag, containerID,
+						configFlag, filepath.Join(dir, ".devcontainer", devcontainerFn),
+						"--log-format", "plain", "--result-format", "text",
+					})
+					exit, ok := errors.AsType[*exec.ExitError](err)
+					gomega.Expect(ok).To(gomega.BeTrue(), stderr)
+					gomega.Expect(exit.ExitCode()).To(gomega.Equal(3), stderr)
+				}
+			}, lifecycleHookTimeout)
 
 		ginkgo.It("should execute all lifecycle hooks in spec order",
 			func(ctx context.Context) {

@@ -96,6 +96,11 @@ var _ = ginkgo.Describe(
 			gomega.Expect(strings.TrimSpace(stdout)).To(gomega.Equal("oncreate-ran"))
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
+		ginkgo.It("runs named siblings together and skips later hooks after failure",
+			func(ctx context.Context) { replayNamedCommands(ctx, initialDir) },
+			ginkgo.SpecTimeout(framework.TimeoutShort()),
+		)
+
 		ginkgo.It("should execute lifecycle hooks via run-user-commands",
 			func(ctx context.Context) {
 				tempDir, f, err := framework.SetupDockerWorkspaceAndUp(
@@ -123,3 +128,25 @@ var _ = ginkgo.Describe(
 			}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 	},
 )
+
+func replayNamedCommands(ctx context.Context, initialDir string) {
+	tempDir, f, err := framework.SetupDockerWorkspace(
+		"tests/runusercommands/testdata/named-replay", initialDir,
+	)
+	framework.ExpectNoError(err)
+	framework.ExpectNoError(f.DevsyUp(ctx, tempDir, "--wait-for", "postCreateCommand"))
+
+	stdout, stderr, err := f.ExecCommandCapture(ctx, []string{
+		internalCommand, replayCommand, workspaceFolderFlag, tempDir,
+		"--remote-env", "DEVSY_TEST_NAMED_REPLAY=1",
+	})
+	gomega.Expect(err).To(gomega.HaveOccurred())
+	gomega.Expect(stdout).To(gomega.ContainSubstring("named replay sibling finished"))
+	gomega.Expect(stderr).To(gomega.ContainSubstring("named replay failure"))
+
+	_, _, err = f.ExecCommandCapture(ctx, []string{
+		workspaceCommand, execCommand, workspaceFolderFlag, tempDir,
+		"--", "sh", "-c", "test ! -e /tmp/devsy-named-replay-later",
+	})
+	framework.ExpectNoError(err)
+}

@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	workspacecmd "github.com/devsy-org/devsy/cmd/workspace"
+	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/status"
+	"github.com/devsy-org/devsy/internal/types"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/assert"
@@ -96,6 +100,45 @@ func TestApplyCmd_ResolveDockerPath_Custom(t *testing.T) {
 		DockerPath:  "/usr/local/bin/podman",
 	}
 	assert.Equal(t, "/usr/local/bin/podman", cmd.resolveDockerPath())
+}
+
+func TestApplyLifecycleJoinsNamedCommandsBeforeContinuing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile(workspacecmd.DockerExecSubcommand,
+		[]byte("shift; exec \"$@\"\n"), 0o600))
+	params := &workspacecmd.LifecycleExecParams{
+		Ctx: t.Context(), Helper: &docker.DockerHelper{DockerCommand: "sh"},
+		ContainerID: testContainerName,
+	}
+	const rendezvous = `
+: > "$1-ready"
+retries=100
+until [ -f "$2-ready" ]; do
+    test "$retries" -gt 0 || exit 90
+    retries=$((retries - 1))
+    sleep 0.02
+done
+: > "$1-finished"
+`
+	const left, right = "left", "right"
+	result := &devcconfig.Result{MergedConfig: &devcconfig.MergedDevContainerConfig{
+		OnCreateCommands: []types.LifecycleHook{
+			{
+				left:  {"sh", "-ec", rendezvous, "sh", left, right},
+				right: {"sh", "-ec", rendezvous, "sh", right, left},
+			},
+			{"": {"test -f left-finished && test -f right-finished && touch joined"}},
+		},
+		PostCreateCommands: []types.LifecycleHook{
+			{"": {"test -f joined && touch phase-finished"}},
+		},
+	}}
+
+	require.NoError(t, (&ApplyCmd{}).runApplyLifecycleHooks(params, result))
+	assert.FileExists(t, "phase-finished")
 }
 
 func TestApplyStatusReporterEmitsCurrentStatusEnvelope(t *testing.T) {
