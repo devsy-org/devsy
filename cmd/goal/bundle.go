@@ -2,10 +2,12 @@ package goal
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
+	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/goal"
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/spf13/cobra"
@@ -26,6 +28,9 @@ func NewBundleCmd(global *flags.GlobalFlags) *cobra.Command {
 			defer stop()
 			request.ID = args[1]
 			result, err := goal.ExportDelivery(ctx, args[0], request)
+			if errors.Is(err, goal.ErrBundleShallowClone) {
+				return &clierr.CLIError{Code: "bundle_shallow_clone", Message: err.Error()}
+			}
 			if err != nil {
 				return err
 			}

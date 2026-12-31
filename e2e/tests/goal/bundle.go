@@ -11,6 +11,37 @@ import (
 	"github.com/onsi/gomega"
 )
 
+var _ = ginkgo.It(
+	"reports a shallow clone when exporting a private bundle",
+	ginkgo.Label("goal"),
+	func(ctx context.Context) {
+		t := ginkgo.GinkgoT()
+		t.Setenv("DEVSY_HOME", t.TempDir())
+		p := newProject(ctx)
+		commit := p.git(ctx, "rev-parse", "HEAD")
+		p.write(".git/shallow", commit+"\n")
+		file := filepath.Join(t.TempDir(), "new.bundle")
+		_, stderr, err := framework.NewDefaultFramework("bin").ExecCommandCapture(ctx, []string{
+			agentCommand,
+			"bundle",
+			p.dir,
+			"delivery",
+			"--require-commit=" + commit,
+			"--output",
+			file,
+			jsonResultFlag,
+			noStatusFlag,
+		})
+		gomega.Expect(err).To(gomega.HaveOccurred())
+		var problem struct {
+			Code string `json:"code"`
+		}
+		framework.ExpectNoError(json.Unmarshal([]byte(stderr), &problem), stderr)
+		gomega.Expect(problem.Code).To(gomega.Equal("bundle_shallow_clone"))
+		gomega.Expect(file).NotTo(gomega.BeAnExistingFile())
+	},
+)
+
 func verifyOfflineBundle(
 	ctx context.Context,
 	f *framework.Framework,

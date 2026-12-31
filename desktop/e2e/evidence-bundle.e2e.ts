@@ -167,6 +167,7 @@ test("saves verified delivery only after choosing a new private local file", asy
       await expect(saving).toBeDisabled()
       await acceptPicker(app, occupied)
       await expect(error).toBeVisible()
+      await expect(error).not.toContainText("unshallow")
       expect(readFileSync(occupied, "utf8")).toBe("keep this")
       await expect(savedNotice).toHaveCount(0)
       await screenshot(page, "verify-private-bundle-error.png")

@@ -270,6 +270,8 @@ you expect:
 devsy agent bundle . pricing --require-commit "$expected_commit" --output pricing.bundle
 ```
 
+A shallow clone cannot supply the full history. If the CLI reports `bundle_shallow_clone`, run `git fetch --unshallow` in the repository and try again. If the destination file already exists, choose a new name instead.
+
 The bundle includes reachable Git history and the saved report, logs and pictures. Treat it as private. Check the contents before sharing. On the receiving machine, use a new repository and the commit ID you obtained separately from a trusted source:
 
 ```sh

@@ -15,7 +15,7 @@ export interface EvidenceResult {
 }
 
 export type EvidenceBundleResult =
-  | { status: "canceled" }
+  | { status: "canceled" | "shallow" }
   | { status: "saved"; path: string }
 
 export function isFullEvidenceCommit(commit: string): boolean {

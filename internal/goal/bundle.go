@@ -11,6 +11,11 @@ import (
 	"github.com/devsy-org/devsy/internal/batch"
 )
 
+var ErrBundleShallowClone = errors.New(
+	"the repository is a shallow clone, so a bundle would miss history: " +
+		"run git fetch --unshallow there, then try again",
+)
+
 type BundleRequest struct {
 	ID     string
 	Commit string
@@ -119,8 +124,7 @@ func requireFullHistory(ctx context.Context, repo string) error {
 		return err
 	}
 	if shallow == "true" {
-		return errors.New("the repository is a shallow clone, so a bundle would miss history: " +
-			"run git fetch --unshallow there, then try again")
+		return ErrBundleShallowClone
 	}
 	return nil
 }
