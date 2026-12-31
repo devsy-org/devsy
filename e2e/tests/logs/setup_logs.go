@@ -142,7 +142,7 @@ var _ = ginkgo.Describe(
 				framework.ExpectNoError(f.DevsyUp(ctx, ws, "--skip-non-blocking-commands"))
 				runID := latestRunID(ctx, f, ws)
 				verdict, err := f.ExecCommandJSON(ctx, []string{
-					inventoryWorkspace, "setup-status", ws, "--run", runID,
+					inventoryWorkspace, setupStatusCommand, ws, "--run", runID,
 					"--timeout", "30s", resultFormatFlag + "=json",
 				})
 				framework.ExpectNoError(err)

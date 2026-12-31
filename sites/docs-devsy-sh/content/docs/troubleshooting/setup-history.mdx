@@ -72,6 +72,8 @@ History does not record environment snapshots, command arguments, resolved confi
 
 History lives on the machine where the run happened and on the machine where you ran the command. Devsy does not sync it to your other computers.
 
+If a saved run is missing records that Devsy knows it captured, `workspace setup-status` cannot pass that run, even if `workspace up` returned success. Check `workspace logs --source setup --run RUN_ID` for gaps. If the missing history cannot be recovered, run setup again and check the new run ID before handing off the workspace.
+
 For a run on a remote machine, Devsy writes output there first and then copies it to you. To fetch records you are missing, it makes one read-only attempt with a five-second limit. It does not start, unpause, rebuild, or install anything.
 
 You get cached records and a reason when the workspace is stopped, has an agent too old for history, or uses a runtime without read-only access. A response with `complete=false` is still a successful read. If the remote copy is gone, for example with a destroyed container, the CLI prints the reason on an `unavailable:` line and reports the history as incomplete. Records that Devsy never copied do not appear. Output lost on both sides cannot be recovered.

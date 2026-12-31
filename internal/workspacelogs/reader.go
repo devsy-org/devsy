@@ -65,7 +65,7 @@ func (s *Store) Read(req ReadRequest) (*ReadResponse, error) {
 	pg := newPage(limit, maxBytes-envelopeReserve, plan.cur.Pos)
 	pg.gaps = plan.cur.Gaps
 	for _, p := range plan.m.Producers {
-		if err = s.readProducer(plan.m.RunID, p.ProducerID, plan.f, pg); err != nil {
+		if err := s.readProducer(plan.m.RunID, p, plan.f, pg); err != nil {
 			return nil, err
 		}
 		if pg.full {
@@ -298,10 +298,17 @@ func scanFrom(path string, first, from uint64, fn func(*Record) bool) (bool, err
 	return stopped, err
 }
 
-func (s *Store) readProducer(runID, producerID string, f *filter, pg *page) error {
-	return s.eachRecord(runID, producerID, pg.pos[producerID]+1, func(rec *Record) bool {
-		return pg.consume(runID, producerID, rec, f)
+func (s *Store) readProducer(runID string, producer ProducerRef, f *filter, pg *page) error {
+	id := producer.ProducerID
+	err := s.eachRecord(runID, id, pg.pos[id]+1, func(rec *Record) bool {
+		return pg.consume(runID, id, rec, f)
 	})
+	if err != nil || pg.full || pg.pos[id] >= producer.AppliedSeq {
+		return err
+	}
+	pg.recordGap(runID, id, producer.AppliedSeq)
+
+	return nil
 }
 
 // page accumulates records for one response.
@@ -336,6 +343,19 @@ func (p *page) add(rec *Record) bool {
 	return true
 }
 
+func (p *page) recordGap(runID, producerID string, through uint64) {
+	next := p.pos[producerID] + 1
+	gap := capture(
+		Record{RunID: runID, ProducerID: producerID, Sequence: next},
+		ConditionRetentionGap,
+		fmt.Sprintf("sequences %d-%d are not retained", next, through),
+	)
+	if p.add(&gap) {
+		p.gaps = true
+		p.pos[producerID] = through
+	}
+}
+
 // consume adds one record, first reporting any missing sequence range, and
 // advances the producer position. It returns false once the page is full.
 func (p *page) consume(runID, producerID string, rec *Record, f *filter) bool {
@@ -344,16 +364,10 @@ func (p *page) consume(runID, producerID string, rec *Record, f *filter) bool {
 		return p.consumeMalformed(runID, producerID, next)
 	}
 	if rec.Sequence > next {
-		gap := capture(
-			Record{RunID: runID, ProducerID: producerID, Sequence: next},
-			ConditionRetentionGap,
-			fmt.Sprintf("sequences %d-%d are not retained", next, rec.Sequence-1),
-		)
-		if !p.add(&gap) {
+		p.recordGap(runID, producerID, rec.Sequence-1)
+		if p.full {
 			return false
 		}
-		p.gaps = true
-		p.pos[producerID] = rec.Sequence - 1
 	}
 	if f.accept(rec) && !p.add(rec) {
 		return false
