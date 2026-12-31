@@ -149,6 +149,8 @@ If any image metadata entry, Feature or project setting requests `init: true`, D
 
 A `postStartCommand` that asks for input needs an attached terminal. Add `--interactive-post-start` to that `devsy workspace up` run. The option does not change `waitFor` in this file. For the details and limits, see [Answer prompts in postStartCommand](./create-a-workspace.mdx#answer-prompts-in-poststartcommand).
 
+If your script replays setup with `devsy internal run-user-commands --skip-non-blocking-commands`, `"waitFor": "initializeCommand"` stops it before any container hooks. Initialization runs on the host and is not repeated. Remove the flag to replay the container hooks.
+
 ## When a lifecycle command fails
 
 With Devsy 1.33.0 or later, `onCreateCommand`, `updateContentCommand`, `postCreateCommand`, and `postStartCommand` count as done only after they succeed. If one fails or is interrupted, the next `devsy workspace up` runs it again, so write these commands to be safe to run twice. An interrupted command that is still running in the container is waited for first.

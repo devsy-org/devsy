@@ -18,6 +18,7 @@ const (
 	testEnvFoo         = "FOO=bar"
 	testEnvBaz         = "BAZ=qux"
 
+	hookInitialize    = "initializeCommand"
 	hookOnCreate      = "onCreateCommand"
 	hookUpdateContent = "updateContentCommand"
 	hookPostCreate    = "postCreateCommand"
@@ -331,6 +332,7 @@ func TestResolveWaitForBoundary(t *testing.T) {
 		want    int
 	}{
 		{"default (empty)", "", 1},
+		{hookInitialize, hookInitialize, -1},
 		{hookOnCreate, hookOnCreate, 0},
 		{hookUpdateContent, hookUpdateContent, 1},
 		{hookPostCreate, hookPostCreate, 2},
