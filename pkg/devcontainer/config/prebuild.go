@@ -92,15 +92,7 @@ func hashBuildContext(params PrebuildHashParams, excludes []string) (string, err
 	if len(includes) == 0 {
 		return "", nil
 	}
-	if !slices.ContainsFunc(includes, namesGitData) {
-		excludes = append(excludes, "**/.git")
-	}
-
 	return hash.DirectoryHash(params.ContextPath, excludes, includes)
-}
-
-func namesGitData(include string) bool {
-	return slices.Contains(strings.Split(include, "/"), ".git")
 }
 
 func hashLocalFeatures(params PrebuildHashParams) (string, error) {

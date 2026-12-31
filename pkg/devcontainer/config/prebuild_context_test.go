@@ -50,7 +50,12 @@ func TestPrebuildHashFollowsWhatTheBuildReads(t *testing.T) {
 		{"feature lockfile", base, ".devcontainer/devcontainer-lock.json", true},
 		{"local feature", base, ".devcontainer/local/install.sh", true},
 		{"whole context", "FROM alpine\nCOPY . /src", readme, true},
-		{"git data", "FROM alpine\nCOPY . /src", gitIndex, false},
+		{"whole context with git data", base + "\nCOPY . /src", gitIndex, true},
+		{"argument copy", base + "\nARG SRC=.git/index\nCOPY $SRC /src", gitIndex, true},
+		{"argument add", base + "\nARG SRC=.git/index\nADD $SRC /src", gitIndex, true},
+		{"bind mount", base + "\nRUN --mount=target=/src ls /src", gitIndex, true},
+		{"unrelated source", base + "\nCOPY README.md /src", gitIndex, false},
+		{"another stage", base + "\nCOPY --from=build $SRC /src", gitIndex, false},
 		{"copied git data", "FROM alpine\nCOPY .git /src", gitIndex, true},
 		{"glob", "FROM alpine\nCOPY pack*.json /src/", "package.json", true},
 		{"outside glob", "FROM alpine\nCOPY pack*.json /src/", readme, false},
@@ -79,6 +84,20 @@ func TestPrebuildHashFollowsWhatTheBuildReads(t *testing.T) {
 				require.Equal(t, before, after)
 			}
 		})
+	}
+}
+
+func TestPrebuildHashRespectsIgnoredGitData(t *testing.T) {
+	root := t.TempDir()
+	recipe := filepath.Join(root, "Dockerfile")
+	writeProjectFile(t, root, "README.md", "included")
+	writeProjectFile(t, root, ".dockerignore", ".git\n")
+	for _, source := range []string{".", "$SRC"} {
+		content := "FROM alpine\nARG SRC=README.md\nCOPY " + source + " /src/"
+		writeProjectFile(t, root, ".git/HEAD", "before")
+		before := prebuildProjectHash(t, root, recipe, content)
+		writeProjectFile(t, root, ".git/HEAD", "after")
+		require.Equal(t, before, prebuildProjectHash(t, root, recipe, content))
 	}
 }
 
