@@ -38,21 +38,22 @@ type DotfilesConfig struct {
 }
 
 type ContainerSetupConfig struct {
-	SetupInfo              *config.Result
-	ExtraWorkspaceEnv      []string
-	SecretsEnv             []string
-	TerminalSecretEnvNames []string
-	SecretsMount           []string
-	ChownProjects          bool
-	ChownVolumes           []string
-	Prebuild               bool
-	TunnelClient           tunnel.TunnelClient
-	Terminal               tunnel.TerminalSession
-	Dotfiles               DotfilesConfig
-	SkipPostCreate         bool
-	SkipPostStart          bool
-	SkipPostAttach         bool
-	WaitFor                LifecyclePhase
+	SetupInfo               *config.Result
+	ExtraWorkspaceEnv       []string
+	SecretsEnv              []string
+	TerminalSecretEnvNames  []string
+	SecretsMount            []string
+	ChownProjects           bool
+	ChownVolumes            []string
+	Prebuild                bool
+	TunnelClient            tunnel.TunnelClient
+	Terminal                tunnel.TerminalSession
+	Dotfiles                DotfilesConfig
+	SkipPostCreate          bool
+	SkipPostStart           bool
+	SkipPostAttach          bool
+	SkipNonBlockingCommands bool
+	WaitFor                 LifecyclePhase
 }
 
 // SetupContainerPreAttach runs container setup up to and including the waitFor
@@ -77,15 +78,26 @@ func SetupContainerPreAttach(
 		SecretsEnv:   cfg.SecretsEnv,
 		SecretsMount: cfg.SecretsMount,
 		Skip: SkipPhases{
-			PostCreate: cfg.SkipPostCreate,
-			PostStart:  cfg.SkipPostStart,
-			PostAttach: cfg.SkipPostAttach,
+			PostCreate:  cfg.SkipPostCreate,
+			PostStart:   cfg.SkipPostStart,
+			PostAttach:  cfg.SkipPostAttach,
+			NonBlocking: cfg.SkipNonBlockingCommands,
 		},
 		WaitFor:  cfg.WaitFor,
 		Terminal: cfg.Terminal,
 	})
 	if err != nil {
 		return DeferredHooks{}, fmt.Errorf("lifecycle hooks pre-attach: %w", err)
+	}
+
+	if cfg.SkipPostAttach && !cfg.Prebuild {
+		if err := RunPostAttachHooks(
+			ctx,
+			cfg.SetupInfo,
+			PostAttachOptions{Skip: true},
+		); err != nil {
+			return DeferredHooks{}, err
+		}
 	}
 
 	log.Debugf("pre-attach setup completed")

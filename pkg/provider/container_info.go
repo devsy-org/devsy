@@ -18,16 +18,17 @@ type ContainerWorkspaceInfo struct {
 }
 
 type ContainerOptions struct {
-	LifecycleTerminal      *LifecycleTerminalRequest `json:"lifecycleTerminal,omitempty"`
-	WorkspaceEnv           []string                  `json:"workspaceEnv,omitempty"`
-	TerminalSecretEnvNames []string                  `json:"terminalSecretEnvNames,omitempty"`
-	SkipPostCreate         bool                      `json:"skipPostCreate,omitempty"`
-	SkipPostStart          bool                      `json:"skipPostStart,omitempty"`
-	SkipPostAttach         bool                      `json:"skipPostAttach,omitempty"`
-	WaitFor                string                    `json:"waitFor,omitempty"`
-	Recreate               bool                      `json:"recreate,omitempty"`
-	Reset                  bool                      `json:"reset,omitempty"`
-	DisableDaemon          bool                      `json:"disableDaemon,omitempty"`
+	LifecycleTerminal       *LifecycleTerminalRequest `json:"lifecycleTerminal,omitempty"`
+	WorkspaceEnv            []string                  `json:"workspaceEnv,omitempty"`
+	TerminalSecretEnvNames  []string                  `json:"terminalSecretEnvNames,omitempty"`
+	SkipPostCreate          bool                      `json:"skipPostCreate,omitempty"`
+	SkipPostStart           bool                      `json:"skipPostStart,omitempty"`
+	SkipPostAttach          bool                      `json:"skipPostAttach,omitempty"`
+	SkipNonBlockingCommands bool                      `json:"skipNonBlockingCommands,omitempty"`
+	WaitFor                 string                    `json:"waitFor,omitempty"`
+	Recreate                bool                      `json:"recreate,omitempty"`
+	Reset                   bool                      `json:"reset,omitempty"`
+	DisableDaemon           bool                      `json:"disableDaemon,omitempty"`
 
 	GitCloneStrategy            git.CloneStrategy `json:"gitCloneStrategy,omitempty"`
 	GitCloneRecursiveSubmodules bool              `json:"gitCloneRecursive,omitempty"`
@@ -52,6 +53,7 @@ func NewContainerOptions(o CLIOptions) ContainerOptions {
 		SkipPostCreate:              o.SkipPostCreate,
 		SkipPostStart:               o.SkipPostStart,
 		SkipPostAttach:              o.SkipPostAttach,
+		SkipNonBlockingCommands:     o.SkipNonBlockingCommands,
 		WaitFor:                     o.WaitFor,
 		Recreate:                    o.Recreate,
 		Reset:                       o.Reset,

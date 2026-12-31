@@ -658,6 +658,12 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 			)
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
+		ginkgo.It(
+			"skips the deferred post-create boundary and runs post-start",
+			func(ctx context.Context) { dtc.verifySkippedDeferredPostCreate(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutShort()),
+		)
+
 		ginkgo.It("IDE accessible before postAttachCommand completes", func(ctx context.Context) {
 			tempDir, err := setupWorkspace(
 				"tests/up/testdata/docker-post-attach-nonblocking",
@@ -1363,6 +1369,27 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 		)
 	},
 )
+
+func (dtc *dockerTestContext) verifySkippedDeferredPostCreate(ctx context.Context) {
+	tempDir, err := setupWorkspace("tests/up/testdata/docker", dtc.initialDir, dtc.f)
+	framework.ExpectNoError(err)
+	root, err := os.OpenRoot(tempDir)
+	framework.ExpectNoError(err)
+	ginkgo.DeferCleanup(root.Close)
+	framework.ExpectNoError(root.WriteFile(".devcontainer.json", []byte(`{
+		"image": "ghcr.io/devsy-org/test-images/go:1",
+		"waitFor": "postCreateCommand",
+		"postCreateCommand": {"fails": "exit 7", "writes": "echo unexpected > skipped.out"},
+		"postStartCommand": "echo ready >> started.out"
+	}`), 0o600))
+
+	framework.ExpectNoError(dtc.f.DevsyUp(ctx, tempDir, names.Flag(names.SkipPostCreate)))
+	gomega.Eventually(ctx, func() (string, error) {
+		return readLifecycleFile(tempDir, "started.out")
+	}).WithTimeout(30 * time.Second).Should(gomega.Equal("ready"))
+	_, err = root.Stat("skipped.out")
+	gomega.Expect(err).To(gomega.MatchError(os.ErrNotExist))
+}
 
 type managedDeliveryCase struct {
 	fixture    string
