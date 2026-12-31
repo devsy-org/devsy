@@ -205,6 +205,20 @@ func removeImportedLocalWorkspace(
 	return id, err
 }
 
+func discardManagedLimits(ctx context.Context, limits *netlimit.State) {
+	if limits != nil && limits.ComposeProject() != "" {
+		project := netlimit.Compose{
+			Docker:  netlimit.CLI{Path: limits.Docker},
+			Project: limits.ComposeProject(),
+		}
+		if err := project.RequireEmpty(ctx); err != nil {
+			log.Warnf("keeping the workspace's network proxy: %v", err)
+			return
+		}
+	}
+	discardLimits(ctx, limits)
+}
+
 func removeWorkspaceResources(
 	ctx context.Context,
 	client client2.BaseWorkspaceClient,
@@ -225,12 +239,12 @@ func removeWorkspaceResources(
 	if err != nil {
 		revokeIfRecordRemoved(ctx, client)
 		if recordRemoved(client.Context(), client.Workspace()) {
-			discardLimits(ctx, limits)
+			discardManagedLimits(ctx, limits)
 		}
 		return id, err
 	}
 	revokeGatewayAccess(ctx, client)
-	discardLimits(ctx, limits)
+	discardManagedLimits(ctx, limits)
 	return id, nil
 }
 

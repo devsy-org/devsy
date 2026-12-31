@@ -33,6 +33,33 @@ func composeTestMember(id, service, network, alias string) composeMember {
 	return composeMember{container: found}
 }
 
+type remainingServices struct {
+	fakeDocker
+	ids string
+}
+
+func (d *remainingServices) Run(
+	ctx context.Context,
+	stdin io.Reader,
+	args ...string,
+) ([]byte, error) {
+	if args[0] == "ps" && args[len(args)-1] == "--all" && d.ids != "" {
+		return []byte(d.ids), nil
+	}
+	return d.fakeDocker.Run(ctx, stdin, args...)
+}
+
+func TestComposeRequiresEmptyProjectBeforeProxyCleanup(t *testing.T) {
+	d := &remainingServices{ids: "stopped-service\n"}
+	project := Compose{Docker: d, Project: "shared"}
+	require.ErrorContains(t, project.RequireEmpty(t.Context()), "still has containers")
+	d.ids = ""
+	d.failOn = "ps"
+	require.ErrorContains(t, project.RequireEmpty(t.Context()), "docker failed")
+	d.failOn = ""
+	require.NoError(t, project.RequireEmpty(t.Context()))
+}
+
 func TestComposeUpdatesProxyAfterLimitRecordSyncFails(t *testing.T) {
 	t.Setenv("DEVSY_HOME", t.TempDir())
 	config.ResetPathManager()

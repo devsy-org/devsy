@@ -64,6 +64,12 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"protects an existing mixed Compose project during stop, delete and SSH restart",
+			func(ctx context.Context) { tc.verifyMixedComposeProject(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"migrates an existing Compose workspace when a terminal secret is attached later",
 			func(ctx context.Context) {
 				framework.UseFileSecretsBackend()

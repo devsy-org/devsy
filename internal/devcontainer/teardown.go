@@ -11,6 +11,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
+var ErrTeardownPreflight = errors.New("cannot verify workspace resources for deletion")
+
 type teardownStep struct {
 	name     string
 	required bool
@@ -47,14 +49,17 @@ func (r *runner) deletePlan(
 	options DeleteOptions,
 ) (*teardownPlan, error) {
 	if d, ok := r.driver.(driver.DockerHelperProvider); ok && !r.isImportedWorkspace() {
-		limited, err := r.limitedCompose(ctx, details, "", d)
+		project, err := r.inspectComposeProject(ctx, details, "", d)
 		if err != nil {
 			return nil, err
 		}
-		if limited.Name() != "" {
+		if err := r.verifyComposeMembers(project.members); err != nil {
+			return nil, err
+		}
+		if project.limited {
 			plan := &teardownPlan{}
 			plan.add("limited Compose project", true, func(ctx context.Context) error {
-				return limited.Delete(
+				return project.members.Delete(
 					ctx,
 					netlimit.ComposeDeleteOptions{RemoveVolumes: options.RemoveVolumes},
 				)

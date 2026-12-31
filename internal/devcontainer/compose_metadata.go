@@ -132,8 +132,8 @@ func (r *runner) selectComposeContainer(
 }
 
 func (r *runner) verifyExistingComposeOwner(labels map[string]string, options UpOptions) error {
-	value := labels[composeContractLabel]
-	if value == "" {
+	value, present := labels[composeContractLabel]
+	if !present {
 		return nil
 	}
 	var owner struct {

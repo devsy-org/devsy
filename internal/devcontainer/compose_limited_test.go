@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -288,6 +289,70 @@ func TestLimitedComposeDeleteIgnoresHooksAndOnlyRemovesRequestedVolumes(t *testi
 			},
 		)
 	}
+}
+
+func TestComposeProjectRefusesUnsafeLifecycle(t *testing.T) {
+	const unreadable = "cannot verify compose container ownership"
+	for _, tc := range []struct {
+		name          string
+		contract      string
+		inspectFailed bool
+		want          string
+	}{
+		{name: "foreign", contract: `{"workspace":"another"}`, want: "different workspace"},
+		{name: "damaged", contract: `{`, want: unreadable},
+		{name: "missing owner", contract: `{}`, want: unreadable},
+		{name: "empty owner label", want: unreadable},
+		{name: "inspection failed", inspectFailed: true, want: "exit status"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, d := newLimitedComposeFixture(t, config.ContainerStatusExited)
+			writeEditedCompose(t, r.localWorkspaceFolder)
+			path := filepath.Join(t.TempDir(), "project.json")
+			t.Setenv("DEVSY_LIMIT_TEST_INSPECT", path)
+			if !tc.inspectFailed {
+				members := []map[string]any{
+					limitedFixtureInspect(testContainerID, limitTestNetwork, false),
+					limitedFixtureInspect(limitTestOther, "ordinary", true),
+					limitedFixtureInspect(limitTestPeer, limitTestNetwork, false),
+				}
+				members[2]["Config"] = config.ContainerDetailsConfig{Labels: map[string]string{
+					pkgconfig.ComposeContractLabel: tc.contract,
+				}}
+				writeFile(t, path, marshalConfigValue(t, members))
+			}
+			require.ErrorContains(t, r.Stop(t.Context()), tc.want)
+			err := r.Delete(t.Context(), DeleteOptions{RemoveVolumes: true})
+			require.ErrorIs(t, err, ErrTeardownPreflight)
+			require.ErrorContains(t, err, tc.want)
+			_, err = r.Up(
+				t.Context(),
+				UpOptions{NoBuild: true, RequireExisting: true},
+				time.Second,
+				nil,
+			)
+			require.ErrorContains(t, err, tc.want)
+			assert.Equal(t, slices.Repeat(composeDiscoveryCalls(), 3), d.dockerCalls(t))
+		})
+	}
+}
+
+func TestComposePreliminaryStopPreservesMixedProject(t *testing.T) {
+	r, d := newLimitedComposeFixture(t, config.ContainerStatusRunning)
+	r.workspaceConfig.LastDevContainerConfig.Config.ShutdownAction = config.ShutdownActionStopContainer
+	peer := limitedFixtureInspect(limitTestPeer, "ordinary", false)
+	peer["Config"] = config.ContainerDetailsConfig{Labels: map[string]string{
+		pkgconfig.ComposeContractLabel: `{"workspace":"another"}`,
+	}}
+	path := filepath.Join(t.TempDir(), "project.json")
+	t.Setenv("DEVSY_LIMIT_TEST_INSPECT", path)
+	writeFile(t, path, marshalConfigValue(t, []map[string]any{
+		limitedFixtureInspect(testContainerID, "ordinary", true),
+		limitedFixtureInspect(limitTestOther, "ordinary", true),
+		peer,
+	}))
+	require.ErrorContains(t, r.Stop(t.Context()), "different workspace")
+	assert.False(t, d.stopCalled)
 }
 
 func composeDiscoveryCalls() []string {
