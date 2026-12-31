@@ -43,6 +43,27 @@ var _ = ginkgo.Describe(
 
 		lifecycleHookTimeout := ginkgo.SpecTimeout(framework.TimeoutShort())
 
+		ginkgo.It("replays an absolute config against a running container",
+			ginkgo.Label("run-user-commands"), func(ctx context.Context) {
+				containerID := startAlpineContainer(ctx)
+				ginkgo.DeferCleanup(removeContainer, containerID)
+				dir, err := framework.CreateTempDir()
+				framework.ExpectNoError(err)
+				ginkgo.DeferCleanup(framework.CleanupTempDir, initialDir, dir)
+				writeDevcontainerJSON(dir, map[string]any{
+					postCreateCommandKey: "printf selected > /tmp/replay-result",
+				})
+
+				f := framework.NewDefaultFramework(initialDir + "/bin")
+				_, _, err = f.ExecCommandCapture(ctx, []string{
+					"internal", "run-user-commands", "--container-id", containerID,
+					configFlag, filepath.Join(dir, ".devcontainer", devcontainerFn),
+				})
+				framework.ExpectNoError(err)
+				out := dockerExecInContainer(ctx, containerID, "cat", "/tmp/replay-result")
+				gomega.Expect(out).To(gomega.Equal("selected"))
+			}, lifecycleHookTimeout)
+
 		// Empty table text keeps spec names identical to the standalone Its this replaces.
 		ginkgo.DescribeTable(
 			"",

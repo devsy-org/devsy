@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -323,6 +324,19 @@ func (cmd *RunUserCommandsCmd) runWithContainerID(ctx context.Context) error {
 	return nil
 }
 
+func (cmd *RunUserCommandsCmd) parseReplayConfig(
+	ctx context.Context,
+) (*devcconfig.DevContainerConfig, error) {
+	if filepath.IsAbs(cmd.Config) {
+		return devcconfig.ParseDevContainerJSONFile(ctx, cmd.Config)
+	}
+	folder := cmd.WorkspaceFolder
+	if folder == "" {
+		folder = "."
+	}
+	return devcconfig.ParseDevContainerJSON(ctx, folder, cmd.Config)
+}
+
 func (cmd *RunUserCommandsCmd) resolveDockerPath() string {
 	if cmd.DockerPath != "" {
 		return cmd.DockerPath
@@ -359,16 +373,7 @@ func (cmd *RunUserCommandsCmd) loadContainerIDConfig(
 	ctx context.Context,
 	containerDetails *devcconfig.ContainerDetails,
 ) (*devcconfig.Result, error) {
-	configFolder := cmd.WorkspaceFolder
-	if configFolder == "" {
-		configFolder = "."
-	}
-
-	devContainerConfig, err := devcconfig.ParseDevContainerJSON(
-		ctx,
-		configFolder,
-		cmd.Config,
-	)
+	devContainerConfig, err := cmd.parseReplayConfig(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("parse devcontainer config: %w", err)
 	}
