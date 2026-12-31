@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ type DockerExecArgs struct {
 	Container       string
 	User            string
 	EnvArgs         []string
+	UnsetEnv        []string
 	WorkspaceFolder string
 	Command         []string
 }
@@ -48,6 +50,9 @@ func BuildDockerExecArgs(a DockerExecArgs) []string {
 		args = append(args, "--user", a.User)
 	}
 	args = append(args, a.Container)
+	if len(a.UnsetEnv) > 0 {
+		args = appendUnsetCommand(args, a.UnsetEnv, a.Command)
+	}
 	if len(a.Command) == 1 {
 		args = append(args, "sh", "-c", a.Command[0])
 	} else {
@@ -56,12 +61,46 @@ func BuildDockerExecArgs(a DockerExecArgs) []string {
 	return args
 }
 
+func appendUnsetCommand(args, keys, command []string) []string {
+	if len(command) > 1 && strings.Contains(command[0], "=") {
+		const unsetThenExec = `while [ "$#" -gt "$0" ]; do unset -v -- "$1" || exit 1; shift; done; exec "$@"`
+		args = append(args, "/bin/sh", "-c", unsetThenExec, strconv.Itoa(len(command)))
+		return append(args, keys...)
+	}
+	args = append(args, "/usr/bin/env")
+	for _, key := range keys {
+		args = append(args, "-u", key)
+	}
+	return append(args, "--")
+}
+
+func LifecycleUnsetKeys(remote map[string]*string, overrides []string) []string {
+	var keys []string
+	for key, value := range remote {
+		if value == nil && !hasAssignment(overrides, key) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func hasAssignment(overrides []string, key string) bool {
+	for _, assignment := range overrides {
+		if name, _, _ := strings.Cut(assignment, "="); name == key {
+			return true
+		}
+	}
+	return false
+}
+
 // LifecycleExecParams collects the inputs for ExecLifecycleHook.
 type LifecycleExecParams struct {
 	Ctx         context.Context
 	Helper      *docker.DockerHelper
 	ContainerID string
 	EnvArgs     []string
+	UnsetEnv    []string
 	Workdir     string
 	User        string
 	// Recorder optionally retains each command's output and outcome. Nil
@@ -103,6 +142,7 @@ func ExecLifecycleHook(params *LifecycleExecParams, name string, hook types.Life
 			Container:       params.ContainerID,
 			User:            params.User,
 			EnvArgs:         envArgs,
+			UnsetEnv:        params.UnsetEnv,
 			WorkspaceFolder: params.Workdir,
 		},
 		redactionEnv: envArgsEntries(params.EnvArgs),

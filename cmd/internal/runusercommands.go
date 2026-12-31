@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/cmd/internal/hooktarget"
 	"github.com/devsy-org/devsy/cmd/workspace"
 	"github.com/devsy-org/devsy/internal/docker"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
@@ -281,16 +282,17 @@ func (cmd *RunUserCommandsCmd) validateRemoteEnv() error {
 func (cmd *RunUserCommandsCmd) runWithContainerID(ctx context.Context) error {
 	helper := &docker.DockerHelper{DockerCommand: cmd.resolveDockerPath()}
 
-	containerDetails, err := cmd.inspectRunningContainer(ctx, helper)
+	target, err := hooktarget.Inspect(ctx, helper, cmd.ContainerID)
 	if err != nil {
 		return err
 	}
 
-	result, err := cmd.loadContainerIDConfig(ctx, containerDetails)
+	result, err := cmd.loadContainerIDConfig(ctx, target)
 	if err != nil {
 		return err
 	}
 
+	containerDetails := result.ContainerDetails
 	workdir := containerDetails.Config.WorkingDir
 	if result.MergedConfig.WorkspaceFolder != "" {
 		workdir = result.MergedConfig.WorkspaceFolder
@@ -343,34 +345,9 @@ func (cmd *RunUserCommandsCmd) resolveDockerPath() string {
 	return workspace2.DefaultDockerCommand
 }
 
-func (cmd *RunUserCommandsCmd) inspectRunningContainer(
-	ctx context.Context,
-	helper *docker.DockerHelper,
-) (*devcconfig.ContainerDetails, error) {
-	details, err := helper.InspectContainers(ctx, []string{cmd.ContainerID})
-	if err != nil {
-		return nil, fmt.Errorf("inspect container %s: %w", cmd.ContainerID, err)
-	}
-	if len(details) == 0 {
-		errMsg := fmt.Sprintf("container %s not found", cmd.ContainerID)
-		return nil, errors.New(errMsg)
-	}
-
-	containerDetails := &details[0]
-	if containerDetails.State.Status != devcconfig.ContainerStatusRunning {
-		errMsg := fmt.Sprintf(
-			"container %s is not running (status: %s)",
-			cmd.ContainerID,
-			containerDetails.State.Status,
-		)
-		return nil, errors.New(errMsg)
-	}
-	return containerDetails, nil
-}
-
 func (cmd *RunUserCommandsCmd) loadContainerIDConfig(
 	ctx context.Context,
-	containerDetails *devcconfig.ContainerDetails,
+	target *hooktarget.Target,
 ) (*devcconfig.Result, error) {
 	devContainerConfig, err := cmd.parseReplayConfig(ctx)
 	if err != nil {
@@ -390,10 +367,7 @@ func (cmd *RunUserCommandsCmd) loadContainerIDConfig(
 		return nil, err
 	}
 
-	return &devcconfig.Result{
-		MergedConfig:     mergedConfig,
-		ContainerDetails: containerDetails,
-	}, nil
+	return target.Resolve(mergedConfig)
 }
 
 func (cmd *RunUserCommandsCmd) applyOverrideConfig(
@@ -451,13 +425,7 @@ func (cmd *RunUserCommandsCmd) resolveContainer(
 		return nil, nil, fmt.Errorf("no workspace result found; lifecycle commands unavailable")
 	}
 
-	if err := cmd.applyOverrideConfig(ctx, result.MergedConfig); err != nil {
-		return nil, nil, err
-	}
-
-	envArgs := workspace.BuildLifecycleEnvArgs(result)
-	envArgs = append(envArgs, cmd.buildCLIRemoteEnvArgs()...)
-
+	envArgs := cmd.buildCLIRemoteEnvArgs()
 	params := &workspace.LifecycleExecParams{
 		Ctx:         ctx,
 		Helper:      target.Helper,
@@ -466,6 +434,17 @@ func (cmd *RunUserCommandsCmd) resolveContainer(
 		Workdir:     workspace2.ResolveExecWorkdir(result, client.Workspace()),
 		User:        devcconfig.GetRemoteUser(result),
 	}
+	if cmd.OverrideConfig != "" {
+		if err := hooktarget.ApplyOverride(
+			ctx,
+			params.Helper,
+			result,
+			cmd.OverrideConfig,
+		); err != nil {
+			return nil, nil, fmt.Errorf("apply override config: %w", err)
+		}
+	}
+	params.EnvArgs = append(workspace.BuildLifecycleEnvArgs(result), params.EnvArgs...)
 	return params, result, nil
 }
 
@@ -473,6 +452,7 @@ func (cmd *RunUserCommandsCmd) runLifecycleHooks(
 	params *workspace.LifecycleExecParams,
 	result *devcconfig.Result,
 ) error {
+	params.UnsetEnv = workspace.LifecycleUnsetKeys(result.MergedConfig.RemoteEnv, cmd.RemoteEnv)
 	return status.Run(params.Ctx, cmd.statusReporter, status.Operation{
 		Phase: status.PhaseRunningLifecycleHook,
 	}, func(ctx context.Context) error {

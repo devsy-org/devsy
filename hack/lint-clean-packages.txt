@@ -6,6 +6,7 @@
 ./cmd/flags
 ./cmd/internal/clireporter
 ./cmd/internal/gatewayerr
+./cmd/internal/hooktarget
 ./cmd/internal/managedvalue
 ./cmd/internal/secretstore
 ./cmd/migrate

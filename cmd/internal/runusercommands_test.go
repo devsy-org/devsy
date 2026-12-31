@@ -439,7 +439,7 @@ func TestBuildLifecycleEnvArgs_WithValues(t *testing.T) {
 	assert.Equal(t, []string{"-e", testEnvFoo}, args)
 }
 
-func TestBuildLifecycleEnvArgs_NilValueSkipped(t *testing.T) {
+func TestBuildLifecycleEnvArgs_NullIsRemovedWithoutImportingTheHost(t *testing.T) {
 	val := "keep"
 	result := &devcconfig.Result{
 		MergedConfig: &devcconfig.MergedDevContainerConfig{
@@ -453,6 +453,10 @@ func TestBuildLifecycleEnvArgs_NilValueSkipped(t *testing.T) {
 	assert.Contains(t, args, "-e")
 	assert.Contains(t, args, "KEEP=keep")
 	assert.NotContains(t, args, "REMOVE")
+	remote := result.MergedConfig.RemoteEnv
+	assert.Equal(t, []string{"REMOVE"}, workspace.LifecycleUnsetKeys(remote, nil))
+	assert.Empty(t, workspace.LifecycleUnsetKeys(remote, []string{"REMOVE="}))
+	assert.Empty(t, workspace.LifecycleUnsetKeys(remote, []string{"REMOVE=a=b"}))
 }
 
 func TestRunUserCommandsCmd_RegisteredInInternal(t *testing.T) {

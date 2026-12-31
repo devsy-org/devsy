@@ -79,13 +79,13 @@ func TestBuildContainerEnvArgs(t *testing.T) {
 		"FOO": "bar",
 		"BAZ": "qux",
 	}
-	args := buildContainerEnvArgs(env)
+	args := buildContainerEnvArgs(env, nil)
 	expected := []string{testEnvFlag, testEnvBaz, testEnvFlag, testEnvFoo}
 	assert.Equal(t, expected, args)
 }
 
 func TestBuildContainerEnvArgs_Empty(t *testing.T) {
-	args := buildContainerEnvArgs(nil)
+	args := buildContainerEnvArgs(nil, nil)
 	assert.Nil(t, args)
 }
 

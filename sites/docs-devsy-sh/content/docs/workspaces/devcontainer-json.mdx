@@ -179,6 +179,12 @@ A command that runs after `up` returns reports its failure in the setup logs, an
 
 Devsy combines `containerEnv` and `remoteEnv` one key at a time. Later image metadata entries override earlier ones. Project values override the image, and a workspace overlay takes precedence over the project. Set a `remoteEnv` value to `null` to remove an inherited setting.
 
+When you run `devsy config apply` on an existing container, its lifecycle commands use `remoteEnv` over `containerEnv` for the same key. An empty string counts as a value. To use the container setting instead, leave that key out of `remoteEnv`. These overrides apply to the commands only. They do not change the running container's environment.
+
+On Linux Docker, `"remoteEnv": {"MODE": null}` removes `MODE` from the environment passed to setup hooks, including during `config apply` and replay. To set it to an empty string instead, use `"MODE": ""`. An explicit `--remote-env MODE=value` wins on replay. Hooks that remove variables need `/usr/bin/env` with `-u` in the image. An argument-array command whose executable name contains `=` uses `/bin/sh` for removal. A hook or its shell can set variables again.
+
+Both `devsy config apply` and `devsy internal run-user-commands --container-id` resolve `${containerEnv:NAME}` in `remoteEnv` from the running container, before applying any command overrides. For example, `${containerEnv:TOOLS:/opt/bin}` uses `/opt/bin` only if `TOOLS` is missing. An empty `TOOLS` stays empty. Replay resolves values from `--override-config` the same way whether you select a Docker workspace by folder or a container by ID. It doesn't expand previously saved workspace settings again. A `--remote-env` assignment takes precedence and stays literal.
+
 Lifecycle commands and `devsy workspace exec` use the same `remoteEnv.PATH`. An explicit value replaces the shell's search path. To put your tools first and keep the image's directories, use `"PATH": "/opt/tools/bin:${containerEnv:PATH}"`. Leave `PATH` out to include directories from the shell probe. If your hooks relied on a directory that only the login shell added, include it explicitly before recreating the workspace.
 
 Use `devsy config read --container-id <id> --include-merged-configuration` to inspect the settings from all saved metadata entries. `configuration` shows the last entry. `mergedConfiguration` includes inherited settings such as environment variables, mounts and capabilities.

@@ -45,6 +45,30 @@ func TestBuildDockerExecArgs_MultipleCommandParts(t *testing.T) {
 	assert.Equal(t, expected, args)
 }
 
+func TestBuildDockerExecArgs_UnsetKeys(t *testing.T) {
+	for _, command := range [][]string{{`printf '%s' "$MODE"`}, {lifecycleCmdEcho, "literal; *"}} {
+		args := BuildDockerExecArgs(DockerExecArgs{
+			Container: lifecycleContainerName,
+			UnsetEnv:  []string{"MODE", "SECOND"},
+			Command:   command,
+		})
+		expected := []string{
+			DockerExecSubcommand,
+			lifecycleContainerName,
+			"/usr/bin/env",
+			"-u",
+			"MODE",
+			"-u",
+			"SECOND",
+			"--",
+		}
+		if len(command) == 1 {
+			expected = append(expected, "sh", "-c")
+		}
+		assert.Equal(t, append(expected, command...), args)
+	}
+}
+
 func TestBuildDockerExecArgs_NoWorkdir(t *testing.T) {
 	args := BuildDockerExecArgs(DockerExecArgs{
 		Container: lifecycleContainerName,

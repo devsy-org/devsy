@@ -1,0 +1,15 @@
+{
+  "image": "ghcr.io/devsy-org/test-images/go:1",
+  "containerEnv": {
+    "SOURCE": "left=right",
+    "EMPTY": "",
+    "REPLAY_REMOVED": "image"
+  },
+  "remoteEnv": {
+    "CHOICE": "saved",
+    "BLANK": "saved",
+    "DEFAULT": "saved",
+    "REPLAY_REMOVED": null
+  },
+  "postCreateCommand": "printf '%s|%s|%s|%s' \"$CHOICE\" \"$BLANK\" \"$DEFAULT\" \"${REPLAY_REMOVED-unset}\" > /tmp/override-result"
+}
