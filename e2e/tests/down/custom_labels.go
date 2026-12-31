@@ -16,7 +16,11 @@ import (
 	"github.com/onsi/gomega"
 )
 
-const labelTestImage = "ghcr.io/devsy-org/test-images/go:1"
+const (
+	labelTestImage = "ghcr.io/devsy-org/test-images/go:1"
+	labelFlag      = "--id-label"
+	noDaemonFlag   = "--disable-daemon"
+)
 
 var _ = ginkgo.Describe("custom label workspace lifecycle", ginkgo.Label("down"), func() {
 	ginkgo.It("stops and deletes only the recorded container", func(ctx context.Context) {
@@ -51,22 +55,27 @@ type labelWorkspace struct {
 	peer   string
 }
 
-func startLabelWorkspace(ctx context.Context, folder, name string) labelWorkspace {
+func newLabelWorkspace(name, label string) labelWorkspace {
 	t := ginkgo.GinkgoT()
 	t.Setenv(pkgconfig.EnvHome, t.TempDir())
 	cwd, err := os.Getwd()
 	framework.ExpectNoError(err)
 	f, err := framework.SetupDockerProvider(filepath.Join(cwd, "bin"), "docker")
 	framework.ExpectNoError(err)
-	ws := labelWorkspace{client: f, name: name, label: "devsy.down.test=" + name}
+	ws := labelWorkspace{client: f, name: name, label: label}
 	ginkgo.DeferCleanup(func(ctx context.Context) {
 		for _, id := range ws.containers(ctx) {
 			labelDocker(ctx, "rm", "-fv", id)
 		}
 	})
 	ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, name, "--force")
+	return ws
+}
+
+func startLabelWorkspace(ctx context.Context, folder, name string) labelWorkspace {
+	ws := newLabelWorkspace(name, "devsy.down.test="+name)
 	framework.ExpectNoError(
-		f.DevsyUp(ctx, folder, "--id", name, "--id-label", ws.label, "--disable-daemon"),
+		ws.client.DevsyUp(ctx, folder, "--id", name, labelFlag, ws.label, noDaemonFlag),
 	)
 	ids := ws.containers(ctx)
 	gomega.Expect(ids).To(gomega.HaveLen(1))

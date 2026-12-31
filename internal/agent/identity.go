@@ -4,17 +4,64 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
+	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
-func ReadWorkspaceIDLabels(workspace *provider.Workspace, agentDir string) ([]string, error) {
+func IsLocalDockerWorkspace(info *provider.AgentWorkspaceInfo) bool {
+	return info.Agent.IsDockerDriver() && info.Agent.Local == config.BoolTrue &&
+		info.Workspace.Source.Container == ""
+}
+
+func ValidateRestartLabels(request *provider.AgentWorkspaceInfo) error {
+	if !IsLocalDockerWorkspace(request) {
+		return nil
+	}
+	saved, err := readWorkspaceIdentity(request.Workspace, request.Agent.DataPath)
+	if err != nil || saved == nil {
+		return err
+	}
+	if len(saved.ExecIDLabels) == 0 || !matchesWorkspace(saved.Workspace, request.Workspace) ||
+		!IsLocalDockerWorkspace(saved) {
+		return nil
+	}
+	if !sameLabels(saved.ExecIDLabels, request.CLIOptions.IDLabels) {
+		return errors.New("repeat the original --id-label options or use a different workspace ID")
+	}
+	return nil
+}
+
+func sameLabels(saved, requested []string) bool {
+	if len(saved) != len(requested) {
+		return false
+	}
+	if slices.Equal(saved, requested) {
+		return true
+	}
+	slices.Sort(saved)
+	return slices.Equal(saved, slices.Sorted(slices.Values(requested)))
+}
+
+func readWorkspaceIdentity(
+	workspace *provider.Workspace,
+	agentDir string,
+) (*provider.AgentWorkspaceInfo, error) {
 	info, err := ReadExistingAgentWorkspaceInfo(agentDir, workspace.Context, workspace.ID)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrFindAgentHomeDir) {
-		return nil, nil
+		return info, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read workspace identity: %w", err)
+	}
+	return info, nil
+}
+
+func ReadWorkspaceIDLabels(workspace *provider.Workspace, agentDir string) ([]string, error) {
+	info, err := readWorkspaceIdentity(workspace, agentDir)
+	if err != nil || info == nil {
+		return nil, err
 	}
 	if len(info.ExecIDLabels) > 0 && !matchesWorkspace(info.Workspace, workspace) {
 		return nil, errors.New(
