@@ -98,18 +98,32 @@ Devsy builds from the folder's `devcontainer.json`. Docker and Podman on your ma
 
 #### Linked Git worktrees on local Linux Docker
 
-A linked worktree can have a `.git` file pointing to an absolute path in the main repository's Git directory. The workspace folder mount alone does not make that path available in the container. For a local Linux Docker provider, you can explicitly bind the common Git directory at the same absolute path:
+A linked worktree's `.git` file points to metadata in the main repository. Mounting just the worktree can leave Git unable to find its branch and index. Check the path before choosing a mount:
 
 ```sh
 worktree=/absolute/path/to/linked-worktree
+cat "$worktree/.git"
 common_dir=$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir)
-devsy workspace up "$worktree" --ide none \
-  --mount "type=bind,source=$common_dir,target=$common_dir"
 ```
 
-Check the worktree's `.git` file first: this recipe is for an absolute `gitdir` path inside that common directory. Relative `gitdir` links may resolve differently in the container and are not covered. The mount syntax splits on commas and `=`, so paths containing either character are not supported by this example. The Docker daemon must be local and able to access the host paths. The container image must include Git. File ownership and permissions still apply; if Git reports dubious ownership, resolve it for the exact workspace according to your security policy.
+If `gitdir:` gives an absolute path inside `$common_dir`, bind the common directory at the same path:
 
-The extra mount gives the container writable access to shared Git history, refs, configuration and worktree indexes. Only use it with a trusted workspace and image. A separate clone avoids sharing the host repository's Git metadata; copy any uncommitted work separately if needed.
+```sh
+devsy workspace up "$worktree" --ide none \
+  --mount "type=bind,source=$common_dir,target=$common_dir,readonly"
+```
+
+For a relative path, resolve it from the workspace folder **inside the container**. For example, `gitdir: ../main=one/.git/worktrees/linked` from `/workspaces/linked` needs the common directory at `/workspaces/main=one/.git`. With the default workspace folder and a Git version that supports relative worktrees on both sides, run:
+
+```sh
+devsy workspace up "$worktree" --id linked --ide none \
+  --mount "type=bind,source=$common_dir,target=/workspaces/main=one/.git,readonly"
+devsy workspace exec linked -- git --no-optional-locks status --short --branch
+```
+
+Both examples let you inspect the branch and edit project files. To stage or commit inside the workspace, remove `,readonly` when creating it. This gives the container write access to shared refs, configuration and other worktree indexes. Even a read-only mount exposes shared history. Use a trusted image and workspace, or use an independent clone and copy uncommitted work separately.
+
+The local Docker daemon must be able to read the host paths. Avoid commas in mount paths. Devsy 1.42.0 and earlier also truncate paths containing `=`. If Git reports dubious ownership, resolve it for the exact workspace according to your security policy.
 
 **Image**
 
