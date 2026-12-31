@@ -3,11 +3,14 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 )
+
+var errExtendsApplied = errors.New("extends: local configuration already applied")
 
 // ExtendsRef holds one or more paths to parent devcontainer.json files.
 // JSON accepts either a single string or an array of strings.
@@ -58,6 +61,9 @@ func mergeExtendsRefs(
 	var merged *DevContainerConfig
 	for _, ref := range refs {
 		resolved, err := resolve(ref)
+		if errors.Is(err, errExtendsApplied) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -91,11 +97,17 @@ func resolveExtendsSingle(
 		return nil, fmt.Errorf("extends: resolve path %q: %w", extendsRef, err)
 	}
 
-	if visited[absPath] {
-		return nil, fmt.Errorf("extends: cycle detected, %q already in chain", absPath)
+	if active, seen := visited[absPath]; seen {
+		if active {
+			return nil, fmt.Errorf("extends: cycle detected, %q already in chain", absPath)
+		}
+		return nil, errExtendsApplied
 	}
 
-	return parseDevContainerJSONFileWithVisited(ctx, absPath, visited)
+	visited[absPath] = true
+	cfg, err := parseDevContainerJSONFileWithVisited(ctx, absPath, visited)
+	visited[absPath] = false
+	return cfg, err
 }
 
 // parseDevContainerJSONFileWithVisited parses a devcontainer.json and recursively resolves extends.
@@ -108,9 +120,6 @@ func parseDevContainerJSONFileWithVisited(
 	if err != nil {
 		return nil, fmt.Errorf("make path absolute: %w", err)
 	}
-
-	// Mark this file as visited
-	visited[absPath] = true
 
 	// #nosec G304 -- path is derived from user-authored devcontainer.json extends field
 	bytes, err := os.ReadFile(absPath)
@@ -146,6 +155,10 @@ func parseDevContainerJSONFileWithVisited(
 }
 
 func mergeExtendsConfigs(parent, child *DevContainerConfig) *DevContainerConfig {
+	if parent == nil {
+		child.Extends = nil
+		return child
+	}
 	result := CloneDevContainerConfig(parent)
 
 	mergeScalars(result, child)

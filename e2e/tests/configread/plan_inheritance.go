@@ -76,6 +76,29 @@ var _ = ginkgo.Describe(
 			short,
 		)
 
+		ginkgo.It("applies a shared local base once in plan and read", func(ctx context.Context) {
+			writePlanFixture(dir, planRootFile, `{"extends":["one.json","two.json"]}`)
+			writePlanFixture(dir, planBaseFile, `{"privileged":true,"image":"example"}`)
+			writePlanFixture(dir, "one.json", `{"extends":"base.json","privileged":false}`)
+			writePlanFixture(
+				dir,
+				"two.json",
+				`{"extends":"./base.json","postStartCommand":"echo ok"}`,
+			)
+
+			plan, err := f.ExecCommandJSON(ctx, startupPlanArgs(dir))
+			framework.ExpectNoError(err)
+			gomega.Expect(plan).To(gomega.HaveKeyWithValue("privileged", false))
+			gomega.Expect(plan).To(gomega.HaveKeyWithValue("source", "image"))
+			gomega.Expect(plan["lifecycle"]).
+				To(gomega.ContainElement(declaredPlanHook("postStartCommand", false)))
+
+			read, err := f.ExecCommandJSON(ctx, []string{cmdConfig, cmdRead, workspaceFolder, dir})
+			framework.ExpectNoError(err)
+			gomega.Expect(read["configuration"]).To(gomega.HaveKeyWithValue("privileged", false))
+			gomega.Expect(read["configuration"]).To(gomega.HaveKey("postStartCommand"))
+		}, short)
+
 		ginkgo.DescribeTable(
 			"refuses unsafe or invalid inherited declarations without printing their values",
 			func(ctx context.Context, parent, message string) {
@@ -190,7 +213,11 @@ var _ = ginkgo.Describe(
 			func(ctx context.Context) {
 				const limit = 32
 				fileAt := func(n int) string { return fmt.Sprintf("parent-%02d.json", n) }
-				writePlanFixture(dir, planRootFile, `{"extends":"./`+fileAt(1)+`"}`)
+				writePlanFixture(
+					dir,
+					planRootFile,
+					`{"extends":["./`+fileAt(1)+`","`+fileAt(1)+`"]}`,
+				)
 				for i := 1; i < limit-1; i++ {
 					writePlanFixture(dir, fileAt(i), `{"extends":"./`+fileAt(i+1)+`"}`)
 				}

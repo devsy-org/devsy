@@ -70,13 +70,17 @@ type staticConfigLoader struct {
 }
 
 func (l staticConfigLoader) load(path string) (*DevContainerConfig, error) {
-	if l.seen[path] {
-		return nil, errors.New("extends: cycle detected")
+	if active, seen := l.seen[path]; seen {
+		if active {
+			return nil, errors.New("extends: cycle detected")
+		}
+		return nil, errExtendsApplied
 	}
 	if len(l.seen) >= maxContainedExtends {
 		return nil, errors.New("extends: too many configuration files")
 	}
 	l.seen[path] = true
+	defer func() { l.seen[path] = false }()
 	cfg, err := readStaticConfig(l.root, path)
 	if err != nil || cfg.Extends.IsEmpty() {
 		return cfg, err

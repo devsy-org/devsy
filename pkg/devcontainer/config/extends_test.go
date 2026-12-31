@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/types"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -590,6 +591,28 @@ func TestExtends_ArrayOrderMatters(t *testing.T) {
 	}
 	if cfg.Image != "img-a" {
 		t.Errorf("image from a should remain: got %q", cfg.Image)
+	}
+}
+
+func TestExtends_SharedLocalBase(t *testing.T) {
+	dir := t.TempDir()
+	base := writeJSON(t, dir, testFileBase, `{"image":"alpine","postCreateCommand":"base"}`)
+	first := writeJSON(t, dir, "first.json", `{"extends":"base.json","postCreateCommand":"first"}`)
+	second := writeJSON(t, dir, "second.json", `{"extends":"./base.json","remoteUser":"dev"}`)
+	child := writeJSON(t, dir, "devcontainer.json", `{
+		"extends":["first.json","second.json","first.json"],"image":"ubuntu:20.04"
+	}`)
+
+	cfg, err := ParseDevContainerJSONFile(t.Context(), child)
+	require.NoError(t, err)
+	require.Equal(t, testImageUbuntu, cfg.Image)
+	require.Equal(t, "dev", cfg.RemoteUser)
+	require.Nil(t, cfg.Extends)
+	require.Equal(t, []string{"first"}, cfg.PostCreateCommand[""])
+	want := []string{base, first, second, child}
+	require.Len(t, cfg.Sources, len(want))
+	for i, source := range cfg.Sources {
+		require.Equal(t, want[i], source.Origin)
 	}
 }
 
