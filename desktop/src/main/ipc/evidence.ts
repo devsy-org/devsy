@@ -58,7 +58,7 @@ async function discoverEvidence(
       env: {
         ...env,
         GIT_CEILING_DIRECTORIES: dirname(repository),
-        GIT_CONFIG_GLOBAL: devNull,
+        GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : devNull,
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_NO_LAZY_FETCH: "1",
         GIT_ALLOW_PROTOCOL: "",
