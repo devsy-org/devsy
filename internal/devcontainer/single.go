@@ -114,6 +114,11 @@ func (r *runner) runSingleContainer(
 	if err != nil {
 		return nil, err
 	}
+	if containerDetails == nil && r.overlayExisting == nil {
+		if err := r.checkSavedComposeProject(ctx, "", DeleteOptions{}); err != nil {
+			return nil, err
+		}
+	}
 
 	params := &resolveParams{
 		parsedConfig:        parsedConfig,

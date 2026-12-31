@@ -22,20 +22,27 @@ import (
 	"github.com/onsi/gomega"
 )
 
-const composeOwnerGuidance = "choose a distinct Compose project name"
+const (
+	composeOwnerGuidance   = "choose a distinct Compose project name"
+	composeInspectGuidance = "inspect Compose project"
+)
 
 func writeComposeCollisionWorkspace(project, service string) string {
 	dir, err := framework.CreateTempDir()
 	framework.ExpectNoError(err)
 	ginkgo.DeferCleanup(os.RemoveAll, dir)
+	writeComposeCollisionConfig(dir, service)
+	writeComposeCollisionFile(dir, "compose.yaml", project)
+	return dir
+}
+
+func writeComposeCollisionConfig(dir, service string) {
 	devcontainer := fmt.Sprintf(`{
 		"dockerComposeFile":["compose.yaml"],"service":%q,"runServices":[%q],"workspaceFolder":"/workspaces"
 	}`, service, service)
 	framework.ExpectNoError(
 		os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(devcontainer), 0o600),
 	)
-	writeComposeCollisionFile(dir, "compose.yaml", project)
-	return dir
 }
 
 func writeComposeCollisionFile(dir, filename, project string) {
@@ -87,6 +94,74 @@ func (tc *testContext) removeComposePrimary(
 	return helper
 }
 
+func (tc *testContext) verifyComposeOrphan(ctx context.Context) {
+	owner := tc.startPartialCompose(ctx)
+	dir := owner.Source.LocalFolder
+	file := filepath.Join(dir, "compose.yaml")
+	ginkgo.DeferCleanup(writeComposeCollisionFile, dir, "compose.yaml", owner.ID)
+	ids, err := tc.findComposeContainer(ctx, owner.UID, "helper")
+	framework.ExpectNoError(err)
+	orphan, err := tc.inspectContainer(ctx, ids)
+	framework.ExpectNoError(err)
+	appOnly := fmt.Sprintf(`name: %s
+services:
+  app:
+    image: ghcr.io/devsy-org/test-images/base:ubuntu
+`, owner.ID)
+	framework.ExpectNoError(os.WriteFile(file, []byte(appOnly), 0o600))
+	args := []string{cmdWorkspace, composeSecretDeleteCommand, owner.ID}
+	out, stderr, err := tc.f.ExecCommandCapture(ctx, args)
+	gomega.Expect(err).To(gomega.HaveOccurred())
+	gomega.Expect(out + stderr).To(gomega.ContainSubstring("still has containers"))
+	_, err = tc.f.FindWorkspace(ctx, owner.ID)
+	framework.ExpectNoError(err)
+	current, err := tc.inspectContainer(ctx, ids)
+	framework.ExpectNoError(err)
+	gomega.Expect(current.State.StartedAt).To(gomega.Equal(orphan.State.StartedAt))
+	gomega.Expect(current.State.Running).To(gomega.BeTrue())
+	framework.ExpectNoError(
+		tc.dockerHelper.Run(ctx, []string{"rm", "-f", orphan.ID}, docker.Streams{}),
+	)
+	framework.ExpectNoError(tc.f.DevsyWorkspaceDelete(ctx, owner.ID))
+}
+
+func (tc *testContext) verifyComposeProjectSwitch(ctx context.Context) {
+	owner := tc.startPartialCompose(ctx)
+	helper := tc.removeComposePrimary(ctx, owner)
+	dir := owner.Source.LocalFolder
+	file := filepath.Join(dir, ".devcontainer.json")
+	ginkgo.DeferCleanup(writeComposeCollisionFile, dir, "compose.yaml", owner.ID)
+	writeComposeCollisionFile(dir, "compose.yaml", owner.ID+"-new")
+	check := func() {
+		for _, args := range [][]string{nil, {names.Flag(names.Recreate)}} {
+			out, stderr, err := tc.f.DevsyUpStreams(ctx, owner.ID, args...)
+			gomega.Expect(err).To(gomega.HaveOccurred())
+			gomega.Expect(out + stderr).To(gomega.ContainSubstring(composeInspectGuidance))
+			saved, err := provider.LoadWorkspaceResult(owner.Context, owner.ID)
+			framework.ExpectNoError(err)
+			gomega.Expect(saved).NotTo(gomega.BeNil())
+			gomega.Expect(saved.ContainerDetails).NotTo(gomega.BeNil())
+			gomega.Expect(saved.ContainerDetails.Config.Labels[pkgconfig.ComposeProjectLabel]).
+				To(gomega.Equal(owner.ID))
+			current, err := tc.inspectContainer(ctx, []string{helper.ID})
+			framework.ExpectNoError(err)
+			gomega.Expect(current.State.StartedAt).To(gomega.Equal(helper.State.StartedAt))
+			gomega.Expect(current.State.Running).To(gomega.BeTrue())
+		}
+	}
+	check()
+	image := `{"image":"ghcr.io/devsy-org/test-images/base:ubuntu"}`
+	framework.ExpectNoError(os.WriteFile(file, []byte(image), 0o600))
+	check()
+	writeComposeCollisionConfig(dir, "app")
+	writeComposeCollisionFile(dir, "compose.yaml", owner.ID)
+	framework.ExpectNoError(tc.f.DevsyUp(ctx, owner.ID, names.Flag(names.Recreate)))
+	app, err := tc.getAppContainer(ctx, owner)
+	framework.ExpectNoError(err)
+	gomega.Expect(app.State.Running).To(gomega.BeTrue())
+	framework.ExpectNoError(tc.f.DevsyWorkspaceDelete(ctx, owner.ID))
+}
+
 func (tc *testContext) verifyPartialComposeRetry(ctx context.Context) {
 	helper := tc.removeComposePrimary(ctx, tc.startPartialCompose(ctx))
 	project := helper.Config.Labels[pkgconfig.ComposeProjectLabel]
@@ -96,7 +171,7 @@ func (tc *testContext) verifyPartialComposeRetry(ctx context.Context) {
 		}
 		out, stderr, err := tc.f.ExecCommandCapture(ctx, []string{cmdWorkspace, "delete", project})
 		gomega.Expect(err).To(gomega.HaveOccurred())
-		gomega.Expect(out + stderr).To(gomega.ContainSubstring("inspect Compose project"))
+		gomega.Expect(out + stderr).To(gomega.ContainSubstring(composeInspectGuidance))
 		_, err = tc.f.FindWorkspace(ctx, project)
 		framework.ExpectNoError(err)
 		current, err := tc.inspectContainer(ctx, []string{helper.ID})
@@ -150,7 +225,7 @@ func (tc *testContext) verifyPartialLimitedCompose(ctx context.Context) {
 		cmdWorkspace, composeSecretDeleteCommand, owner.ID, names.Flag(names.RemoveVolumes),
 	})
 	gomega.Expect(err).To(gomega.HaveOccurred())
-	gomega.Expect(out + stderr).To(gomega.ContainSubstring("inspect Compose project"))
+	gomega.Expect(out + stderr).To(gomega.ContainSubstring(composeInspectGuidance))
 	_, err = tc.f.FindWorkspace(ctx, owner.ID)
 	framework.ExpectNoError(err)
 	current, err := tc.inspectContainer(ctx, []string{helper.ID})

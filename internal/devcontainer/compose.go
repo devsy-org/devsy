@@ -164,7 +164,7 @@ func (r *runner) deleteDockerCompose(
 		return err
 	}
 
-	return nil
+	return r.verifyComposeRemoval(ctx, composeHelper.Docker, projectName, removeVolumes)
 }
 
 func (r *runner) resolveComposeProjectConfig(
@@ -199,6 +199,11 @@ func (r *runner) runDockerCompose(
 	project, err := r.loadComposeProject(ctx, composeHelper, parsedConfig, projFiles)
 	if err != nil {
 		return nil, err
+	}
+	if r.overlayExisting == nil {
+		if err := r.checkSavedComposeProject(ctx, project.Name, DeleteOptions{}); err != nil {
+			return nil, err
+		}
 	}
 	containerDetails, err := r.ensureComposeContainer(ctx, &composeContainerParams{
 		runParams:         runParams,
