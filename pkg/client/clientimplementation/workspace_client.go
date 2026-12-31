@@ -174,7 +174,11 @@ func (s *workspaceClient) AgentInfo(
 		return compressAgentInfo(info)
 	}
 	cliOptions.HostTrust = s.hostTrust(cliOptions)
-	return compressAgentInfo(s.agentInfo(cliOptions))
+	info := s.agentInfo(cliOptions)
+	if err := loadContainerIdentity(info, cliOptions.IDLabels); err != nil {
+		return "", nil, err
+	}
+	return compressAgentInfo(info)
 }
 
 func (s *workspaceClient) Lock(ctx context.Context) error {
@@ -252,7 +256,11 @@ func (s *workspaceClient) Stop(ctx context.Context, opt client.StopOptions) erro
 	defer s.m.Unlock()
 
 	if !s.isMachineProvider() || !s.providerWorkspace.Machine.AutoDelete {
-		return s.stopContainer(ctx)
+		err := s.stopContainer(ctx)
+		if err != nil && localAttachment(s.providerWorkspace, s.agentConfig()) {
+			return fmt.Errorf("%w: %w", ErrAttachmentStop, err)
+		}
+		return err
 	}
 
 	machineClient, err := NewMachineClient(s.devsyConfig, s.providerConfig, s.providerMachine)
@@ -442,16 +450,10 @@ func agentPayload(info *provider.AgentWorkspaceInfo) *provider.AgentWorkspaceInf
 }
 
 func (s *workspaceClient) agentInfo(cliOptions provider.CLIOptions) *provider.AgentWorkspaceInfo {
-	return s.agentInfoWithResult(cliOptions, s.lastWorkspaceResult())
-}
-
-func (s *workspaceClient) agentInfoWithResult(
-	cliOptions provider.CLIOptions, result *config2.Result,
-) *provider.AgentWorkspaceInfo {
 	cliOptions.DisableSSHAgentForwarding = s.devsyConfig.ContextOption(
 		config.ContextOptionSSHAgentForwarding,
 	) == config.BoolFalse
-	agentInfo := &provider.AgentWorkspaceInfo{
+	return &provider.AgentWorkspaceInfo{
 		WorkspaceOrigin: s.workspaceOrigin(),
 		Workspace:       s.providerWorkspace,
 		Machine:         s.providerMachine,
@@ -464,15 +466,6 @@ func (s *workspaceClient) agentInfoWithResult(
 		),
 		RegistryCache: s.devsyConfig.ContextOption(config.ContextOptionRegistryCache),
 	}
-
-	if result != nil {
-		agentInfo.LastDevContainerConfig = result.DevContainerConfigWithPath
-		if len(cliOptions.IDLabels) > 0 && result.ContainerDetails != nil &&
-			agent.IsLocalDockerWorkspace(agentInfo) {
-			agentInfo.LifecycleContainerID = result.ContainerDetails.ID
-		}
-	}
-	return agentInfo
 }
 
 func (s *workspaceClient) workspaceOrigin() string {
@@ -480,19 +473,6 @@ func (s *workspaceClient) workspaceOrigin() string {
 		return ""
 	}
 	return s.providerWorkspace.Origin
-}
-
-func (s *workspaceClient) lastWorkspaceResult() *config2.Result {
-	if s.providerWorkspace == nil {
-		return nil
-	}
-
-	result, err := provider.LoadWorkspaceResult(s.providerWorkspace.Context, s.providerWorkspace.ID)
-	if err != nil {
-		log.Debugf("load workspace result: %v", err)
-		return nil
-	}
-	return result
 }
 
 func (s *workspaceClient) deleteContext(

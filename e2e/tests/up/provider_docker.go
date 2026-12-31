@@ -74,7 +74,6 @@ var _ = ginkgo.Describe(
 
 		ginkgo.It("existing running container", func(ctx context.Context) {
 			tempDir := framework.CopyTestdata("tests/up/testdata/no-devcontainer", dtc.initialDir)
-			ginkgo.DeferCleanup(dtc.f.DevsyWorkspaceDelete, tempDir)
 
 			err := dtc.dockerHelper.Run(
 				ctx,
@@ -109,6 +108,7 @@ var _ = ginkgo.Describe(
 
 			ginkgo.DeferCleanup(dtc.dockerHelper.Remove, ids[0])
 			ginkgo.DeferCleanup(dtc.dockerHelper.Stop, ids[0])
+			ginkgo.DeferCleanup(dtc.f.DevsyWorkspaceDelete, tempDir)
 
 			var containerDetails []container.InspectResponse
 			err = dtc.dockerHelper.Inspect(ctx, ids, "container", &containerDetails)
