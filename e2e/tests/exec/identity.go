@@ -62,11 +62,11 @@ func upExecIdentityWorkspace(
 	framework.ExpectNoError(err)
 	ginkgo.DeferCleanup(os.RemoveAll, dir)
 	id := filepath.Base(dir)
-	config := fmt.Sprintf(
+	contents := fmt.Sprintf(
 		`{"image":"mcr.microsoft.com/devcontainers/base:ubuntu","remoteUser":%q}`, remoteUser,
 	)
 	framework.ExpectNoError(
-		os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(config), 0o600),
+		os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(contents), 0o600),
 	)
 	ginkgo.DeferCleanup(f.CleanupWorkspace, id)
 	framework.ExpectNoError(f.DevsyUp(ctx, dir, "--id", id, "--provider", providerName))
