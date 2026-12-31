@@ -82,7 +82,9 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		return "", err
 	}
 
-	stopIfRunning(ctx, client, status)
+	if err := stopIfRunning(ctx, client, status); err != nil {
+		return "", err
+	}
 	opener.KillBrowserTunnel(client.Context(), client.Workspace())
 
 	id, err := removeWorkspaceResources(ctx, client, opts)
@@ -262,19 +264,13 @@ func sweepOrphansUnderLock(contextName string) {
 	}
 }
 
-// stopIfRunning stops the workspace before deletion when it is currently
-// running so the lifecycle ordering (running -> stopped -> deleted) is
-// predictable for both CLI and programmatic callers. The stop is
-// best-effort: Delete will force-remove the container anyway, so a failed
-// stop must not block the delete (e.g. when the container is unhealthy or
-// the agent inside is unresponsive).
 func stopIfRunning(
 	ctx context.Context,
 	client client2.BaseWorkspaceClient,
 	status client2.Status,
-) {
+) error {
 	if status != client2.StatusRunning {
-		return
+		return nil
 	}
 
 	if err := progress.RunStep(
@@ -285,8 +281,12 @@ func stopIfRunning(
 			return client.Stop(ctx, client2.StopOptions{})
 		},
 	); err != nil {
+		if errors.Is(err, clientimplementation.ErrAttachmentStop) {
+			return err
+		}
 		log.Debugf("stop workspace before delete failed, proceeding: %v", err)
 	}
+	return nil
 }
 
 // checkBeforeDelete acquires the workspace lock and returns its status and an

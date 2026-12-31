@@ -1,6 +1,8 @@
 package clientimplementation
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/agent"
@@ -9,6 +11,43 @@ import (
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/require"
 )
+
+func TestAttachmentNeedsUsableResult(t *testing.T) {
+	useTempDevsyHome(t, t.TempDir())
+	cfg, err := config.LoadConfig("", "")
+	require.NoError(t, err)
+	ws := &provider.Workspace{
+		ID:      "attached",
+		Context: cfg.DefaultContext,
+		Source:  provider.WorkspaceSource{Container: "web"},
+	}
+	require.NoError(t, provider.SaveWorkspaceConfig(ws))
+	local := provider.ProviderAgentConfig{Local: config.BoolTrue}
+	client := &workspaceClient{
+		devsyConfig:       cfg,
+		providerConfig:    &provider.ProviderConfig{Name: "docker", Agent: local},
+		providerWorkspace: ws,
+	}
+	_, first, err := client.AgentInfo(provider.CLIOptions{})
+	require.NoError(t, err)
+	require.Empty(t, first.LifecycleContainerID)
+	_, err = client.agentWorkspaceCommand("stop")
+	require.ErrorContains(t, err, "no saved container result")
+	dir, err := provider.GetWorkspaceDir(ws.Context, ws.ID)
+	require.NoError(t, err)
+	for _, data := range []string{`{`, `{}`, `{"containerDetails":{"Id":""}}`} {
+		path := filepath.Join(dir, provider.WorkspaceResultFile)
+		require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
+		_, _, err = client.AgentInfo(provider.CLIOptions{})
+		require.Error(t, err)
+		_, err = client.agentWorkspaceCommand("status")
+		require.ErrorIs(t, err, errLifecycleIdentity)
+	}
+	client.providerConfig.Agent.Local = config.BoolFalse
+	_, remote, err := client.AgentInfo(provider.CLIOptions{})
+	require.NoError(t, err)
+	require.Empty(t, remote.LifecycleContainerID)
+}
 
 func TestLifecycleIdentityRejectsUnboundContainers(t *testing.T) {
 	useTempDevsyHome(t, t.TempDir())

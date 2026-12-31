@@ -105,6 +105,8 @@ Stopping or deleting a workspace first cancels its running `devsy workspace up -
 
 For a workspace created from an [existing container](./create-a-workspace.mdx#devsy-cli), delete stops the container but does not remove it.
 
+On local Docker, `workspace status`, `stop`, `up` and normal deletion check that the attached name still refers to the original container. If another container took the name, restore the original name or attach the replacement under a new workspace ID. If Devsy cannot stop the attachment, normal deletion keeps the workspace record. Use `--force` to discard that record without stopping either container.
+
 If the provider is unreachable, force the delete:
 
 ```sh
