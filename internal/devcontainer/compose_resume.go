@@ -86,11 +86,10 @@ func (r *runner) resumeComposeContainer(
 			"compose workspace has no reusable container; rerun workspace up explicitly before connecting",
 		)
 	}
-	if _, err := verifiedComposeContract(details); err != nil {
-		return nil, err
-	}
-	if err := r.verifyComposeIdentity(
-		details, params.project.Name, params.runParams.parsedConfig.Config.Service,
+	if _, err := r.verifyComposeContainer(
+		details,
+		params.project,
+		params.runParams.parsedConfig,
 	); err != nil {
 		return nil, err
 	}

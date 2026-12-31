@@ -254,21 +254,14 @@ func (r *runner) ensureComposeContainer(
 	ctx context.Context,
 	params *composeContainerParams,
 ) (*config.ContainerDetails, error) {
-	parsedConfig := params.runParams.parsedConfig
 	options := params.runParams.options
-	composeHelper := params.composeHelper
-	project := params.project
 	if options.NoBuild {
 		return nil, fmt.Errorf("compose restart must use the saved workspace identity")
 	}
 
-	containerDetails, err := composeHelper.FindDevContainer(
-		ctx,
-		project.Name,
-		parsedConfig.Config.Service,
-	)
+	containerDetails, err := r.findComposeContainerForUp(ctx, params)
 	if err != nil {
-		return nil, fmt.Errorf("find dev container: %w", err)
+		return nil, err
 	}
 	effectiveOptions, forceSecretRuntimeRefresh, err := r.prepareComposeOptions(
 		containerDetails,
@@ -289,10 +282,10 @@ func (r *runner) ensureComposeContainer(
 	}
 
 	containerDetails, err = r.startContainer(ctx, &startContainerParams{
-		parsedConfig:         parsedConfig,
+		parsedConfig:         params.runParams.parsedConfig,
 		substitutionContext:  params.runParams.substitutionContext,
-		project:              project,
-		composeHelper:        composeHelper,
+		project:              params.project,
+		composeHelper:        params.composeHelper,
 		composeGlobalArgs:    params.composeGlobalArgs,
 		container:            containerDetails,
 		options:              effectiveOptions,
@@ -306,6 +299,26 @@ func (r *runner) ensureComposeContainer(
 	}
 
 	return containerDetails, nil
+}
+
+func (r *runner) findComposeContainerForUp(
+	ctx context.Context,
+	params *composeContainerParams,
+) (*config.ContainerDetails, error) {
+	project, service := params.project.Name, params.runParams.parsedConfig.Config.Service
+	details, err := params.composeHelper.FindDevContainer(ctx, project, service)
+	if err != nil {
+		return nil, fmt.Errorf("find dev container: %w", err)
+	}
+	if err := r.verifyExistingComposeIdentity(
+		details,
+		project,
+		service,
+		params.runParams.options,
+	); err != nil {
+		return nil, err
+	}
+	return details, nil
 }
 
 // prepareComposeOptions rejects a reuse the container cannot honor and returns
@@ -406,13 +419,14 @@ func (r *runner) verifyComposeContainer(
 	parsedConfig *config.SubstitutedConfig,
 ) (*composeContract, error) {
 	contract, err := verifiedComposeContract(containerDetails)
-	if err != nil {
+	if err != nil || contract == nil {
 		return nil, err
 	}
 	if err := r.verifyComposeIdentity(
-		containerDetails,
+		containerDetails.Config.Labels,
 		project.Name,
 		parsedConfig.Config.Service,
+		contract.Workspace,
 	); err != nil {
 		return nil, err
 	}

@@ -97,6 +97,8 @@ Devsy names the Compose project the same way Docker Compose does, so it reuses a
 
 The `name` field in `devcontainer.json` is only a display name and never names the compose project.
 
+For two checkouts of the same service, give each a different Compose project name or leave the name unset so Devsy derives it from the workspace. If the service identifies another Devsy workspace as its owner, `workspace up` refuses to start or replace it, even with `--recreate`. Changing the workspace ID alone won't help if both checkouts still set the same Compose project name.
+
 A custom `DOCKER_HOST` set for the Docker provider is passed to the `docker compose` commands Devsy runs.
 
 If `.devcontainer` sits outside the service's build context, you can still install Features. For example, a Compose file in `.devcontainer` can set `build.context: ../api`. Use Docker Compose and a builder that support `additional_contexts`. Devsy supplies the generated Feature files separately, so `COPY .` and `.dockerignore` still apply to `api`. You don't need to widen the build context to the whole repository.

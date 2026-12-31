@@ -58,6 +58,12 @@ var _ = ginkgo.Describe(
 		})
 
 		ginkgo.It(
+			"rejects a Compose project collision without changing the owner's container",
+			func(ctx context.Context) { tc.verifyComposeProjectCollision(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"migrates an existing Compose workspace when a terminal secret is attached later",
 			func(ctx context.Context) {
 				framework.UseFileSecretsBackend()

@@ -342,7 +342,7 @@ func TestComposeIdentityIsInstanceBound(t *testing.T) {
 	contract := composeContract{
 		Version:   1,
 		Workspace: r.id, Image: composeTestImageID,
-		Metadata: "v1:metadata",
+		Metadata: metadataDigest(composeEmptyMetadata),
 		Features: composeTestFeatureDigest,
 	}
 	labels := map[string]string{
@@ -350,13 +350,19 @@ func TestComposeIdentityIsInstanceBound(t *testing.T) {
 		pkgconfig.ComposeProjectLabel: composeTestProject,
 		pkgconfig.ComposeServiceLabel: composeSecretTestServiceName,
 		pkgconfig.DevcontainerIDLabel: r.id,
+		metadata.ImageMetadataLabel:   composeEmptyMetadata,
 	}
 	details := &config.ContainerDetails{
 		ImageID: composeTestImageID,
 		Config:  config.ContainerDetailsConfig{Labels: labels},
 	}
+	project := &composetypes.Project{Name: composeTestProject}
+	parsed := &config.SubstitutedConfig{
+		Config: &config.DevContainerConfig{Service: composeSecretTestServiceName},
+	}
 	verify := func() error {
-		return r.verifyComposeIdentity(details, composeTestProject, composeSecretTestServiceName)
+		_, err := r.verifyComposeContainer(details, project, parsed)
+		return err
 	}
 	require.NoError(t, verify())
 	for _, key := range []string{pkgconfig.ComposeProjectLabel, pkgconfig.ComposeServiceLabel} {
@@ -376,6 +382,40 @@ func TestComposeIdentityIsInstanceBound(t *testing.T) {
 	require.Error(t, verify())
 	labels["custom-workspace"] = r.id
 	require.NoError(t, verify())
+}
+
+func TestComposeIdentityAllowsOnlyOwnerToRecreateInvalidContract(t *testing.T) {
+	r := newTestRunner(&mockDriver{})
+	labels := map[string]string{
+		composeContractLabel:          "{",
+		pkgconfig.ComposeProjectLabel: composeTestProject,
+		pkgconfig.ComposeServiceLabel: composeSecretTestServiceName,
+		pkgconfig.DevcontainerIDLabel: r.id,
+	}
+	details := &config.ContainerDetails{Config: config.ContainerDetailsConfig{Labels: labels}}
+	recreate := UpOptions{Recreate: true}
+	verify := func(options UpOptions) error {
+		return r.verifyExistingComposeIdentity(
+			details,
+			composeTestProject,
+			composeSecretTestServiceName,
+			options,
+		)
+	}
+	require.ErrorContains(t, verify(UpOptions{}), "cannot verify compose container ownership")
+	require.NoError(t, verify(recreate))
+	labels[pkgconfig.DevcontainerIDLabel] = "foreign-workspace"
+	require.ErrorContains(t, verify(recreate), "cannot verify compose container ownership")
+	labels[pkgconfig.DevcontainerIDLabel] = r.id
+	labels[composeContractLabel] = `{"workspace":"foreign-workspace"}`
+	require.ErrorContains(t, verify(recreate), "belongs to a different workspace")
+	labels[composeContractLabel] = marshalConfigValue(t, composeContract{Workspace: r.id})
+	require.NoError(t, verify(recreate))
+	require.ErrorContains(
+		t,
+		composeMetadataError(details),
+		"invalid or unsupported lifecycle contract",
+	)
 }
 
 func composeMetadataFixture(
