@@ -1,0 +1,8 @@
+{
+  "image": "ghcr.io/devsy-org/test-images/go:1",
+  "waitFor": "initializeCommand",
+  "initializeCommand": "true",
+  "onCreateCommand": "printf oncreate >> /tmp/replay-boundary.txt",
+  "updateContentCommand": "printf ' update' >> /tmp/replay-boundary.txt",
+  "postCreateCommand": "printf ' postcreate' >> /tmp/replay-boundary.txt"
+}
