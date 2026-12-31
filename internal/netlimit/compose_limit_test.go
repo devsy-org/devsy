@@ -60,6 +60,16 @@ func TestComposeRequiresEmptyProjectBeforeProxyCleanup(t *testing.T) {
 	require.NoError(t, project.RequireEmpty(t.Context()))
 }
 
+func TestComposeRemovalRequiresVolumeInventoryOnlyWhenRequested(t *testing.T) {
+	d := &fakeDocker{failOn: "volume ls"}
+	project := Compose{Docker: d, Project: "inventory"}
+	remove := ComposeDeleteOptions{RemoveVolumes: true}
+	require.NoError(t, project.CheckRemoval(t.Context(), ComposeDeleteOptions{}))
+	require.ErrorContains(t, project.CheckRemoval(t.Context(), remove), "docker failed")
+	d.failOn = ""
+	require.NoError(t, project.CheckRemoval(t.Context(), remove))
+}
+
 func TestComposeUpdatesProxyAfterLimitRecordSyncFails(t *testing.T) {
 	t.Setenv("DEVSY_HOME", t.TempDir())
 	config.ResetPathManager()

@@ -70,6 +70,12 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"keeps a partial Compose project when requested volume removal cannot be verified",
+			func(ctx context.Context) { tc.verifyPartialComposeVolumes(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"leaves a partial Compose project running on forced deletion",
 			func(ctx context.Context) { tc.verifyPartialComposeForce(ctx) },
 			ginkgo.SpecTimeout(framework.TimeoutLong()),

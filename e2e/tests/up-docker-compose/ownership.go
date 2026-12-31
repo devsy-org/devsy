@@ -103,6 +103,28 @@ func (tc *testContext) verifyPartialComposeRetry(ctx context.Context) {
 	gomega.Expect(err).To(gomega.HaveOccurred())
 }
 
+func (tc *testContext) verifyPartialComposeVolumes(ctx context.Context) {
+	helper := tc.removeComposePrimary(ctx)
+	project := helper.Config.Labels[pkgconfig.ComposeProjectLabel]
+	volume := project + "-data"
+	label := pkgconfig.ComposeProjectLabel + "=" + project
+	run := func(args ...string) error {
+		return tc.dockerHelper.Run(ctx, args, docker.Streams{})
+	}
+	framework.ExpectNoError(run("volume", "create", "--label", label, volume))
+	ginkgo.DeferCleanup(tc.dockerHelper.DeleteVolume, volume)
+	framework.ExpectNoError(run("rm", "-f", helper.ID))
+	args := []string{cmdWorkspace, composeSecretDeleteCommand, project, "--remove-volumes"}
+	out, stderr, err := tc.f.ExecCommandCapture(ctx, args)
+	gomega.Expect(err).To(gomega.HaveOccurred())
+	gomega.Expect(out + stderr).To(gomega.ContainSubstring("retry without --remove-volumes"))
+	_, err = tc.f.FindWorkspace(ctx, project)
+	framework.ExpectNoError(err)
+	framework.ExpectNoError(run("volume", "inspect", volume))
+	framework.ExpectNoError(tc.dockerHelper.DeleteVolume(ctx, volume))
+	framework.ExpectNoError(tc.f.DevsyWorkspaceDelete(ctx, project, "--remove-volumes"))
+}
+
 func (tc *testContext) verifyPartialComposeForce(ctx context.Context) {
 	helper := tc.removeComposePrimary(ctx)
 	project := helper.Config.Labels[pkgconfig.ComposeProjectLabel]

@@ -69,7 +69,7 @@ func (r *runner) deletePlan(
 			r.addDeliveryTeardown(plan)
 			return plan, nil
 		}
-		if err := r.checkRemainingProject(ctx, details, d); err != nil {
+		if err := r.checkRemainingProject(ctx, details, d, options); err != nil {
 			log.Warnf("leaving workspace resources unchanged: %v", err)
 			return nil, err
 		}
@@ -89,6 +89,7 @@ func (r *runner) checkRemainingProject(
 	ctx context.Context,
 	details *config.ContainerDetails,
 	d driver.DockerHelperProvider,
+	options DeleteOptions,
 ) error {
 	info := r.workspaceConfig
 	if details != nil || info.Agent.Local != pkgconfig.BoolTrue || !info.Agent.IsDockerDriver() {
@@ -103,7 +104,8 @@ func (r *runner) checkRemainingProject(
 		return err
 	}
 	inventory := netlimit.Compose{Docker: netlimit.HelperDocker{Helper: helper}, Project: project}
-	if err := inventory.RequireEmpty(ctx); err != nil {
+	cleanup := netlimit.ComposeDeleteOptions{RemoveVolumes: options.RemoveVolumes}
+	if err := inventory.CheckRemoval(ctx, cleanup); err != nil {
 		return fmt.Errorf(
 			"main container missing; inspect Compose project %q before retrying: %w",
 			project,

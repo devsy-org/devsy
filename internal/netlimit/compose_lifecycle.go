@@ -38,6 +38,20 @@ func (c Compose) RequireEmpty(ctx context.Context) error {
 	return nil
 }
 
+func (c Compose) CheckRemoval(ctx context.Context, options ComposeDeleteOptions) error {
+	if err := c.RequireEmpty(ctx); err != nil || !options.RemoveVolumes {
+		return err
+	}
+	volumes, err := c.resourceIDs(ctx, "volume")
+	if err != nil {
+		return fmt.Errorf("list Compose volumes: %w", err)
+	}
+	if len(volumes) != 0 {
+		return errors.New("project volumes remain; retry without --remove-volumes to keep them")
+	}
+	return nil
+}
+
 func (p ComposeContainers) Name() string { return p.project.Project }
 
 func (p ComposeContainers) CheckLabels(check func(map[string]string) error) error {
@@ -141,14 +155,21 @@ func (m *composeMember) checkLimitedStart(
 	return errors.Join(m.check(ctx, d, nil), m.checkBindSources(writable))
 }
 
+func (c Compose) resourceIDs(ctx context.Context, resource string) ([]string, error) {
+	out, err := c.Docker.Run(ctx, nil, resource, "ls", "-q", "--filter",
+		"label="+config.ComposeProjectLabel+"="+c.Project)
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(out)), nil
+}
+
 func (p ComposeContainers) removeResources(ctx context.Context, resource string) error {
-	d := p.project.Docker
-	out, err := d.Run(ctx, nil, resource, "ls", "-q", "--filter",
-		"label="+config.ComposeProjectLabel+"="+p.project.Project)
+	ids, err := p.project.resourceIDs(ctx, resource)
 	if err != nil {
 		return err
 	}
-	return runForIDs(ctx, d, []string{resource, "rm"}, strings.Fields(string(out)))
+	return runForIDs(ctx, p.project.Docker, []string{resource, "rm"}, ids)
 }
 
 func runForIDs(ctx context.Context, d Docker, command, ids []string) error {

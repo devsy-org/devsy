@@ -105,6 +105,8 @@ If `workspace delete` fails because you moved a Compose file, put it back at its
 
 If you removed the main container outside Devsy, check the saved project with `docker compose -p PROJECT ps --all`. On local Docker, Devsy keeps the workspace record while other containers remain in that project. Remove only services you own, then retry deletion. Use `--force` to discard the record and leave the remaining services alone.
 
+If you also asked for `--remove-volumes`, Devsy checks for volumes with the project's label after the containers are gone. It won't delete them based on that label alone. Inspect them with `docker volume ls --filter label=com.docker.compose.project=PROJECT`. Retry without `--remove-volumes` to keep them, or back up and remove only volumes you own before retrying with the flag.
+
 `workspace delete --force` can discard the local record while leaving the shared project running. For a project with a network limit, Devsy keeps the proxy and network if it cannot confirm that all project containers are gone. Check Docker before removing those resources.
 
 `workspace up` checks running and stopped containers in the project. If a Devsy lifecycle contract names another workspace as the owner, startup fails even with `--recreate`. When a configuration change would remove the old project, Devsy checks that project too. If Docker cannot list or inspect the services, restore Docker access and retry.
