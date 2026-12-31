@@ -12,6 +12,7 @@ import (
 	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/internal/workspacelogs"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -80,6 +81,38 @@ func TestRunRecordingCreatesFreshBoundRun(t *testing.T) {
 	}
 	assert.Equal(t, map[int]string{0: "", 1: "named"}, indexes)
 	assert.Equal(t, "hook-out\nhook-out\n", out)
+}
+
+func TestRunUserCommandsFinishesNamedSiblingsAndSkipsLaterHooks(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile(workspace.DockerExecSubcommand,
+		[]byte("shift; exec \"$@\"\n"), 0o600))
+	params := &workspace.LifecycleExecParams{
+		Ctx: t.Context(), Helper: &docker.DockerHelper{DockerCommand: "sh"},
+		ContainerID: testContainerID,
+	}
+	const sibling = `
+retries=100
+until [ -f failed ]; do
+    test "$retries" -gt 0 || exit 90
+    retries=$((retries - 1))
+    sleep 0.02
+done
+: > sibling-finished
+`
+	result := &devcconfig.Result{MergedConfig: &devcconfig.MergedDevContainerConfig{
+		OnCreateCommands: []types.LifecycleHook{
+			{"fail": {": > failed; exit 7"}, "sibling": {sibling}},
+			{"": {"touch next-index"}},
+		},
+		PostCreateCommands: []types.LifecycleHook{{"": {"touch next-hook"}}},
+	}}
+
+	err := (&RunUserCommandsCmd{}).runLifecycleHooks(params, result)
+	require.ErrorContains(t, err, `onCreateCommand: command "fail" failed`)
+	assert.FileExists(t, "sibling-finished")
+	assert.NoFileExists(t, "next-index")
+	assert.NoFileExists(t, "next-hook")
 }
 
 func TestRunRecordingMarksFailedCommand(t *testing.T) {

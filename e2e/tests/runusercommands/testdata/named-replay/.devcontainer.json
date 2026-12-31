@@ -1,0 +1,8 @@
+{
+  "image": "ghcr.io/devsy-org/test-images/go:1",
+  "onCreateCommand": {
+    "fail": "[ \"${DEVSY_TEST_NAMED_REPLAY:-}\" = 1 ] || exit 0; touch /tmp/devsy-named-replay-fail; for i in $(seq 1 100); do if [ -f /tmp/devsy-named-replay-sibling ]; then echo 'named replay failure' >&2; exit 7; fi; sleep 0.1; done; exit 90",
+    "sibling": "[ \"${DEVSY_TEST_NAMED_REPLAY:-}\" = 1 ] || exit 0; touch /tmp/devsy-named-replay-sibling; for i in $(seq 1 100); do if [ -f /tmp/devsy-named-replay-fail ]; then echo 'named replay sibling finished'; exit 0; fi; sleep 0.1; done; exit 90"
+  },
+  "postCreateCommand": "[ \"${DEVSY_TEST_NAMED_REPLAY:-}\" = 1 ] || exit 0; touch /tmp/devsy-named-replay-later"
+}

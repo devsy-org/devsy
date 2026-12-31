@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/docker"
@@ -95,35 +96,78 @@ func ExecLifecycleHook(params *LifecycleExecParams, name string, hook types.Life
 	envArgs, cleanup := params.Helper.PrivateEnvArgs(params.EnvArgs)
 	defer cleanup()
 
-	for key, command := range hook {
-		if len(command) == 0 {
-			continue
-		}
-		log.Debugf("running %s: %s %v", name, key, command)
-
-		args := BuildDockerExecArgs(DockerExecArgs{
+	execution := lifecycleExecution{
+		params: params,
+		name:   name,
+		args: DockerExecArgs{
 			Container:       params.ContainerID,
 			User:            params.User,
 			EnvArgs:         envArgs,
 			WorkspaceFolder: params.Workdir,
-			Command:         command,
-		})
-		rec := newLifecycleRecording(params, name, key)
-		started := time.Now()
-		err := params.Helper.Run(params.Ctx, args, docker.Streams{
-			Stdin:        os.Stdin,
-			Stdout:       rec.capture(workspacelogs.StreamStdout),
-			LiveStdout:   os.Stdout,
-			Stderr:       rec.capture(workspacelogs.StreamStderr),
-			LiveStderr:   os.Stderr,
-			RedactionEnv: envArgsEntries(params.EnvArgs),
-		})
-		rec.finish(params.Ctx, time.Since(started), err)
-		if err != nil {
-			return fmt.Errorf("command %q failed%s: %w", key, rec.hint(), err)
+		},
+		redactionEnv: envArgsEntries(params.EnvArgs),
+	}
+	if len(hook) > 1 {
+		return runNamedLifecycleCommands(execution, hook)
+	}
+	for key, command := range hook {
+		if len(command) > 0 {
+			return execution.runCommand(key, command)
 		}
 	}
+	return nil
+}
 
+type lifecycleExecution struct {
+	params       *LifecycleExecParams
+	name         string
+	args         DockerExecArgs
+	redactionEnv []string
+}
+
+func runNamedLifecycleCommands(execution lifecycleExecution, hook types.LifecycleHook) error {
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		errs []error
+	)
+	for key, command := range hook {
+		if len(command) == 0 {
+			continue
+		}
+		wg.Go(func() {
+			if err := execution.runCommand(key, command); err != nil {
+				mu.Lock()
+				errs = append(errs, err)
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if len(errs) == 1 {
+		return errs[0]
+	}
+	return errors.Join(errs...)
+}
+
+func (e *lifecycleExecution) runCommand(key string, command []string) error {
+	log.Debugf("running %s: %s %v", e.name, key, command)
+	args := e.args
+	args.Command = command
+	rec := newLifecycleRecording(e.params, e.name, key)
+	started := time.Now()
+	err := e.params.Helper.Run(e.params.Ctx, BuildDockerExecArgs(args), docker.Streams{
+		Stdin:        os.Stdin,
+		Stdout:       rec.capture(workspacelogs.StreamStdout),
+		LiveStdout:   os.Stdout,
+		Stderr:       rec.capture(workspacelogs.StreamStderr),
+		LiveStderr:   os.Stderr,
+		RedactionEnv: e.redactionEnv,
+	})
+	rec.finish(e.params.Ctx, time.Since(started), err)
+	if err != nil {
+		return fmt.Errorf("command %q failed%s: %w", key, rec.hint(), err)
+	}
 	return nil
 }
 
