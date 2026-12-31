@@ -118,7 +118,19 @@ Devsy computes a prebuild hash from these inputs:
 - Local features referenced by a path, such as `./my-feature`, and the local features they depend on. They must be inside the `.devcontainer` folder, its parent folder or the build context. Changes to features elsewhere do not change the tag.
 - The feature lockfile, `devcontainer-lock.json`, so a feature update gets a new image.
 
+Run your prebuild workflow again after upgrading if your project copies files or uses local Features. Devsy now includes the permissions of regular files in the tag. On Linux, making a script executable changes the tag even if the contents stay the same. Changing only its modification time or the permissions of an ignored file does not. Keep the prebuild job and workspace clients on the same Devsy version. Before rolling back, make the root and Dockerfile-specific ignore rules agree. Older versions can build with one set of rules and calculate the tag with the other. Then use a fresh prebuild repository and a clean local image cache to avoid reusing an older image with the wrong permissions.
+
+Devsy also counts selected directory names and symbolic link targets. Adding an empty directory to a copied folder or pointing a link at a different file changes the tag, even if both files have identical contents. Devsy still tracks the contents of a regular file reached through a selected link inside the context. That can cause an extra rebuild if the file itself is ignored. Directory permissions alone do not change the tag.
+
+For Docker builds, an ignore file such as `Custom.Dockerfile.dockerignore` beside `Custom.Dockerfile` replaces the context's `.dockerignore`. This includes Compose services that Devsy extends with Features. A project file with the same name in a separate build context follows the ignore rules like any other file.
+
+For Dockerless builds without Features, keep both ignore files in sync. Devsy stages a new Dockerfile without its companion ignore file, so Kaniko can use the root rules even though Devsy calculated the tag with the Dockerfile-specific rules.
+
 A wildcard exception in `.dockerignore` can bring a file back into the build. For example, `scripts` followed by `!**/alias.sh` includes `scripts/alias.sh` but leaves `scripts/install.sh` out. If your Dockerfile copies `scripts`, editing `alias.sh` changes the prebuild tag. If you use these exceptions, run your prebuild workflow again after upgrading. Older versions could reuse a stale image.
+
+If your Dockerfile quotes source names, for example `COPY "package.json" /app/` or `ADD 'metadata.txt' /app/`, regenerate the prebuild after upgrading. Older versions could reuse the previous image after you edited those files.
+
+Regenerate the prebuild too if you use a wildcard to copy a linked directory or files inside it, such as `COPY current/*.json /app/` with `current` pointing to `packages/v1`. The same applies to local names like `ADD git@local.txt /app/`. Older versions could mistake that filename for a Git address.
 
 Without a Dockerfile, Devsy hashes the folder that holds `devcontainer.json`.
 

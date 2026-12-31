@@ -1,0 +1,10 @@
+{
+  "name": "Dockerfile-specific ignore rules with a Feature",
+  "build": {
+    "dockerfile": "Custom.Dockerfile",
+    "context": "../payload"
+  },
+  "features": {
+    "./base-feature": {}
+  }
+}

@@ -45,6 +45,39 @@ func TestDockerlessGeneratedArtifactManifestHasOnlyGeneratedFiles(t *testing.T) 
 	require.NotEmpty(t, result.GeneratedBuildArtifacts[0].SHA256)
 }
 
+func TestDockerlessFeatureIgnoreArtifact(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	recipe := filepath.Join(root, "Custom.Dockerfile")
+	require.NoError(t, os.WriteFile(recipe+".dockerignore", []byte("private.txt"), 0o600))
+	folder := filepath.Join(root, config.DevsyContextFeatureFolder)
+	result, err := dockerlessFallback(&dockerlessFallbackParams{
+		localWorkspaceFolder:     root,
+		containerWorkspaceFolder: testWorkspaceFolder,
+		parsedConfig: &config.SubstitutedConfig{
+			Config: &config.DevContainerConfig{Origin: filepath.Join(root, ".devcontainer.json")},
+		},
+		extendedBuildInfo: &feature.ExtendedBuildInfo{
+			FeaturesBuildInfo: &feature.BuildInfo{FeaturesFolder: folder},
+		},
+		buildInfo:         &config.ImageBuildInfo{},
+		dockerfilePath:    recipe,
+		dockerfileContent: artifactTestDockerfile,
+	})
+	require.NoError(t, err)
+	for _, artifact := range result.GeneratedBuildArtifacts {
+		if filepath.Ext(artifact.Path) != ".dockerignore" {
+			continue
+		}
+		data, readErr := os.ReadFile(artifact.Path)
+		require.NoError(t, readErr)
+		require.Contains(t, string(data), "private.txt\n")
+		require.NotEmpty(t, artifact.SHA256)
+		return
+	}
+	t.Fatal("generated Dockerfile's ignore file missing from the build manifest")
+}
+
 func TestDockerlessFallbackAcceptsWorkspaceRootSymlink(t *testing.T) {
 	if runtime.GOOS == goosWindows {
 		t.Skip("symlink creation requires privileges")

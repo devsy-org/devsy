@@ -14,7 +14,6 @@ import (
 	"github.com/devsy-org/devsy/internal/hash"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/moby/patternmatcher"
 	"github.com/moby/patternmatcher/ignorefile"
 )
 
@@ -40,11 +39,12 @@ func CalculatePrebuildHash(params PrebuildHashParams) (string, error) {
 		return "", fmt.Errorf("failed to normalize config: %w", err)
 	}
 
-	excludes, err := readDockerignore(params.ContextPath, params.DockerfilePath)
+	rules, err := readDockerignore(params.ContextPath, params.DockerfilePath)
 	if err != nil {
 		log.Debugf("failed to read .dockerignore: %v", err)
 		return "", fmt.Errorf("failed to read dockerignore: %w", err)
 	}
+	excludes := rules.excludes
 	for _, artifact := range BuildArtifactExcludes() {
 		excludes = append(excludes, artifact+"/")
 	}
@@ -67,6 +67,9 @@ func CalculatePrebuildHash(params PrebuildHashParams) (string, error) {
 
 	combined := arch + string(configJSON) + params.DockerfileContent +
 		contextHash + featureHash + lockfile
+	if rules.dockerfileSpecific && len(params.Config.Features) > 0 {
+		combined += "\x00feature-dockerfile-ignore-v1"
+	}
 	finalHash := pkgconfig.BinaryName + "-" + hash.String(combined)[:32]
 
 	log.Debugf(
@@ -233,57 +236,37 @@ func normalizeConfigForHash(config *DevContainerConfig) ([]byte, error) {
 	return json.Marshal(normalized)
 }
 
-// readDockerignore reads the .dockerignore file in the context directory and
-// returns the list of paths to exclude.
-func readDockerignore(contextDir string, dockerfile string) ([]string, error) {
-	var (
-		f        *os.File
-		err      error
-		excludes = []string{}
-	)
-
-	dockerignorefilepath := dockerfile + ".dockerignore"
-	if filepath.IsAbs(dockerignorefilepath) {
-		//nolint:gosec // path is a prebuild repository file chosen by the user
-		f, err = os.Open(dockerignorefilepath)
-	} else {
-		//nolint:gosec // path is a prebuild repository file chosen by the user
-		f, err = os.Open(filepath.Join(contextDir, dockerignorefilepath))
-	}
-	if os.IsNotExist(err) {
-		dockerignorefilepath = ".dockerignore"
-		//nolint:gosec // path is a prebuild repository file chosen by the user
-		f, err = os.Open(filepath.Join(contextDir, dockerignorefilepath))
-		if os.IsNotExist(err) {
-			return ensureDockerIgnoreAndDockerFile(excludes, dockerfile, dockerignorefilepath), nil
-		} else if err != nil {
-			return nil, err
-		}
-	} else if err != nil {
-		return nil, err
-	}
-
-	defer func() { _ = f.Close() }()
-
-	excludes, err = ignorefile.ReadAll(f)
-	if err != nil {
-		return nil, err
-	}
-	return ensureDockerIgnoreAndDockerFile(excludes, dockerfile, dockerignorefilepath), nil
+type dockerignoreRules struct {
+	excludes           []string
+	dockerfileSpecific bool
 }
 
-func ensureDockerIgnoreAndDockerFile(
-	excludes []string,
-	dockerfile, dockerignorefilepath string,
-) []string {
-	_, dockerignorefile := filepath.Split(dockerignorefilepath)
-	if keep, _ := patternmatcher.MatchesOrParentMatches(dockerignorefile, excludes); keep {
-		excludes = append(excludes, "!"+dockerignorefile)
+func readDockerignore(contextDir, dockerfile string) (dockerignoreRules, error) {
+	const suffix = ".dockerignore"
+	name := dockerfile + suffix
+	if !filepath.IsAbs(name) {
+		name = filepath.Join(contextDir, name)
 	}
-
-	if keep, _ := patternmatcher.MatchesOrParentMatches(dockerfile, excludes); keep {
-		excludes = append(excludes, "!"+dockerfile)
+	file, err := os.Open(filepath.Clean(name))
+	specific := dockerfile != "" && err == nil
+	if dockerfile != "" && errors.Is(err, fs.ErrNotExist) {
+		name = filepath.Join(contextDir, suffix)
+		file, err = os.Open(filepath.Clean(name))
 	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return dockerignoreRules{excludes: []string{}}, nil
+	}
+	if err != nil {
+		return dockerignoreRules{}, err
+	}
+	defer func() { _ = file.Close() }()
 
-	return excludes
+	excludes, err := ignorefile.ReadAll(file)
+	if err != nil {
+		return dockerignoreRules{}, err
+	}
+	return dockerignoreRules{
+		excludes:           excludes,
+		dockerfileSpecific: specific,
+	}, nil
 }

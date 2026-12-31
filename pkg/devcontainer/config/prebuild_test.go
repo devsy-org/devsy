@@ -116,18 +116,18 @@ func TestReadDockerignore(t *testing.T) {
 		err := os.WriteFile(dockerignorePath, []byte("*.log\nnode_modules\n"), 0o600)
 		require.NoError(t, err)
 
-		excludes, err := readDockerignore(tempDir, "Dockerfile")
+		rules, err := readDockerignore(tempDir, "Dockerfile")
 		require.NoError(t, err)
 
-		assert.Contains(t, excludes, "*.log")
-		assert.Contains(t, excludes, "node_modules")
+		assert.Contains(t, rules.excludes, "*.log")
+		assert.Contains(t, rules.excludes, "node_modules")
 	})
 
 	t.Run("works without .dockerignore", func(t *testing.T) {
 		tempDir := t.TempDir()
 
-		excludes, err := readDockerignore(tempDir, "Dockerfile")
+		rules, err := readDockerignore(tempDir, "Dockerfile")
 		require.NoError(t, err)
-		assert.NotNil(t, excludes)
+		assert.NotNil(t, rules.excludes)
 	})
 }

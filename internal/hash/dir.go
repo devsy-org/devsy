@@ -1,6 +1,8 @@
 package hash
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -15,19 +17,6 @@ import (
 	"golang.org/x/mod/sumdb/dirhash"
 )
 
-// DirectoryHash computes a hash of the directory contents using the standard dirhash.Hash1 algorithm.
-// It supports filtering via exclude patterns (.dockerignore) and include filters (specific subdirectories).
-//
-// The hash format is "h1:" followed by base64-encoded SHA-256, compatible with go.sum format.
-//
-// Parameters:
-//   - srcPath: The directory path to hash
-//   - excludePatterns: Patterns to exclude from hashing (e.g., .dockerignore patterns)
-//   - includeFiles: Paths or glob patterns to include; a matched directory includes its contents
-//
-// Returns:
-//   - hash: "h1:" format hash of the directory contents
-//   - error: nil on success
 func DirectoryHash(srcPath string, excludePatterns, includeFiles []string) (string, error) {
 	srcPath, err := validateAndPreparePath(srcPath)
 	if err != nil {
@@ -44,23 +33,47 @@ func DirectoryHash(srcPath string, excludePatterns, includeFiles []string) (stri
 		return "", err
 	}
 
-	// Use dirhash.Hash1 for standard hashing
-	return dirhash.Hash1(files, func(name string) (io.ReadCloser, error) {
-		return openEntry(srcPath, filepath.Join(srcPath, filepath.FromSlash(name)))
-	})
+	return hashEntries(srcPath, files)
 }
 
-func openEntry(srcPath, entry string) (io.ReadCloser, error) {
-	info, err := os.Lstat(entry)
-	if err != nil {
-		return nil, err
+func hashEntries(srcPath string, files []string) (string, error) {
+	metadata := sha256.New()
+	var encoded [4]byte
+	contents, err := dirhash.Hash1(files, func(name string) (io.ReadCloser, error) {
+		entry := filepath.Join(srcPath, filepath.FromSlash(name))
+		info, err := os.Lstat(entry)
+		if err != nil {
+			return nil, err
+		}
+		mode := info.Mode()
+		kind := mode.Type()
+		if mode.IsRegular() {
+			kind = 1 + mode.Perm()
+		}
+		binary.BigEndian.PutUint32(encoded[:], uint32(kind))
+		_, _ = metadata.Write(encoded[:])
+		return openEntry(srcPath, entry, mode, metadata)
+	})
+	if err != nil || len(files) == 0 {
+		return contents, err
 	}
-	if info.Mode()&os.ModeSymlink != 0 && !isRegularFileInside(srcPath, entry) {
+	return fmt.Sprintf("%s:tree1:%x", contents, metadata.Sum(nil)), nil
+}
+
+func openEntry(srcPath, entry string, mode os.FileMode, metadata io.Writer) (io.ReadCloser, error) {
+	if mode.IsDir() {
+		return io.NopCloser(strings.NewReader("")), nil
+	}
+	if mode&os.ModeSymlink != 0 {
 		target, err := os.Readlink(entry)
 		if err != nil {
 			return nil, err
 		}
-		return io.NopCloser(strings.NewReader("symlink:" + filepath.ToSlash(target))), nil
+		_, _ = io.WriteString(metadata, target)
+		_, _ = metadata.Write([]byte{0})
+		if !isRegularFileInside(srcPath, entry) {
+			return io.NopCloser(strings.NewReader("")), nil
+		}
 	}
 	// #nosec G304 - file path is constructed from validated srcPath and filtered file list
 	return os.Open(entry)
@@ -80,18 +93,34 @@ func isRegularFileInside(srcPath, entry string) bool {
 }
 
 func withSymlinkTargets(srcPath string, includeFiles []string) []string {
-	expanded := slices.Clone(includeFiles)
+	expanded := slices.Clip(includeFiles)
 	for _, include := range includeFiles {
-		resolved, err := filepath.EvalSymlinks(filepath.Join(srcPath, filepath.FromSlash(include)))
-		if err != nil {
-			continue
+		prefix, suffix := include, ""
+		if i := strings.IndexAny(include, `*?[`); i >= 0 {
+			prefix, _ = path.Split(include[:i])
+			if prefix == "" {
+				continue
+			}
+			suffix = include[len(prefix):]
 		}
-		relative, err := filepath.Rel(srcPath, resolved)
-		if err == nil && filepath.IsLocal(relative) {
-			expanded = append(expanded, filepath.ToSlash(relative))
+		if target := linkTarget(srcPath, prefix); target != "" {
+			expanded = append(expanded, path.Join(target, suffix))
 		}
 	}
 	return expanded
+}
+
+func linkTarget(root, name string) string {
+	entry := filepath.Join(root, filepath.FromSlash(name))
+	resolved, err := filepath.EvalSymlinks(entry)
+	if err != nil || resolved == entry {
+		return ""
+	}
+	relative, err := filepath.Rel(root, resolved)
+	if err != nil || !filepath.IsLocal(relative) {
+		return ""
+	}
+	return filepath.ToSlash(relative)
 }
 
 func validateAndPreparePath(srcPath string) (string, error) {
@@ -144,6 +173,14 @@ func collectFiles(
 	if err := filepath.WalkDir(srcPath, walker.walkDirFunc); err != nil {
 		return nil, fmt.Errorf("failed to hash %s: %w", srcPath, err)
 	}
+	if len(walker.linkTargets) != 0 {
+		walker.includeFiles = walker.linkTargets
+		if err := filepath.WalkDir(srcPath, walker.walkDirFunc); err != nil {
+			return nil, fmt.Errorf("failed to hash linked sources in %s: %w", srcPath, err)
+		}
+		slices.Sort(retFiles)
+		retFiles = slices.Compact(retFiles)
+	}
 
 	return retFiles, nil
 }
@@ -152,6 +189,7 @@ type fileWalker struct {
 	srcPath      string
 	pm           *patternmatcher.PatternMatcher
 	includeFiles []string
+	linkTargets  []string
 	retFiles     *[]string
 }
 
@@ -182,11 +220,29 @@ func (w *fileWalker) processEntry(relFilePath string, d os.DirEntry) error {
 		return nil
 	}
 
-	if d.Type().IsRegular() || d.Type()&os.ModeSymlink != 0 {
-		*w.retFiles = append(*w.retFiles, relFilePath)
+	if d.Type()&os.ModeSymlink != 0 {
+		w.includeGlobTarget(relFilePath)
+	} else if !d.Type().IsRegular() {
+		return nil
 	}
+	*w.retFiles = append(*w.retFiles, relFilePath)
 
 	return nil
+}
+
+func (w *fileWalker) includeGlobTarget(name string) {
+	for _, pattern := range w.includeFiles {
+		if !strings.ContainsAny(pattern, `*?[`) {
+			continue
+		}
+		if matched, _ := path.Match(pattern, name); !matched {
+			continue
+		}
+		if target := linkTarget(w.srcPath, name); target != "" {
+			w.linkTargets = append(w.linkTargets, target)
+		}
+		return
+	}
 }
 
 func (w *fileWalker) shouldSkip(relFilePath string, d os.DirEntry) (bool, error) {
@@ -224,7 +280,14 @@ func (w *fileWalker) shouldIncludeFile(relFilePath string) bool {
 }
 
 func (w *fileWalker) visitDirectory(dir string) error {
-	if dir == "." || w.shouldIncludeFile(dir) || w.couldIncludeDescendant(dir) {
+	if dir == "." {
+		return nil
+	}
+	if w.shouldIncludeFile(dir) {
+		*w.retFiles = append(*w.retFiles, dir)
+		return nil
+	}
+	if w.couldIncludeDescendant(dir) {
 		return nil
 	}
 	return filepath.SkipDir
@@ -283,6 +346,9 @@ func (w *fileWalker) handleDirectorySkip(relFilePath string) error {
 	if !w.pm.Exclusions() {
 		return filepath.SkipDir
 	}
+	if !w.shouldIncludeFile(relFilePath) && !w.couldIncludeDescendant(relFilePath) {
+		return filepath.SkipDir
+	}
 
 	dirSlash := relFilePath + "/"
 	for _, pat := range w.pm.Patterns() {
@@ -290,13 +356,16 @@ func (w *fileWalker) handleDirectorySkip(relFilePath string) error {
 			continue
 		}
 
-		pattern := filepath.ToSlash(pat.String())
-		wildcard := strings.IndexAny(pattern, `*?[\`)
-		if strings.HasPrefix(pattern, dirSlash) ||
-			(wildcard >= 0 && strings.HasPrefix(dirSlash, pattern[:wildcard])) {
-			return w.visitDirectory(relFilePath)
+		if couldRestoreBelow(filepath.ToSlash(pat.String()), dirSlash) {
+			return nil
 		}
 	}
 
 	return filepath.SkipDir
+}
+
+func couldRestoreBelow(pattern, dirSlash string) bool {
+	wildcard := strings.IndexAny(pattern, `*?[\`)
+	return strings.HasPrefix(pattern, dirSlash) ||
+		(wildcard >= 0 && strings.HasPrefix(dirSlash, pattern[:wildcard]))
 }

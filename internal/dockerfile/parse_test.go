@@ -72,6 +72,8 @@ func (s *ParseTestSuite) TestBuildContextFilesCoversEveryContextRead() {
 		"COPY src/**/*.go /app/":                             {"."},
 		"ADD https://example.com/a.tar /a":                   {},
 		"ADD git@github.com:devsy-org/devsy.git /a":          {},
+		"ADD git@local.txt /a":                               {"git@local.txt"},
+		"ADD user@host:org/project.git /a":                   {},
 		"COPY --from=build /out /out\nCOPY pack*.json ./":    {"pack*.json"},
 	}
 	for instruction, expected := range cases {
@@ -79,6 +81,27 @@ func (s *ParseTestSuite) TestBuildContextFilesCoversEveryContextRead() {
 		s.Require().NoError(err, instruction)
 		s.Equal(expected, parsed.BuildContextFiles(), instruction)
 	}
+}
+
+func (s *ParseTestSuite) TestQuotedBuildContextFiles() {
+	parsed, err := Parse(`FROM alpine
+COPY "package.json" './source'/file /app/
+ADD 'assets/*.txt' /assets/
+COPY ["two words.txt", "/app/"]
+COPY --from=build "generated" /app/
+ADD 'git@github.com:devsy-org/devsy.git' /repo/
+COPY "${DIR}/input" /app/
+COPY "unfinished /app/`)
+	s.Require().NoError(err)
+	s.Equal([]string{
+		"package.json", "source/file", "assets/*.txt", "two words.txt", ".", ".",
+	}, parsed.BuildContextFiles())
+}
+
+func (s *ParseTestSuite) TestBuildContextFileEscapeDirective() {
+	parsed, err := Parse("# escape=`\nFROM alpine\nCOPY `\"file`\" /app/")
+	s.Require().NoError(err)
+	s.Equal([]string{`"file"`}, parsed.BuildContextFiles())
 }
 
 func (s *ParseTestSuite) TestFindBaseImage() {

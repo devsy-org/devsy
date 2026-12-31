@@ -77,34 +77,12 @@ func (d *Dockerfile) BuildContextFiles() []string {
 			if err != nil {
 				continue
 			}
-			for _, source := range contextSources(cmd) {
+			for _, source := range d.contextSources(cmd) {
 				files = append(files, contextPath(source))
 			}
 		}
 	}
 	return files
-}
-
-func contextSources(cmd any) []string {
-	switch cmd := cmd.(type) {
-	case *instructions.AddCommand:
-		return localSources(cmd.SourcePaths)
-	case *instructions.CopyCommand:
-		if cmd.From != "" {
-			return nil
-		}
-		return cmd.SourcePaths
-	case *instructions.RunCommand:
-		return bindMountSources(cmd)
-	default:
-		return nil
-	}
-}
-
-func localSources(sources []string) []string {
-	return slices.DeleteFunc(slices.Clone(sources), func(source string) bool {
-		return strings.Contains(source, "://") || strings.HasPrefix(source, "git@")
-	})
 }
 
 func bindMountSources(cmd *instructions.RunCommand) []string {
