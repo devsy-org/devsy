@@ -76,6 +76,12 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"preserves a partial Compose project with a network limit",
+			func(ctx context.Context) { tc.verifyPartialLimitedCompose(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"leaves a partial Compose project running on forced deletion",
 			func(ctx context.Context) { tc.verifyPartialComposeForce(ctx) },
 			ginkgo.SpecTimeout(framework.TimeoutLong()),

@@ -42,6 +42,33 @@ func (c Compose) CheckRemoval(ctx context.Context, options ComposeDeleteOptions)
 	if err := c.RequireEmpty(ctx); err != nil || !options.RemoveVolumes {
 		return err
 	}
+	return c.requireNoVolumes(ctx)
+}
+
+func (p ComposeContainers) CheckMissingPrimary(
+	ctx context.Context,
+	options ComposeDeleteOptions,
+) error {
+	if len(p.found) != 0 {
+		return fmt.Errorf(
+			"main container missing; inspect Compose project %q before retrying: services remain",
+			p.Name(),
+		)
+	}
+	if !options.RemoveVolumes {
+		return nil
+	}
+	if err := p.project.requireNoVolumes(ctx); err != nil {
+		return fmt.Errorf(
+			"main container missing; inspect Compose project %q before retrying: %w",
+			p.Name(),
+			err,
+		)
+	}
+	return nil
+}
+
+func (c Compose) requireNoVolumes(ctx context.Context) error {
 	volumes, err := c.resourceIDs(ctx, "volume")
 	if err != nil {
 		return fmt.Errorf("list Compose volumes: %w", err)

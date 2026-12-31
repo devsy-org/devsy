@@ -266,6 +266,30 @@ func TestLimitedComposeStopIgnoresHooksAndStopsOtherProjectContainers(t *testing
 	assert.Equal(t, append(composeDiscoveryCalls(), "stop "+limitTestOther), d.dockerCalls(t))
 }
 
+func TestLimitedComposeMissingPrimaryPreservesUnmarkedService(t *testing.T) {
+	r, d := newLimitedComposeFixture(t, config.ContainerStatusExited)
+	d.findResult = nil
+	r.workspaceConfig.Agent.Local = pkgconfig.BoolTrue
+	ws := r.workspaceConfig.Workspace
+	ws.Context = pkgconfig.DefaultContext
+	require.NoError(t, provider.SaveWorkspaceConfig(ws))
+	var state netlimit.State
+	raw := `{"compose":{"project":"` + composeTestProject + `"}}`
+	require.NoError(t, json.Unmarshal([]byte(raw), &state))
+	require.NoError(t, state.Save(ws.Context, ws.ID))
+	peer := limitedFixtureInspect(limitTestPeer, limitTestNetwork, true)
+	writeFile(
+		t,
+		os.Getenv("DEVSY_LIMIT_TEST_INSPECT"),
+		marshalConfigValue(t, []map[string]any{peer}),
+	)
+	require.ErrorContains(t, r.Stop(t.Context()), "main container missing")
+	err := r.Delete(t.Context(), DeleteOptions{RemoveVolumes: true})
+	require.ErrorIs(t, err, ErrTeardownPreflight)
+	require.ErrorContains(t, err, composeTestProject)
+	assert.Equal(t, slices.Repeat(composeDiscoveryCalls(), 2), d.dockerCalls(t))
+}
+
 func TestLimitedComposeDeleteIgnoresHooksAndOnlyRemovesRequestedVolumes(t *testing.T) {
 	for _, remove := range []bool{false, true} {
 		t.Run(

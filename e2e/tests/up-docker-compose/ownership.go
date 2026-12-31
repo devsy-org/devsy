@@ -59,7 +59,7 @@ services:
 	)
 }
 
-func (tc *testContext) removeComposePrimary(ctx context.Context) *container.InspectResponse {
+func (tc *testContext) startPartialCompose(ctx context.Context) *provider.Workspace {
 	project := fmt.Sprintf("partial-%d", time.Now().UnixNano())
 	dir := writeComposeCollisionWorkspace(project, "app")
 	ginkgo.DeferCleanup(tc.f.DevsyWorkspaceDelete, project, "--force")
@@ -68,6 +68,13 @@ func (tc *testContext) removeComposePrimary(ctx context.Context) *container.Insp
 	framework.ExpectNoError(tc.f.DevsyUp(ctx, dir, "--id", project))
 	owner, err := tc.f.FindWorkspace(ctx, project)
 	framework.ExpectNoError(err)
+	return owner
+}
+
+func (tc *testContext) removeComposePrimary(
+	ctx context.Context,
+	owner *provider.Workspace,
+) *container.InspectResponse {
 	app, err := tc.getAppContainer(ctx, owner)
 	framework.ExpectNoError(err)
 	ids, err := tc.findComposeContainer(ctx, owner.UID, "helper")
@@ -81,7 +88,7 @@ func (tc *testContext) removeComposePrimary(ctx context.Context) *container.Insp
 }
 
 func (tc *testContext) verifyPartialComposeRetry(ctx context.Context) {
-	helper := tc.removeComposePrimary(ctx)
+	helper := tc.removeComposePrimary(ctx, tc.startPartialCompose(ctx))
 	project := helper.Config.Labels[pkgconfig.ComposeProjectLabel]
 	for _, running := range []bool{true, false} {
 		if !running {
@@ -104,7 +111,7 @@ func (tc *testContext) verifyPartialComposeRetry(ctx context.Context) {
 }
 
 func (tc *testContext) verifyPartialComposeVolumes(ctx context.Context) {
-	helper := tc.removeComposePrimary(ctx)
+	helper := tc.removeComposePrimary(ctx, tc.startPartialCompose(ctx))
 	project := helper.Config.Labels[pkgconfig.ComposeProjectLabel]
 	volume := project + "-data"
 	label := pkgconfig.ComposeProjectLabel + "=" + project
@@ -114,7 +121,12 @@ func (tc *testContext) verifyPartialComposeVolumes(ctx context.Context) {
 	framework.ExpectNoError(run("volume", "create", "--label", label, volume))
 	ginkgo.DeferCleanup(tc.dockerHelper.DeleteVolume, volume)
 	framework.ExpectNoError(run("rm", "-f", helper.ID))
-	args := []string{cmdWorkspace, composeSecretDeleteCommand, project, "--remove-volumes"}
+	args := []string{
+		cmdWorkspace,
+		composeSecretDeleteCommand,
+		project,
+		names.Flag(names.RemoveVolumes),
+	}
 	out, stderr, err := tc.f.ExecCommandCapture(ctx, args)
 	gomega.Expect(err).To(gomega.HaveOccurred())
 	gomega.Expect(out + stderr).To(gomega.ContainSubstring("retry without --remove-volumes"))
@@ -122,11 +134,37 @@ func (tc *testContext) verifyPartialComposeVolumes(ctx context.Context) {
 	framework.ExpectNoError(err)
 	framework.ExpectNoError(run("volume", "inspect", volume))
 	framework.ExpectNoError(tc.dockerHelper.DeleteVolume(ctx, volume))
-	framework.ExpectNoError(tc.f.DevsyWorkspaceDelete(ctx, project, "--remove-volumes"))
+	framework.ExpectNoError(
+		tc.f.DevsyWorkspaceDelete(ctx, project, names.Flag(names.RemoveVolumes)),
+	)
+}
+
+func (tc *testContext) verifyPartialLimitedCompose(ctx context.Context) {
+	owner := tc.startPartialCompose(ctx)
+	_, stderr, err := tc.f.ExecCommandCapture(ctx, []string{
+		cmdWorkspace, "limit", owner.ID, "--allow-host", "example.com",
+	})
+	framework.ExpectNoError(err, "%s", stderr)
+	helper := tc.removeComposePrimary(ctx, owner)
+	out, stderr, err := tc.f.ExecCommandCapture(ctx, []string{
+		cmdWorkspace, composeSecretDeleteCommand, owner.ID, names.Flag(names.RemoveVolumes),
+	})
+	gomega.Expect(err).To(gomega.HaveOccurred())
+	gomega.Expect(out + stderr).To(gomega.ContainSubstring("inspect Compose project"))
+	_, err = tc.f.FindWorkspace(ctx, owner.ID)
+	framework.ExpectNoError(err)
+	current, err := tc.inspectContainer(ctx, []string{helper.ID})
+	framework.ExpectNoError(err)
+	gomega.Expect(current.State.Running).To(gomega.BeTrue())
+	gomega.Expect(current.State.StartedAt).To(gomega.Equal(helper.State.StartedAt))
+	framework.ExpectNoError(
+		tc.dockerHelper.Run(ctx, []string{"rm", "-f", helper.ID}, docker.Streams{}),
+	)
+	framework.ExpectNoError(tc.f.DevsyWorkspaceDelete(ctx, owner.ID))
 }
 
 func (tc *testContext) verifyPartialComposeForce(ctx context.Context) {
-	helper := tc.removeComposePrimary(ctx)
+	helper := tc.removeComposePrimary(ctx, tc.startPartialCompose(ctx))
 	project := helper.Config.Labels[pkgconfig.ComposeProjectLabel]
 	framework.ExpectNoError(tc.f.DevsyWorkspaceDelete(ctx, project, "--force"))
 	_, err := tc.f.FindWorkspace(ctx, project)
@@ -234,7 +272,7 @@ func (tc *testContext) verifyMixedComposeProject(ctx context.Context) {
 
 	for _, args := range [][]string{
 		{cmdWorkspace, "stop", ownerID},
-		{cmdWorkspace, "delete", ownerID, "--remove-volumes"},
+		{cmdWorkspace, "delete", ownerID, names.Flag(names.RemoveVolumes)},
 		{
 			cmdWorkspace, "up", "--trust", flagIDE, ideNone, dir, names.Flag(names.ID), ownerID,
 			names.Flag(names.Recreate), names.Flag(names.DevContainerOverlay), overlayPath,

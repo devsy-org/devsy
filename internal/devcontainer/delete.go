@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/devsy-org/devsy/internal/netlimit"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
@@ -62,6 +63,9 @@ func (r *runner) stopManagedContainer(
 		return err
 	}
 	if project.limited {
+		if details == nil {
+			return project.members.CheckMissingPrimary(ctx, netlimit.ComposeDeleteOptions{})
+		}
 		return project.members.Stop(ctx)
 	}
 	return r.stopContainer(ctx, details)

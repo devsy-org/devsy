@@ -59,15 +59,7 @@ func (r *runner) deletePlan(
 			return nil, err
 		}
 		if project.limited {
-			plan := &teardownPlan{}
-			plan.add("limited Compose project", true, func(ctx context.Context) error {
-				return project.members.Delete(
-					ctx,
-					netlimit.ComposeDeleteOptions{RemoveVolumes: options.RemoveVolumes},
-				)
-			})
-			r.addDeliveryTeardown(plan)
-			return plan, nil
+			return r.limitedTeardown(ctx, project.members, details, options)
 		}
 		if err := r.checkRemainingProject(ctx, details, d, options); err != nil {
 			log.Warnf("leaving workspace resources unchanged: %v", err)
@@ -75,6 +67,28 @@ func (r *runner) deletePlan(
 		}
 	}
 	return r.buildTeardownPlan(details, options), nil
+}
+
+func (r *runner) limitedTeardown(
+	ctx context.Context,
+	members netlimit.ComposeContainers,
+	details *config.ContainerDetails,
+	options DeleteOptions,
+) (*teardownPlan, error) {
+	cleanup := netlimit.ComposeDeleteOptions{RemoveVolumes: options.RemoveVolumes}
+	if details == nil {
+		if err := members.CheckMissingPrimary(ctx, cleanup); err != nil {
+			log.Warnf("leaving workspace resources unchanged: %v", err)
+			return nil, err
+		}
+		cleanup.RemoveVolumes = false
+	}
+	plan := &teardownPlan{}
+	plan.add("limited Compose project", true, func(ctx context.Context) error {
+		return members.Delete(ctx, cleanup)
+	})
+	r.addDeliveryTeardown(plan)
+	return plan, nil
 }
 
 func savedComposeProject(ws *provider.Workspace) (string, error) {
