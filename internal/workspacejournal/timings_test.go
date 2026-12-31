@@ -119,6 +119,65 @@ func TestLastRunSeparatesLifecycleCommands(t *testing.T) {
 	}
 }
 
+func TestLastRunOverlappingImports(t *testing.T) {
+	at := func(sec int64, id string, state status.State) Event {
+		return Event{
+			Timestamp: time.Unix(sec, 0), OperationID: id, Pipeline: status.PipelineWorkspaceUp,
+			Phase: status.PhaseImportingWorkspace, State: state,
+		}
+	}
+	first := at(1, "first", status.StateStarted)
+	second := at(2, "second", status.StateStarted)
+	completed := at(4, "second", status.StateSucceeded)
+	for _, events := range [][]Event{
+		{first, second, at(3, "first", status.StateFailed), completed},
+		{first, second, completed, at(5, "first", status.StateFailed)},
+	} {
+		run, ok := LastRun(events)
+		require.True(t, ok)
+		require.Equal(t, second.Timestamp, run.Started)
+		require.Equal(t, int64(2000), run.DurationMillis)
+		require.Equal(t, []Step{
+			{
+				Phase:          status.PhaseImportingWorkspace,
+				State:          status.StateSucceeded,
+				DurationMillis: 2000,
+			},
+		}, run.Steps)
+	}
+}
+
+func TestLastRunIgnoresSupersededStartupDuringStop(t *testing.T) {
+	start := Event{
+		OperationID: "up",
+		Phase:       status.PhaseResolvingConfig,
+		State:       status.StateStarted,
+	}
+	stop := Event{
+		OperationID: "stop",
+		Phase:       status.PhaseStoppingWorkspace,
+		State:       status.StateStarted,
+	}
+	child := Event{OperationID: "child", ParentOperationID: "up", State: status.StateStarted}
+	late := start
+	late.State = status.StateFailed
+	end := stop
+	end.State = status.StateSucceeded
+	events := []Event{start, stop, child, late, end, {
+		OperationID: "leaf", ParentOperationID: "child", State: status.StateSucceeded,
+	}}
+	for i := range events {
+		events[i].Timestamp = time.Unix(int64(i), 0)
+		events[i].Pipeline = status.PipelineWorkspaceUp
+	}
+	run, ok := LastRun(events)
+	require.True(t, ok)
+	require.Equal(t, int64(3000), run.DurationMillis)
+	require.Equal(t, []Step{{
+		Phase: status.PhaseStoppingWorkspace, State: status.StateSucceeded, DurationMillis: 3000,
+	}}, run.Steps)
+}
+
 func TestLastRun_NoEvents(t *testing.T) {
 	if _, ok := LastRun(nil); ok {
 		t.Fatal("run found in an empty journal")

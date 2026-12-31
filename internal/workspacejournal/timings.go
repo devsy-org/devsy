@@ -22,8 +22,9 @@ type Run struct {
 }
 
 type openStep struct {
-	index   int
-	started time.Time
+	index       int
+	started     time.Time
+	operationID string
 }
 
 type runBuilder struct {
@@ -85,7 +86,11 @@ func (b *runBuilder) add(e Event) {
 	key := stepKey(e)
 	current, ok := b.open[key]
 	if !ok {
-		current = openStep{index: len(b.run.Steps), started: e.Timestamp}
+		current = openStep{
+			index:       len(b.run.Steps),
+			started:     e.Timestamp,
+			operationID: e.OperationID,
+		}
 		b.open[key] = current
 		b.run.Steps = append(b.run.Steps, Step{
 			Phase: e.Phase,
@@ -116,16 +121,42 @@ func (b *runBuilder) depth(e Event) int {
 	return depth
 }
 
+type supersededOperations map[string]bool
+
+func (s supersededOperations) remember(b *runBuilder) {
+	for _, step := range b.open {
+		if step.operationID != "" {
+			s[step.operationID] = true
+		}
+	}
+}
+
+func (s supersededOperations) includes(e Event) bool {
+	if !s[e.ParentOperationID] {
+		return s[e.OperationID]
+	}
+	if e.OperationID != "" {
+		s[e.OperationID] = true
+	}
+	return true
+}
+
 func LastRun(events []Event) (Run, bool) {
-	var builder *runBuilder
-	for _, e := range events {
-		if builder == nil || builder.startsNewRun(e) {
+	if len(events) == 0 {
+		return Run{}, false
+	}
+	previous := supersededOperations{}
+	builder := newRunBuilder(events[0])
+	builder.add(events[0])
+	for _, e := range events[1:] {
+		if previous.includes(e) {
+			continue
+		}
+		if builder.startsNewRun(e) {
+			previous.remember(builder)
 			builder = newRunBuilder(e)
 		}
 		builder.add(e)
-	}
-	if builder == nil {
-		return Run{}, false
 	}
 	return builder.run, true
 }
