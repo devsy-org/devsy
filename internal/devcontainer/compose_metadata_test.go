@@ -392,15 +392,9 @@ func TestComposeIdentityAllowsOnlyOwnerToRecreateInvalidContract(t *testing.T) {
 		pkgconfig.ComposeServiceLabel: composeSecretTestServiceName,
 		pkgconfig.DevcontainerIDLabel: r.id,
 	}
-	details := &config.ContainerDetails{Config: config.ContainerDetailsConfig{Labels: labels}}
 	recreate := UpOptions{Recreate: true}
 	verify := func(options UpOptions) error {
-		return r.verifyExistingComposeIdentity(
-			details,
-			composeTestProject,
-			composeSecretTestServiceName,
-			options,
-		)
+		return r.verifyExistingComposeOwner(labels, options)
 	}
 	require.ErrorContains(t, verify(UpOptions{}), "cannot verify compose container ownership")
 	require.NoError(t, verify(recreate))
@@ -411,6 +405,7 @@ func TestComposeIdentityAllowsOnlyOwnerToRecreateInvalidContract(t *testing.T) {
 	require.ErrorContains(t, verify(recreate), "belongs to a different workspace")
 	labels[composeContractLabel] = marshalConfigValue(t, composeContract{Workspace: r.id})
 	require.NoError(t, verify(recreate))
+	details := &config.ContainerDetails{Config: config.ContainerDetailsConfig{Labels: labels}}
 	require.ErrorContains(
 		t,
 		composeMetadataError(details),

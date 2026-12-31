@@ -16,17 +16,22 @@ import (
 	"github.com/onsi/gomega"
 )
 
-func writeComposeCollisionWorkspace(project string) string {
+func writeComposeCollisionWorkspace(project, service string) string {
 	dir, err := framework.CreateTempDir()
 	framework.ExpectNoError(err)
 	ginkgo.DeferCleanup(os.RemoveAll, dir)
-	devcontainer := `{"dockerComposeFile":["compose.yaml"],"service":"app","workspaceFolder":"/workspaces"}`
+	devcontainer := fmt.Sprintf(`{
+		"dockerComposeFile":["compose.yaml"],"service":%q,"runServices":[%q],"workspaceFolder":"/workspaces"
+	}`, service, service)
 	framework.ExpectNoError(
 		os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(devcontainer), 0o600),
 	)
 	composeFile := fmt.Sprintf(`name: %s
 services:
   app:
+    image: ghcr.io/devsy-org/test-images/base:ubuntu
+    command: sleep infinity
+  worker:
     image: ghcr.io/devsy-org/test-images/base:ubuntu
     command: sleep infinity
 `, project)
@@ -38,10 +43,13 @@ services:
 
 func (tc *testContext) verifyComposeProjectCollision(ctx context.Context) {
 	project := fmt.Sprintf("compose-collision-%d", time.Now().UnixNano())
-	contenderDir := writeComposeCollisionWorkspace(project)
+	contenderDir := writeComposeCollisionWorkspace(project, "app")
+	workerDir := writeComposeCollisionWorkspace(project, "worker")
+	workerID := project + "-worker"
+	ginkgo.DeferCleanup(tc.f.DevsyWorkspaceDelete, workerID)
 	contenderID := project + "-contender"
 	ginkgo.DeferCleanup(tc.f.DevsyWorkspaceDelete, contenderID)
-	ownerDir := writeComposeCollisionWorkspace(project)
+	ownerDir := writeComposeCollisionWorkspace(project, "app")
 	ownerID := project + "-owner"
 	ginkgo.DeferCleanup(tc.f.DevsyWorkspaceDelete, ownerID)
 	framework.ExpectNoError(tc.f.DevsyUp(ctx, ownerDir, "--id", ownerID))
@@ -59,6 +67,8 @@ func (tc *testContext) verifyComposeProjectCollision(ctx context.Context) {
 	args := []string{contenderDir, "--id", contenderID}
 	tc.expectComposeCollision(ctx, stopped, args)
 	tc.expectComposeCollision(ctx, stopped, append(args, "--recreate"))
+	workerArgs := []string{workerDir, "--id", workerID}
+	tc.expectComposeCollision(ctx, stopped, workerArgs)
 
 	framework.ExpectNoError(tc.f.DevsyUp(ctx, ownerDir, "--id", ownerID))
 	running, err := tc.getAppContainer(ctx, owner)
@@ -66,6 +76,7 @@ func (tc *testContext) verifyComposeProjectCollision(ctx context.Context) {
 	gomega.Expect(running.ID).To(gomega.Equal(original.ID))
 	gomega.Expect(running.State.Running).To(gomega.BeTrue())
 	tc.expectComposeCollision(ctx, running, append(args, "--recreate"))
+	tc.expectComposeCollision(ctx, running, append(workerArgs, "--recreate"))
 }
 
 func (tc *testContext) expectComposeCollision(

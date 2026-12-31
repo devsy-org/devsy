@@ -45,6 +45,10 @@ func ensureComposeWithFixture(
 		details = &config.ContainerDetails{
 			ID:    requireExistingContainerID,
 			State: config.ContainerDetailsState{Status: status},
+			Config: config.ContainerDetailsConfig{Labels: map[string]string{
+				pkgconfig.ComposeProjectLabel: composeTestProject,
+				pkgconfig.ComposeServiceLabel: composeSecretTestServiceName,
+			}},
 		}
 	}
 	r := newTestRunner(&mockDriver{})
@@ -189,6 +193,40 @@ func TestEnsureComposeContainerRejectsForeignOwner(t *testing.T) {
 			require.NoFileExists(t, marker)
 		})
 	}
+}
+
+func TestComposeProjectChecksEveryService(t *testing.T) {
+	r := newTestRunner(&mockDriver{})
+	r.idLabels = []string{"custom-owner=" + r.id}
+	params := composeLookupParams(nil, UpOptions{Recreate: true})
+	labels := map[string]string{
+		pkgconfig.ComposeProjectLabel: composeTestProject,
+		pkgconfig.ComposeServiceLabel: "helper",
+	}
+	containers := []config.ContainerDetails{
+		{Config: config.ContainerDetailsConfig{Labels: map[string]string{
+			pkgconfig.ComposeProjectLabel: composeTestProject,
+			pkgconfig.ComposeServiceLabel: composeSecretTestServiceName,
+			composeContractLabel:          composeLookupContract(t, r.id),
+			"custom-owner":                r.id,
+		}}},
+		{Config: config.ContainerDetailsConfig{Labels: labels}},
+	}
+	selected, err := r.selectComposeContainer(containers, params)
+	require.NoError(t, err)
+	require.Same(t, &containers[0], selected)
+	const foreignID = "another-project-owner"
+	labels[pkgconfig.DevcontainerIDLabel] = foreignID
+	_, err = r.selectComposeContainer(containers, params)
+	require.ErrorContains(t, err, "different workspace")
+	delete(labels, pkgconfig.DevcontainerIDLabel)
+	labels[composeContractLabel] = composeLookupContract(t, foreignID)
+	_, err = r.selectComposeContainer(containers, params)
+	require.ErrorContains(t, err, "different workspace")
+	containers[1].State.Status = config.ContainerStatusRemoving
+	selected, err = r.selectComposeContainer(containers, params)
+	require.NoError(t, err)
+	require.Same(t, &containers[0], selected)
 }
 
 func TestEnsureComposeContainerRequireExistingKeepsRunningContainer(t *testing.T) {

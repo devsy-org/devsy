@@ -305,20 +305,20 @@ func (r *runner) findComposeContainerForUp(
 	ctx context.Context,
 	params *composeContainerParams,
 ) (*config.ContainerDetails, error) {
-	project, service := params.project.Name, params.runParams.parsedConfig.Config.Service
-	details, err := params.composeHelper.FindDevContainer(ctx, project, service)
+	project := params.project.Name
+	helper := params.composeHelper.Docker
+	ids, err := helper.FindContainer(ctx, []string{pkgconfig.ComposeProjectLabel + "=" + project})
 	if err != nil {
-		return nil, fmt.Errorf("find dev container: %w", err)
+		return nil, fmt.Errorf("find compose project containers: %w", err)
 	}
-	if err := r.verifyExistingComposeIdentity(
-		details,
-		project,
-		service,
-		params.runParams.options,
-	); err != nil {
-		return nil, err
+	var containers []config.ContainerDetails
+	if len(ids) != 0 {
+		containers, err = helper.InspectContainers(ctx, ids)
+		if err != nil {
+			return nil, fmt.Errorf("inspect compose project containers: %w", err)
+		}
 	}
-	return details, nil
+	return r.selectComposeContainer(containers, params)
 }
 
 // prepareComposeOptions rejects a reuse the container cannot honor and returns

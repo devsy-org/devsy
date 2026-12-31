@@ -109,17 +109,34 @@ func verifyCreatedComposeContainer(
 	return err
 }
 
-func (r *runner) verifyExistingComposeIdentity(
-	details *config.ContainerDetails,
-	project, service string,
-	options UpOptions,
-) error {
-	if details == nil {
-		return nil
+func (r *runner) selectComposeContainer(
+	containers []config.ContainerDetails,
+	params *composeContainerParams,
+) (*config.ContainerDetails, error) {
+	var selected *config.ContainerDetails
+	for i := range containers {
+		details := &containers[i]
+		if details.State.Status == config.ContainerStatusRemoving {
+			continue
+		}
+		labels := details.Config.Labels
+		if err := r.verifyExistingComposeOwner(labels, params.runParams.options); err != nil {
+			return nil, err
+		}
+		service := labels[pkgconfig.ComposeServiceLabel]
+		if selected == nil && service == params.runParams.parsedConfig.Config.Service {
+			selected = details
+		}
 	}
-	labels := details.Config.Labels
+	return selected, nil
+}
+
+func (r *runner) verifyExistingComposeOwner(labels map[string]string, options UpOptions) error {
 	value := labels[composeContractLabel]
 	if value == "" {
+		if id := labels[pkgconfig.DevcontainerIDLabel]; id != "" && id != r.id {
+			return foreignComposeOwnerError()
+		}
 		return nil
 	}
 	var owner struct {
@@ -134,7 +151,7 @@ func (r *runner) verifyExistingComposeIdentity(
 		}
 		owner.Workspace = r.id
 	}
-	return r.verifyComposeIdentity(labels, project, service, owner.Workspace)
+	return r.verifyComposeOwner(labels, owner.Workspace)
 }
 
 func (r *runner) verifyComposeIdentity(
@@ -148,13 +165,21 @@ func (r *runner) verifyComposeIdentity(
 			composeProjectNameGuidance,
 		)
 	}
+	return r.verifyComposeOwner(labels, workspace)
+}
+
+func (r *runner) verifyComposeOwner(labels map[string]string, workspace string) error {
 	if workspace != r.id || !r.matchesComposeIDLabels(labels) {
-		return fmt.Errorf(
-			"compose container belongs to a different workspace; %s",
-			composeProjectNameGuidance,
-		)
+		return foreignComposeOwnerError()
 	}
 	return nil
+}
+
+func foreignComposeOwnerError() error {
+	return fmt.Errorf(
+		"compose container belongs to a different workspace; %s",
+		composeProjectNameGuidance,
+	)
 }
 
 func (r *runner) matchesComposeIDLabels(labels map[string]string) bool {
