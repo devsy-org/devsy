@@ -24,7 +24,8 @@ import (
 )
 
 const (
-	attachedSecret = "ATTACHED_SECRET"
+	attachedSecret   = "ATTACHED_SECRET"
+	dockerRunCommand = "run"
 )
 
 const envEqualsIsolatedHomeLabel = "env-equals-isolated-home"
@@ -78,7 +79,7 @@ var _ = ginkgo.Describe(
 			err := dtc.dockerHelper.Run(
 				ctx,
 				[]string{
-					"run",
+					dockerRunCommand,
 					"-d",
 					"--label",
 					"devsy-e2e-test-container=true",

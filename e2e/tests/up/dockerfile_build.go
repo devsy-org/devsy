@@ -127,7 +127,7 @@ var _ = ginkgo.Describe(
 				`
 				var stdout, stderr bytes.Buffer
 				err = dockerHelper.Run(ctx, []string{
-					remoteAgentDockerRunFlag,
+					dockerRunCommand,
 					"--rm",
 					"--pull=never",
 					"--network=none",

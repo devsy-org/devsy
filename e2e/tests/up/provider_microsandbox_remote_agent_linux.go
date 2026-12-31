@@ -40,7 +40,6 @@ type remoteAgentArtifactServer struct {
 }
 
 const (
-	remoteAgentDockerRunFlag   = "run"
 	remoteAgentDockerMountFlag = "--mount"
 	remoteAgentDockerEnvFlag   = "--env"
 )
@@ -335,7 +334,7 @@ test -s /etc/ssl/certs/ca-certificates.crt &&
 
 func remoteAgentContainerArgs(name, bundleRoot, dockerPath, devsyHome string) []string {
 	return []string{
-		remoteAgentDockerRunFlag,
+		dockerRunCommand,
 		"-d",
 		"--name",
 		name,
