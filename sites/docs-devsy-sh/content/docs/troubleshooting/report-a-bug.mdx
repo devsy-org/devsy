@@ -25,7 +25,7 @@ devsy workspace events WORKSPACE_NAME --timings
 
 Run this immediately after `workspace up`. It shows the latest operation. A parent step includes its indented steps, so adding all the rows counts some time twice. For scripts, add `--result-format json` and read `run.durationMillis` and `run.steps`.
 
-- If you stopped a workspace and the configuration hasn't changed, run `devsy workspace up WORKSPACE_NAME` to reuse it. You don't need `--recreate` to restart it.
+- If you stopped a workspace and the configuration hasn't changed, run `devsy workspace up WORKSPACE_NAME` to reuse it. For a stopped [WSLg workspace](../where-workspaces-run/docker-provider-via-wsl.mdx#experimental-wslg-display-discovery), run `devsy workspace up WORKSPACE_NAME --recreate` even if the configuration is unchanged. This refreshes the display settings and socket mounts.
 - If `building_image` takes most of a new workspace's time, consider a [prebuild](../automate-and-build/prebuild-a-workspace.mdx). Check the log for `using prebuilt image`. A new workspace can still take longer than a restart, especially when the image has to be downloaded.
 - If `running_lifecycle_hook` takes most of the time, inspect `devsy workspace logs WORKSPACE_NAME --source setup`. An image alone won't skip a project command that runs on every start.
 
