@@ -1296,6 +1296,18 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
 		ginkgo.It(
+			"reads the linked Git worktree through an explicit common directory mount",
+			ginkgo.Label(envEqualsIsolatedHomeLabel),
+			func(ctx context.Context) {
+				if runtime.GOOS != osLinux {
+					ginkgo.Skip("requires local Linux Docker")
+				}
+				checkLinkedWorktree(ctx, dtc.f)
+			},
+			ginkgo.SpecTimeout(framework.TimeoutModerate()),
+		)
+
+		ginkgo.It(
 			"git safe.directory configured for non-root bind-mounted workspace",
 			func(ctx context.Context) {
 				tempDir, err := setupWorkspace(

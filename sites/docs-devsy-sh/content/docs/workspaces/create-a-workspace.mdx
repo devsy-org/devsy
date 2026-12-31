@@ -96,6 +96,21 @@ devsy workspace up ./path/to/my-folder
 
 Devsy builds from the folder's `devcontainer.json`. Docker and Podman on your machine use the folder in place. Machine and remote providers get a copy. See [.devsyignore](#devsyignore) to exclude files.
 
+#### Linked Git worktrees on local Linux Docker
+
+A linked worktree can have a `.git` file pointing to an absolute path in the main repository's Git directory. The workspace folder mount alone does not make that path available in the container. For a local Linux Docker provider, you can explicitly bind the common Git directory at the same absolute path:
+
+```sh
+worktree=/absolute/path/to/linked-worktree
+common_dir=$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir)
+devsy workspace up "$worktree" --ide none \
+  --mount "type=bind,source=$common_dir,target=$common_dir"
+```
+
+Check the worktree's `.git` file first: this recipe is for an absolute `gitdir` path inside that common directory. Relative `gitdir` links may resolve differently in the container and are not covered. The mount syntax splits on commas and `=`, so paths containing either character are not supported by this example. The Docker daemon must be local and able to access the host paths. The container image must include Git. File ownership and permissions still apply; if Git reports dubious ownership, resolve it for the exact workspace according to your security policy.
+
+The extra mount gives the container writable access to shared Git history, refs, configuration and worktree indexes. Only use it with a trusted workspace and image. A separate clone avoids sharing the host repository's Git metadata; copy any uncommitted work separately if needed.
+
 **Image**
 
 ```sh
