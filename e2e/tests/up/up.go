@@ -74,6 +74,20 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-workspaces"), fun
 		ginkgo.SpecTimeout(framework.TimeoutModerate()),
 	)
 
+	ginkgo.It(
+		"preserves workspace variables supplied alongside proxy options",
+		func(ctx context.Context) {
+			name, f, err := framework.SetupDockerWorkspace("tests/up/testdata/docker", initialDir)
+			framework.ExpectNoError(err)
+			framework.SetEnvForSpec(pkgconfig.EnvFlagsUp, `{"workspaceEnv":["FROM_PROXY=two"]}`)
+			framework.ExpectNoError(f.DevsyUp(ctx, name, "--workspace-env", "FROM_CLI=one"))
+			out, err := f.DevsySSH(ctx, name, `printf '%s:%s' "$FROM_CLI" "$FROM_PROXY"`)
+			framework.ExpectNoError(err)
+			framework.ExpectEqual(out, "one:two")
+		},
+		ginkgo.SpecTimeout(framework.TimeoutShort()),
+	)
+
 	ginkgo.It("with env vars", func(ctx context.Context) {
 		f, err := framework.SetupDockerProvider(filepath.Join(initialDir, "bin"), dockerValue)
 		framework.ExpectNoError(err)
