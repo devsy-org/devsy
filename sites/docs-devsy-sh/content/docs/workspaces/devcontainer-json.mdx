@@ -40,6 +40,8 @@ devsy workspace up github.com/my-org/my-repo --devcontainer ./path/to/devcontain
 
 Use `extends` to inherit from other configurations. Keep local files a configuration depends on inside its folder.
 
+If two profiles inherit the same local file, Devsy applies that file once. For example, if `web.json` and `tests.json` both extend `base.json`, `"extends": ["web.json", "tests.json"]` applies `base.json`, then `web.json`, then `tests.json`, then the project’s own settings. An override in `web.json` stays in effect unless `tests.json` or the project overrides it. A file that refers back to a parent still being loaded creates a cycle and Devsy reports an error.
+
 ### Existing workspaces
 
 Devsy remembers which configuration each workspace uses. If a later search finds a different file, Devsy warns and keeps the saved one. To switch files, recreate the workspace:
