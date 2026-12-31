@@ -124,6 +124,8 @@ A Dockerfile-specific ignore file such as `Custom.Dockerfile.dockerignore` besid
 
 A wildcard exception in `.dockerignore` can bring a file back into the build. For example, `scripts` followed by `!**/alias.sh` includes `scripts/alias.sh` but leaves `scripts/install.sh` out. If your Dockerfile copies `scripts`, editing `alias.sh` changes the prebuild tag. If you use these exceptions, run your prebuild workflow again after upgrading. Older versions could reuse a stale image.
 
+If your Dockerfile quotes source names, for example `COPY "package.json" /app/` or `ADD 'metadata.txt' /app/`, regenerate the prebuild after upgrading. Older versions could reuse the previous image after you edited those files.
+
 Without a Dockerfile, Devsy hashes the folder that holds `devcontainer.json`.
 
 The image tag is `devsy-` followed by 32 hex characters. Devsy looks for that tag in each prebuild repository and uses the image it finds.

@@ -54,6 +54,9 @@ func TestPrebuildHashFollowsWhatTheBuildReads(t *testing.T) {
 		{"copied git data", "FROM alpine\nCOPY .git /src", gitIndex, true},
 		{"glob", "FROM alpine\nCOPY pack*.json /src/", "package.json", true},
 		{"outside glob", "FROM alpine\nCOPY pack*.json /src/", readme, false},
+		{"quoted copy", base + "\nCOPY \"package.json\" /src/", "package.json", true},
+		{"quoted add", base + "\nADD 'package.json' /src/", "package.json", true},
+		{"outside quoted source", base + "\nCOPY 'package.json' /src/", readme, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

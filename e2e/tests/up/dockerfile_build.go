@@ -18,6 +18,7 @@ import (
 
 const (
 	dockerValue = "docker"
+	imageCat    = "/bin/cat"
 )
 
 var _ = ginkgo.Describe(
@@ -191,7 +192,7 @@ var _ = ginkgo.Describe(
 					[]string{
 						compatibilityExecCommand,
 						container.ID,
-						"/bin/cat",
+						imageCat,
 						"/scripts/alias.sh",
 					},
 					docker.Streams{Stdout: &copied},
@@ -200,6 +201,55 @@ var _ = ginkgo.Describe(
 				gomega.Expect(copied.String()).To(gomega.Equal("alias yr='date +%Y'"))
 			},
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
+		)
+
+		ginkgo.It(
+			"rebuilds after edits to quoted COPY and ADD sources",
+			func(ctx context.Context) {
+				dir, err := setupWorkspace(
+					"tests/up/testdata/docker-dockerfile-buildcontext", initialDir, f,
+				)
+				framework.ExpectNoError(err)
+				write := func(name, value string) {
+					ginkgo.GinkgoHelper()
+					framework.ExpectNoError(
+						os.WriteFile(filepath.Join(dir, name), []byte(value), 0o600),
+					)
+				}
+				write("Dockerfile", `FROM ghcr.io/devsy-org/test-images/base:ubuntu
+COPY "manifest" /app/
+ADD 'metadata' /app/
+`)
+				write("manifest", "first")
+				write("metadata", "old")
+				framework.ExpectNoError(f.DevsyUp(ctx, dir))
+				workspace, err := f.FindWorkspace(ctx, dir)
+				framework.ExpectNoError(err)
+				labels := []string{pkgconfig.DevcontainerIDLabel + "=" + workspace.UID}
+				check := func(want string) {
+					ginkgo.GinkgoHelper()
+					container, err := dockerHelper.FindDevContainer(ctx, labels)
+					framework.ExpectNoError(err)
+					var out bytes.Buffer
+					err = dockerHelper.Run(ctx, []string{
+						compatibilityExecCommand,
+						container.ID,
+						imageCat,
+						"/app/manifest",
+						"/app/metadata",
+					}, docker.Streams{Stdout: &out, Stderr: ginkgo.GinkgoWriter})
+					framework.ExpectNoError(err)
+					gomega.Expect(out.String()).To(gomega.Equal(want))
+				}
+				check("firstold")
+				write("manifest", "second")
+				framework.ExpectNoError(f.DevsyUpRecreate(ctx, dir))
+				check("secondold")
+				write("metadata", "new")
+				framework.ExpectNoError(f.DevsyUpRecreate(ctx, dir))
+				check("secondnew")
+			},
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
 		)
 
 		ginkgo.It(
