@@ -84,6 +84,31 @@ var _ = ginkgo.Describe("devsy ssh test suite", ginkgo.Label("ssh"), ginkgo.Orde
 		},
 	)
 
+	ginkgo.It("preserves SSH query strings and rejects conflicting commands before startup",
+		ginkgo.SpecTimeout(framework.TimeoutModerate()), func(ctx ginkgo.SpecContext) {
+			f, tempDir := setupSSHWorkspace(ctx, initialDir, "tests/ssh/testdata/local-test")
+			framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+			const query = "https://example.test/items?a=one&b=two"
+			out, _, err := f.ExecCommandCapture(ctx, []string{
+				cmdWorkspace, cmdSSH, tempDir, names.Flag(names.SetEnv), "API_URL=" + query,
+				names.Flag(names.Command), "printenv API_URL",
+			})
+			framework.ExpectNoError(err)
+			gomega.Expect(strings.TrimSpace(out)).To(gomega.Equal(query))
+			framework.ExpectNoError(f.DevsyStop(ctx, tempDir))
+			for _, flag := range []string{"-L", "-R"} {
+				_, stderr, err := f.ExecCommandCapture(ctx, []string{
+					cmdWorkspace, cmdSSH, tempDir, flag, "127.0.0.1:3101:127.0.0.1:3000",
+					names.Flag(names.Command), "pwd",
+				})
+				gomega.Expect(err).To(gomega.HaveOccurred())
+				gomega.Expect(stderr).To(gomega.ContainSubstring("separate SSH sessions"))
+			}
+			state, err := f.DevsyStatus(ctx, tempDir)
+			framework.ExpectNoError(err)
+			gomega.Expect(state.State).To(gomega.BeEquivalentTo(client.StatusStopped))
+		})
+
 	ginkgo.It(
 		"should not copy host environment variables into the container",
 		ginkgo.SpecTimeout(framework.TimeoutModerate()),

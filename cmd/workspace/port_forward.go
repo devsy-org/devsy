@@ -28,6 +28,10 @@ func (cmd *SSHCmd) forwardTimeout() (time.Duration, error) {
 	return timeout, nil
 }
 
+func (cmd *SSHCmd) standaloneReverse() bool {
+	return len(cmd.ReverseForwardPorts) > 0 && !cmd.GPGAgentForwarding
+}
+
 // forwardPortsIfRequested handles -L/-R forwarding when requested. The returned
 // bool reports whether forwarding took over (the caller should return err).
 // -L and -R together are not supported.
@@ -36,7 +40,7 @@ func (cmd *SSHCmd) forwardPortsIfRequested(
 	sshClient *ssh.Client,
 ) (bool, error) {
 	hasForward := len(cmd.ForwardPorts) > 0
-	hasReverse := len(cmd.ReverseForwardPorts) > 0 && !cmd.GPGAgentForwarding
+	hasReverse := cmd.standaloneReverse()
 	if hasForward && hasReverse {
 		return true, fmt.Errorf("-L and -R cannot be combined in a single ssh invocation")
 	}
