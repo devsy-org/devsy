@@ -23,6 +23,9 @@ func TestRestartLabels(t *testing.T) {
 	const group = "group=one=two"
 	const empty = "empty="
 	info.CLIOptions.IDLabels = []string{group, empty}
+	info.LifecycleContainerID = "default-container"
+	require.ErrorContains(t, ValidateRestartLabels(info), "--id-label")
+	info.LifecycleContainerID = ""
 	require.NoError(t, ValidateRestartLabels(info))
 	require.NoError(t, PersistAgentWorkspaceInfo(info))
 	require.NoError(t, ValidateRestartLabels(info))

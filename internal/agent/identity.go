@@ -23,12 +23,20 @@ func ValidateRestartLabels(request *provider.AgentWorkspaceInfo) error {
 	if err != nil || saved == nil {
 		return err
 	}
-	if len(saved.ExecIDLabels) == 0 || !matchesWorkspace(saved.Workspace, request.Workspace) ||
-		!IsLocalDockerWorkspace(saved) {
+	if !matchesWorkspace(saved.Workspace, request.Workspace) || !IsLocalDockerWorkspace(saved) {
 		return nil
 	}
-	if !sameLabels(saved.ExecIDLabels, request.CLIOptions.IDLabels) {
-		return errors.New("repeat the original --id-label options or use a different workspace ID")
+	return checkRestartLabels(saved.ExecIDLabels, request)
+}
+
+func checkRestartLabels(saved []string, request *provider.AgentWorkspaceInfo) error {
+	if len(saved) == 0 && request.LifecycleContainerID == "" {
+		return nil
+	}
+	if !sameLabels(saved, request.CLIOptions.IDLabels) {
+		return errors.New(
+			"keep the original --id-label options (none by default) or use a different workspace ID",
+		)
 	}
 	return nil
 }

@@ -459,6 +459,10 @@ func (s *workspaceClient) agentInfoWithResult(
 
 	if result != nil {
 		agentInfo.LastDevContainerConfig = result.DevContainerConfigWithPath
+		if len(cliOptions.IDLabels) > 0 && result.ContainerDetails != nil &&
+			agent.IsLocalDockerWorkspace(agentInfo) {
+			agentInfo.LifecycleContainerID = result.ContainerDetails.ID
+		}
 	}
 	return agentInfo
 }

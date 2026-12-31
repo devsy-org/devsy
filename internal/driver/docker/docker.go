@@ -13,6 +13,7 @@ import (
 
 	"github.com/devsy-org/devsy/internal/compose"
 	"github.com/devsy-org/devsy/internal/docker"
+	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -88,9 +89,12 @@ func NewDockerDriver(
 		return nil, err
 	}
 
+	scoped := workspaceInfo.Agent.Local == pkgconfig.BoolTrue &&
+		len(workspaceInfo.CLIOptions.IDLabels) > 0
 	return &dockerDriver{
 		Docker:                     dockerHelper,
 		IDLabels:                   workspaceInfo.CLIOptions.IDLabels,
+		scopedLabels:               scoped,
 		lifecycleContainerID:       workspaceInfo.LifecycleContainerID,
 		lifecycleLabels:            workspaceInfo.ExecIDLabels,
 		UpdateRemoteUserUIDDefault: workspaceInfo.CLIOptions.UpdateRemoteUserUIDDefault,
@@ -101,6 +105,7 @@ type dockerDriver struct {
 	Docker                     *docker.DockerHelper
 	Compose                    *compose.ComposeHelper
 	IDLabels                   []string
+	scopedLabels               bool
 	lifecycleContainerID       string
 	lifecycleLabels            []string
 	UpdateRemoteUserUIDDefault string
@@ -406,6 +411,8 @@ func (d *dockerDriver) FindDevContainer(
 	var err error
 	if d.Docker.ContainerID != "" {
 		containerDetails, err = d.Docker.FindContainerByID(ctx, []string{d.Docker.ContainerID})
+	} else if d.scopedLabels {
+		containerDetails, err = d.findOwnedContainer(ctx, workspaceId)
 	} else if d.lifecycleContainerID != "" {
 		containerDetails, err = d.findLifecycleContainer(ctx)
 	} else {

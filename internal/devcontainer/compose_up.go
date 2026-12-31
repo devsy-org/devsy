@@ -224,6 +224,9 @@ func buildOverrideEntrypoint(
 func (r *runner) buildServiceLabels(additionalLabels map[string]string) composetypes.Labels {
 	labels := composetypes.Labels{}
 	if len(r.idLabels) > 0 {
+		if r.workspaceConfig != nil && r.workspaceConfig.Agent.Local == pkgconfig.BoolTrue {
+			labels[pkgconfig.DockerWorkspaceIDLabel] = escapeComposeLabelValue(r.id)
+		}
 		for _, l := range r.idLabels {
 			k, v, _ := strings.Cut(l, "=")
 			labels[k] = escapeComposeLabelValue(v)
