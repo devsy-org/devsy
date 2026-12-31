@@ -53,7 +53,7 @@ func bindManagedContainer(info *provider.AgentWorkspaceInfo, details *devconfig.
 
 func bindAttachment(info *provider.AgentWorkspaceInfo, details *devconfig.ContainerDetails) error {
 	if details == nil || details.ID == "" {
-		return errors.New("workspace result has no container ID; use a new workspace ID")
+		return errors.New("workspace has no saved container result; use a new workspace ID")
 	}
 	info.LifecycleContainerID = details.ID
 	return nil
