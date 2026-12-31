@@ -10,8 +10,11 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
@@ -279,7 +282,9 @@ func RunServices(ctx context.Context, opts RunServicesOptions) error {
 	if err != nil {
 		return err
 	}
-	excludedPorts := forwardDevContainerPorts(ctx, fp, result)
+	forwardCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	excludedPorts := forwardDevContainerPorts(forwardCtx, fp, result)
 
 	resolver := buildPortAttributeResolver(result)
 
@@ -439,6 +444,7 @@ func forwardConfigPorts(ctx context.Context, p portForwardParams, result *config
 	if result == nil || result.MergedConfig == nil {
 		return nil
 	}
+	var pending []configPort
 	for _, port := range result.MergedConfig.ForwardPorts {
 		host, portNumber, err := parseForwardPort(port)
 		if err != nil {
@@ -447,21 +453,52 @@ func forwardConfigPorts(ctx context.Context, p portForwardParams, result *config
 		}
 
 		local := strconv.FormatInt(portNumber, 10)
+		if slices.Contains(excludedPorts, local) {
+			continue
+		}
+		excludedPorts = append(excludedPorts, local)
 		forward := configPort{
 			spec:   port,
 			local:  local,
 			remote: net.JoinHostPort(host, local),
 			attr:   configPortAttribute(result.MergedConfig, port, int(portNumber)),
 		}
-		err = startConfigPortForward(ctx, p.containerClient, forward)
-		if err != nil {
-			log.Errorf("error port forwarding %s: %v", port, err)
-		}
-		if err == nil || strings.Contains(port, ":") {
-			excludedPorts = append(excludedPorts, local)
+		warnIfElevationNeeded(local, forward.attr)
+		if !tryConfigPort(ctx, p.containerClient, forward) {
+			log.Warnf("Port %s unavailable, retrying forward to %s", local, forward.remote)
+			pending = append(pending, forward)
 		}
 	}
+	if len(pending) > 0 {
+		go retryConfigPorts(ctx, p.containerClient, pending)
+	}
 	return excludedPorts
+}
+
+func retryConfigPorts(ctx context.Context, client *ssh.Client, pending []configPort) {
+	for len(pending) > 0 {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(retryDuration):
+			pending = slices.DeleteFunc(pending, func(port configPort) bool {
+				return tryConfigPort(ctx, client, port)
+			})
+		}
+	}
+}
+
+func tryConfigPort(ctx context.Context, client *ssh.Client, port configPort) bool {
+	const wsaAddrInUse = syscall.Errno(10048)
+	err := startConfigPortForward(ctx, client, port)
+	if errors.Is(err, syscall.EADDRINUSE) ||
+		(runtime.GOOS == "windows" && errors.Is(err, wsaAddrInUse)) {
+		return false
+	}
+	if err != nil && ctx.Err() == nil {
+		log.Errorf("error port forwarding %s: %v", port.spec, err)
+	}
+	return true
 }
 
 type configPort struct {

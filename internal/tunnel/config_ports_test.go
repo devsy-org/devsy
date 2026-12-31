@@ -6,6 +6,7 @@ import (
 	"net"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/netstat"
@@ -62,23 +63,71 @@ func TestConfigPortBindFailureDoesNotOpenBrowser(t *testing.T) {
 	require.ErrorIs(t, startConfigPortForward(ctx, nil, forward), context.Canceled)
 }
 
-func TestFailedNamedConfigPortDoesNotFallBackToLocalhost(t *testing.T) {
+func TestConfigPortsRecoverWithoutDiscovery(t *testing.T) {
+	opened := withFakeOpener(t)
 	namedBlocker := holdForwardPort(t)
 	numericBlocker := holdForwardPort(t)
 	namedPort, numericPort := loopbackPort(namedBlocker), loopbackPort(numericBlocker)
+	spec := net.JoinHostPort("db", namedPort)
 	merged := &config2.MergedDevContainerConfig{}
-	merged.ForwardPorts = []string{net.JoinHostPort("db", namedPort), numericPort}
-	result := &config2.Result{MergedConfig: merged}
-	excluded := forwardConfigPorts(t.Context(), portForwardParams{}, result)
-
+	merged.ForwardPorts = []string{spec, numericPort, namedPort}
+	merged.PortsAttributes = map[string]config2.PortAttribute{
+		spec: {
+			RequireLocalPort: true,
+			OnAutoForward:    config2.AutoForwardOpenBrowser,
+			Protocol:         config2.ProtocolHTTPS,
+		},
+		numericPort: {OnAutoForward: config2.AutoForwardOpenBrowser},
+	}
+	client := newServicesTestSSH(t, serveForwardDestination)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	excluded := forwardConfigPorts(ctx, portForwardParams{containerClient: client}, &config2.Result{
+		MergedConfig: merged,
+	})
+	require.Empty(t, opened.Snapshot())
 	require.NoError(t, namedBlocker.Close())
-	require.NoError(t, numericBlocker.Close())
-	f := newForwarder(nil, excluded, nil)
+	f := newForwarder(client, excluded, nil)
 	t.Cleanup(f.close)
 	require.NoError(t, f.Forward(namedPort, netstat.PortForwardAttribute{}))
+	require.Eventually(
+		t,
+		func() bool { return opened.Len() == 1 },
+		5*time.Second,
+		10*time.Millisecond,
+	)
+	assert.Equal(t, []string{"https://localhost:" + namedPort}, opened.Snapshot())
+	assert.Equal(t, spec, string(sendAndReceive(t, net.JoinHostPort("localhost", namedPort), nil)))
+	assertLoopbackListenerUsable(t, numericBlocker)
+	require.NoError(t, numericBlocker.Close())
+	require.Eventually(
+		t,
+		func() bool { return opened.Len() == 2 },
+		5*time.Second,
+		10*time.Millisecond,
+	)
+	addr := net.JoinHostPort("localhost", numericPort)
+	assert.Equal(t, addr, string(sendAndReceive(t, addr, nil)))
+	cancel()
+	assertPortReleased(t, numericPort)
 	assertPortReleased(t, namedPort)
-	require.NoError(t, f.Forward(numericPort, netstat.PortForwardAttribute{}))
-	assertPortHeld(t, numericPort)
+}
+
+func TestConfigPortRetryStopsOnCancel(t *testing.T) {
+	blocker := holdForwardPort(t)
+	port := loopbackPort(blocker)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		merged := &config2.MergedDevContainerConfig{}
+		merged.ForwardPorts = []string{port}
+		forwardConfigPorts(ctx, portForwardParams{}, &config2.Result{MergedConfig: merged})
+		synctest.Wait()
+		cancel()
+		require.NoError(t, blocker.Close())
+		time.Sleep(2 * retryDuration)
+		synctest.Wait()
+		assertPortReleased(t, port)
+	})
 }
 
 func TestConfigPortForwardsToNamedService(t *testing.T) {

@@ -80,8 +80,12 @@ func (f *forwarder) Forward(port string, _ netstat.PortForwardAttribute) error {
 	}
 
 	ctx := context.Background()
+	warnIfElevationNeeded(port, attr)
 	listener, err := listenForwardPort(ctx, port, attr)
 	if err != nil {
+		if attr.RequireLocalPort {
+			log.Warnf("Port %s required but unavailable, skipping forward", port)
+		}
 		return err
 	}
 
@@ -184,11 +188,9 @@ func listenForwardPort(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	warnIfElevationNeeded(port, attr)
 	listener, err := (&net.ListenConfig{}).Listen(ctx, tcp, net.JoinHostPort("localhost", port))
 	if err != nil {
 		if attr.RequireLocalPort {
-			log.Warnf("Port %s required but unavailable, skipping forward", port)
 			return nil, fmt.Errorf("required local port %s unavailable: %w", port, err)
 		}
 		return nil, err
