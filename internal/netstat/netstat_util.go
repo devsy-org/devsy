@@ -224,9 +224,22 @@ func (p *procFd) assignSocketProcess(lname string, buf []byte) error {
 		if err := p.ensureProcess(buf); err != nil {
 			return err
 		}
-		sk.Process = p.p
+		sk.addOwner(p.p)
 	}
 	return nil
+}
+
+func (s *SockTabEntry) addOwner(owner *Process) {
+	if s.Process == nil {
+		s.Process = owner
+		return
+	}
+	if s.Process.Pid == owner.Pid {
+		return
+	}
+	if n := len(s.otherPIDs); n == 0 || s.otherPIDs[n-1] != owner.Pid {
+		s.otherPIDs = append(s.otherPIDs, owner.Pid)
+	}
 }
 
 func (p *procFd) ensureProcess(buf []byte) error {
@@ -279,8 +292,17 @@ func extractProcInfo(sktab []SockTabEntry) {
 // callers degrade gracefully instead of aborting the entire port scan. All
 // other errors, including permission and parse failures, still propagate.
 func doNetstat(path string, fn AcceptFn) ([]SockTabEntry, error) {
+	tabs, err := readSocktab(path, fn)
+	if err != nil {
+		return nil, err
+	}
+	extractProcInfo(tabs)
+	return tabs, nil
+}
+
+func readSocktab(filename string, fn AcceptFn) ([]SockTabEntry, error) {
 	//nolint:gosec // reads a kernel-provided status file
-	f, err := os.Open(path)
+	f, err := os.Open(filename)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -292,7 +314,6 @@ func doNetstat(path string, fn AcceptFn) ([]SockTabEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	extractProcInfo(tabs)
 	return tabs, nil
 }
 

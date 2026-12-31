@@ -1,6 +1,7 @@
 package netstat
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,6 +33,130 @@ func (m *mockForwarder) StopForward(port string) error {
 	m.calls = append(m.calls, "stop "+port)
 	m.stopped = append(m.stopped, port)
 	return m.stopErrors[port]
+}
+
+func TestWatcherProcessWalks(t *testing.T) {
+	resolver := func(_ string, pid int) PortForwardAttribute {
+		return PortForwardAttribute{Label: strconv.Itoa(pid)}
+	}
+	tests := []struct {
+		name      string
+		options   []WatcherOption
+		eligible  bool
+		wantWalks int
+		wantLabel string
+	}{
+		{name: "no attributes", eligible: true},
+		{
+			name:      "number rules",
+			options:   []WatcherOption{WithNumericPortAttributes(resolver)},
+			eligible:  true,
+			wantLabel: "0",
+		},
+		{
+			name: "pid rules", options: []WatcherOption{WithPortAttributes(resolver)},
+			eligible: true, wantWalks: 1, wantLabel: "12",
+		},
+		{
+			name: "pid rules override number rules",
+			options: []WatcherOption{
+				WithNumericPortAttributes(resolver),
+				WithPortAttributes(resolver),
+			},
+			eligible:  true,
+			wantWalks: 1,
+			wantLabel: "12",
+		},
+		{name: "no eligible listeners", options: []WatcherOption{WithPortAttributes(resolver)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mf := &mockForwarder{}
+			w := NewWatcher(mf, tt.options...)
+			walks := 0
+			associate := func(socks []SockTabEntry) {
+				walks++
+				for i := range socks {
+					socks[i].Process = &Process{Pid: 12}
+				}
+			}
+			ports, err := w.findPortsFrom(syntheticSocketReader(tt.eligible), associate)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantWalks, walks)
+			require.NoError(t, w.reconcile(ports))
+			if tt.eligible {
+				assert.ElementsMatch(t, []string{"8080", "9090"}, mf.forwarded)
+				assert.Equal(
+					t,
+					[]PortForwardAttribute{{Label: tt.wantLabel}, {Label: tt.wantLabel}},
+					mf.forwardedAttr,
+				)
+			}
+			require.NoError(t, w.reconcile(nil))
+			assert.ElementsMatch(t, mf.forwarded, mf.stopped)
+		})
+	}
+}
+
+func syntheticSocketReader(eligible bool) func(string, AcceptFn) ([]SockTabEntry, error) {
+	return func(table string, accept AcceptFn) ([]SockTabEntry, error) {
+		port, inode := uint16(8080), "1"
+		if table == pathTCP6Tab {
+			port, inode = 9090, "2"
+		}
+		if !eligible {
+			port = 80
+		}
+		sock := SockTabEntry{LocalAddr: &SockAddr{Port: port}, State: Listen, ino: inode}
+		if accept(&sock) {
+			return []SockTabEntry{sock}, nil
+		}
+		return nil, nil
+	}
+}
+
+func TestWatcherScanWithoutIPv6(t *testing.T) {
+	w := NewWatcher(
+		&mockForwarder{},
+		WithPortAttributes(func(_ string, pid int) PortForwardAttribute {
+			return PortForwardAttribute{Label: strconv.Itoa(pid)}
+		}),
+	)
+	walks := 0
+	ports, err := w.findPortsFrom(func(table string, _ AcceptFn) ([]SockTabEntry, error) {
+		if table == pathTCP6Tab {
+			return nil, nil
+		}
+		return []SockTabEntry{{LocalAddr: &SockAddr{Port: 8080}, ino: "1"}}, nil
+	}, func(socks []SockTabEntry) {
+		walks++
+		socks[0].Process = &Process{Pid: 12}
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, walks)
+	assert.Equal(t, map[string]listenerIdentity{"8080": {inode: "1", pid: 12}}, ports)
+}
+
+func TestWatcherScanPropagatesSocketErrors(t *testing.T) {
+	for _, failedTable := range []string{pathTCPTab, pathTCP6Tab} {
+		t.Run(failedTable, func(t *testing.T) {
+			w := NewWatcher(
+				&mockForwarder{},
+				WithPortAttributes(func(string, int) PortForwardAttribute {
+					return PortForwardAttribute{}
+				}),
+			)
+			walks := 0
+			_, err := w.findPortsFrom(func(table string, _ AcceptFn) ([]SockTabEntry, error) {
+				if table == failedTable {
+					return nil, assert.AnError
+				}
+				return []SockTabEntry{{LocalAddr: &SockAddr{Port: 8080}}}, nil
+			}, func([]SockTabEntry) { walks++ })
+			require.ErrorIs(t, err, assert.AnError)
+			assert.Zero(t, walks)
+		})
+	}
 }
 
 func TestWatcherSkipsFilteredPortsAndForwardsDefault(t *testing.T) {
@@ -134,7 +259,7 @@ func TestWatcherReevaluatesIgnoredAndForwardedListeners(t *testing.T) {
 	require.NoError(t, w.reconcile(scan))
 	require.NoError(t, w.reconcile(nil))
 	assert.Equal(t, []string{forward8080, stop8080}, mf.calls)
-	assert.Equal(t, []int{11, 12, 12}, resolvedPIDs)
+	assert.Equal(t, []int{11, 11, 12, 12}, resolvedPIDs)
 }
 
 func TestWatcherKeepsForwardWhenNonPatternPolicyIsUnchanged(t *testing.T) {
@@ -153,6 +278,28 @@ func TestWatcherKeepsForwardWhenNonPatternPolicyIsUnchanged(t *testing.T) {
 
 	assert.Equal(t, []int{12, 0}, resolvedPIDs)
 	assert.Equal(t, []string{forward8080}, mf.calls)
+}
+
+func TestWatcherRefreshesSharedSocketCommands(t *testing.T) {
+	mf := &mockForwarder{}
+	policies := map[int]PortForwardAttribute{}
+	w := NewWatcher(mf, WithPortAttributes(func(_ string, pid int) PortForwardAttribute {
+		return policies[pid]
+	}))
+	sockets := []SockTabEntry{{LocalAddr: &SockAddr{Port: 8080}, ino: "42"}}
+	sockets[0].addOwner(&Process{Pid: 1})
+	sockets[0].addOwner(&Process{Pid: 2})
+	scan := w.listenPortsInRange(sockets)
+	require.NoError(t, w.reconcile(scan))
+	policies[1] = PortForwardAttribute{ProcessPattern: "server", OnAutoForward: AutoForwardIgnore}
+	require.NoError(t, w.reconcile(scan))
+	assert.Equal(t, []string{forward8080, stop8080}, mf.calls)
+	policies[2] = PortForwardAttribute{ProcessPattern: "child", Label: "active"}
+	require.NoError(t, w.reconcile(scan))
+	require.NoError(t, w.reconcile(scan))
+	assert.Equal(t, []string{forward8080, stop8080, forward8080}, mf.calls)
+	require.Len(t, mf.forwardedAttr, 2)
+	assert.Equal(t, "active", mf.forwardedAttr[1].Label)
 }
 
 func TestWatcherRetriesStopBeforeForwardingReplacement(t *testing.T) {

@@ -66,7 +66,17 @@ func WithPortFilter(f PortFilter) WatcherOption {
 // When set, the watcher resolves attributes for each discovered port and
 // passes them to the Forwarder. Ports with onAutoForward=ignore are skipped.
 func WithPortAttributes(resolver PortAttributeResolver) WatcherOption {
-	return func(w *Watcher) { w.attrResolver = resolver }
+	return func(w *Watcher) {
+		w.attrResolver = resolver
+		w.skipProcess = false
+	}
+}
+
+func WithNumericPortAttributes(resolver PortAttributeResolver) WatcherOption {
+	return func(w *Watcher) {
+		w.attrResolver = resolver
+		w.skipProcess = true
+	}
 }
 
 type Watcher struct {
@@ -74,6 +84,7 @@ type Watcher struct {
 	ports        map[string]watchedPort
 	portFilter   PortFilter
 	attrResolver PortAttributeResolver
+	skipProcess  bool
 }
 
 type watchedPort struct {
@@ -83,8 +94,9 @@ type watchedPort struct {
 }
 
 type listenerIdentity struct {
-	inode string
-	pid   int
+	inode     string
+	pid       int
+	otherPIDs []int
 }
 
 func (w *Watcher) Run(ctx context.Context) error {
@@ -131,11 +143,11 @@ func (w *Watcher) reconcile(newPorts map[string]listenerIdentity) error {
 func (w *Watcher) reconcilePort(port string, listener listenerIdentity) error {
 	previous, tracked := w.ports[port]
 	stable := tracked && !previous.stopping
-	if stable && previous.listener == listener {
+	if stable && listener.unchangedWithoutProcess(previous.listener) {
 		return nil
 	}
 
-	attr := w.resolveAttr(port, listener.pid)
+	attr := w.resolveAttr(port, listener)
 	if stable && previous.attr == attr {
 		previous.listener = listener
 		w.ports[port] = previous
@@ -196,7 +208,7 @@ func logDiscoveredPort(port string, attr PortForwardAttribute) {
 	}
 }
 
-func (w *Watcher) resolveAttr(port string, pid int) PortForwardAttribute {
+func (w *Watcher) resolveAttr(port string, listener listenerIdentity) PortForwardAttribute {
 	if w.portFilter != nil && !w.portFilter(port) {
 		log.Debugf("Skipping port %s (filtered)", port)
 		return PortForwardAttribute{OnAutoForward: AutoForwardIgnore}
@@ -204,28 +216,57 @@ func (w *Watcher) resolveAttr(port string, pid int) PortForwardAttribute {
 	if w.attrResolver == nil {
 		return PortForwardAttribute{}
 	}
-	attr := w.attrResolver(port, pid)
+	attr := w.ownerAttributes(port, listener)
 	if attr.OnAutoForward == AutoForwardIgnore {
 		log.Debugf("Skipping port %s (onAutoForward=ignore)", port)
 	}
 	return attr
 }
 
-func (w *Watcher) findPorts() (map[string]listenerIdentity, error) {
-	tcpSocks, err := TCPSocks(func(s *SockTabEntry) bool {
-		return s.State == Listen
-	})
-	if err != nil {
-		return nil, err
+func (w *Watcher) ownerAttributes(port string, listener listenerIdentity) PortForwardAttribute {
+	attr := w.attrResolver(port, listener.pid)
+	for _, pid := range listener.otherPIDs {
+		next := w.attrResolver(port, pid)
+		if next.ProcessPattern != "" &&
+			(attr.ProcessPattern == "" || next.ProcessPattern < attr.ProcessPattern) {
+			attr = next
+		}
 	}
+	return attr
+}
 
-	tcp6Socks, err := TCP6Socks(func(s *SockTabEntry) bool {
-		return s.State == Listen
-	})
+func (w *Watcher) findPorts() (map[string]listenerIdentity, error) {
+	return w.findPortsFrom(readSocktab, extractProcInfo)
+}
+
+func (w *Watcher) findPortsFrom(
+	read func(string, AcceptFn) ([]SockTabEntry, error),
+	associate func([]SockTabEntry),
+) (map[string]listenerIdentity, error) {
+	socks, err := read(pathTCPTab, eligibleListener)
 	if err != nil {
 		return nil, err
 	}
-	return w.listenPortsInRange(tcpSocks, tcp6Socks), nil
+	tcp6Socks, err := read(pathTCP6Tab, eligibleListener)
+	if err != nil {
+		return nil, err
+	}
+	if w.attrResolver == nil || w.skipProcess {
+		return w.listenPortsInRange(socks, tcp6Socks), nil
+	}
+	socks = append(socks, tcp6Socks...)
+	if len(socks) > 0 {
+		associate(socks)
+	}
+	return w.listenPortsInRange(socks), nil
+}
+
+func eligibleListener(sock *SockTabEntry) bool {
+	return sock.State == Listen && inForwardRange(sock.LocalAddr)
+}
+
+func inForwardRange(addr *SockAddr) bool {
+	return addr != nil && addr.Port >= 1024 && addr.Port <= 12000
 }
 
 // listenPortsInRange collects the ports of listening sockets whose LocalAddr
@@ -242,11 +283,11 @@ func (w *Watcher) listenPortsInRange(tables ...[]SockTabEntry) map[string]listen
 }
 
 func (w *Watcher) selectListener(listeners map[string]listenerIdentity, sock *SockTabEntry) {
-	if sock.LocalAddr == nil || sock.LocalAddr.Port < 1024 || sock.LocalAddr.Port > 12000 {
+	if !inForwardRange(sock.LocalAddr) {
 		return
 	}
 	port := strconv.Itoa(int(sock.LocalAddr.Port))
-	candidate := listenerIdentity{inode: sock.ino}
+	candidate := listenerIdentity{inode: sock.ino, otherPIDs: sock.otherPIDs}
 	if sock.Process != nil {
 		candidate.pid = sock.Process.Pid
 	}
@@ -256,12 +297,20 @@ func (w *Watcher) selectListener(listeners map[string]listenerIdentity, sock *So
 	}
 }
 
+func (l listenerIdentity) unchangedWithoutProcess(previous listenerIdentity) bool {
+	return l.pid == 0 && l.sameOwner(previous)
+}
+
+func (l listenerIdentity) sameOwner(other listenerIdentity) bool {
+	return l.inode == other.inode && l.pid == other.pid
+}
+
 func (l listenerIdentity) preferredTo(other, previous listenerIdentity) bool {
 	if (l.pid == 0) != (other.pid == 0) {
 		return l.pid != 0
 	}
-	if l == previous || other == previous {
-		return l == previous
+	if l.sameOwner(previous) || other.sameOwner(previous) {
+		return l.sameOwner(previous)
 	}
 	if l.pid != other.pid {
 		return l.pid < other.pid

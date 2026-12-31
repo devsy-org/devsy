@@ -391,7 +391,11 @@ func portOptionsFromResult() []netstat.WatcherOption {
 		return nil
 	}
 	rules := devconfig.NewPortRules(mc.PortsAttributes, mc.OtherPortsAttributes)
-	return []netstat.WatcherOption{netstat.WithPortAttributes(listenerResolver(rules))}
+	resolve := listenerResolver(rules)
+	if rules.HasPatterns() {
+		return []netstat.WatcherOption{netstat.WithPortAttributes(resolve)}
+	}
+	return []netstat.WatcherOption{netstat.WithNumericPortAttributes(resolve)}
 }
 
 type forwarder struct {
