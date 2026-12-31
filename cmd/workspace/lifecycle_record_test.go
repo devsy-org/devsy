@@ -217,6 +217,9 @@ func TestExecLifecycleHookKeepsNamedResults(t *testing.T) {
 	})
 	require.ErrorContains(t, err, `command "first" failed`)
 	require.ErrorContains(t, err, `command "second" failed`)
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	require.True(t, ok)
+	require.Equal(t, 3, exit.ExitCode())
 	assert.NoFileExists(t, readFile(t, filepath.Join(dir, "env-path")))
 	assertNamedLifecycleResults(t, run.records(t))
 }

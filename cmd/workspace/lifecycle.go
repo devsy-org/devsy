@@ -126,27 +126,21 @@ type lifecycleExecution struct {
 }
 
 func runNamedLifecycleCommands(execution lifecycleExecution, hook types.LifecycleHook) error {
-	var (
-		wg   sync.WaitGroup
-		mu   sync.Mutex
-		errs []error
-	)
+	keys := make([]string, 0, len(hook))
 	for key, command := range hook {
-		if len(command) == 0 {
-			continue
+		if len(command) > 0 {
+			keys = append(keys, key)
 		}
+	}
+	sort.Strings(keys)
+	errs := make([]error, len(keys))
+	var wg sync.WaitGroup
+	for i, key := range keys {
 		wg.Go(func() {
-			if err := execution.runCommand(key, command); err != nil {
-				mu.Lock()
-				errs = append(errs, err)
-				mu.Unlock()
-			}
+			errs[i] = execution.runCommand(key, hook[key])
 		})
 	}
 	wg.Wait()
-	if len(errs) == 1 {
-		return errs[0]
-	}
 	return errors.Join(errs...)
 }
 

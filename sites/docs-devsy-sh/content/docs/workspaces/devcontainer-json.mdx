@@ -153,7 +153,7 @@ To skip just one phase, use `--skip-post-create`, `--skip-post-start` or `--skip
 
 A `postStartCommand` that asks for input needs an attached terminal. Add `--interactive-post-start` to that `devsy workspace up` run. The option does not change `waitFor` in this file. For the details and limits, see [Answer prompts in postStartCommand](./create-a-workspace.mdx#answer-prompts-in-poststartcommand).
 
-Named commands in a single hook object run in parallel, including during `devsy config apply` and `devsy internal run-user-commands`. If one fails, Devsy waits for the other commands in that object and skips later hooks. If a command depends on another one, put them in the same script in the order they need to run.
+Named commands in a single hook object run in parallel, including during `devsy config apply` and `devsy internal run-user-commands`. If one fails, Devsy waits for the other commands in that object and skips later hooks. When several fail during replay, Devsy lists failures by command name, not by finish time. If a command depends on another one, put them in the same script in the order they need to run.
 
 If your script replays setup with `devsy internal run-user-commands --skip-non-blocking-commands`, `"waitFor": "initializeCommand"` stops it before any container hooks. Initialization runs on the host and is not repeated. Remove the flag to replay the container hooks.
 
