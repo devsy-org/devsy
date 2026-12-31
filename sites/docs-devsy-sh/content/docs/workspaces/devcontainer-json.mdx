@@ -42,6 +42,8 @@ Use `extends` to inherit from other configurations. Keep local files a configura
 
 If two profiles inherit the same local file, Devsy applies that file once. For example, if `web.json` and `tests.json` both extend `base.json`, `"extends": ["web.json", "tests.json"]` applies `base.json`, then `web.json`, then `tests.json`, then the project’s own settings. An override in `web.json` stays in effect unless `tests.json` or the project overrides it. A file that refers back to a parent still being loaded creates a cycle and Devsy reports an error.
 
+Local profiles can use variables in their own `extends` paths. For example, if `profiles/web.json` contains `"extends": "./${localEnv:BASE_PROFILE:base}.json"`, Devsy reads `profiles/base.json` when `BASE_PROFILE` is unset. Setting it to `team` selects `profiles/team.json`. Check the result with `devsy config read --workspace-folder .` before starting the workspace. The offline `config plan` command still requires literal paths.
+
 ### Existing workspaces
 
 Devsy remembers which configuration each workspace uses. If a later search finds a different file, Devsy warns and keeps the saved one. To switch files, recreate the workspace:

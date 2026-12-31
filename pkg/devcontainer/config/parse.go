@@ -110,7 +110,7 @@ func ParseDevContainerJSONFile(
 		return nil, err
 	}
 
-	devContainer, err = resolveExtends(ctx, devContainer, path)
+	devContainer, err = resolveExtends(ctx, devContainer, path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -124,12 +124,15 @@ func resolveExtends(
 	ctx context.Context,
 	devContainer *DevContainerConfig,
 	path string,
+	visited map[string]bool,
 ) (*DevContainerConfig, error) {
 	if devContainer.Extends.IsEmpty() {
 		return devContainer, nil
 	}
 
-	visited := map[string]bool{path: true}
+	if visited == nil {
+		visited = map[string]bool{path: true}
+	}
 	declaringDir := filepath.Dir(path)
 
 	replacer := extendsVarReplacer(declaringDir)
