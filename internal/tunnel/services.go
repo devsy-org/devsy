@@ -84,19 +84,15 @@ func getExitAfterTimeout(devsyConfig *config.Config, disableIdleTimeout bool) ti
 	return defaultExitTimeout
 }
 
-// createForwarder creates a port forwarder if port forwarding is enabled.
 func createForwarder(
-	opts RunServicesOptions,
-	forwardedPorts []string,
+	client *ssh.Client,
+	excludedPorts []string,
 	resolver PortAttributeResolver,
-) netstat.Forwarder {
-	if !opts.ForwardPorts {
-		return nil
-	}
-	ports := append([]string{}, forwardedPorts...)
+) *forwarder {
+	ports := append([]string{}, excludedPorts...)
 	ports = append(ports, fmt.Sprintf("%d", openvscode.DefaultVSCodePort))
 	ports = append(ports, fmt.Sprintf("%d", codeserver.DefaultCodeServerPort))
-	return newForwarder(opts.ContainerClient, ports, resolver)
+	return newForwarder(client, ports, resolver)
 }
 
 // runTunnelServer runs the tunnel server in a goroutine.
@@ -202,7 +198,7 @@ func formatCredentialsCommand(opts RunServicesOptions, gitSSHSigningKey string) 
 func runServicesIteration(
 	ctx context.Context,
 	opts RunServicesOptions,
-	forwardedPorts []string,
+	excludedPorts []string,
 	resolver PortAttributeResolver,
 ) error {
 	stdoutReader, stdoutWriter, err := os.Pipe()
@@ -221,7 +217,12 @@ func runServicesIteration(
 	cancelCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	forwarder := createForwarder(opts, forwardedPorts, resolver)
+	var ports netstat.Forwarder
+	if opts.ForwardPorts {
+		auto := createForwarder(opts.ContainerClient, excludedPorts, resolver)
+		defer auto.close()
+		ports = auto
+	}
 	gitSSHSigningKey := resolveGitSSHSigningKey(ctx, opts)
 
 	errChan := make(chan error, 1)
@@ -229,7 +230,7 @@ func runServicesIteration(
 		opts:             opts,
 		stdoutReader:     stdoutReader,
 		stdinWriter:      stdinWriter,
-		forwarder:        forwarder,
+		forwarder:        ports,
 		gitSSHSigningKey: gitSSHSigningKey,
 		errChan:          errChan,
 	})
@@ -278,7 +279,7 @@ func RunServices(ctx context.Context, opts RunServicesOptions) error {
 	if err != nil {
 		return err
 	}
-	forwardedPorts := forwardDevContainerPorts(ctx, fp, result)
+	excludedPorts := forwardDevContainerPorts(ctx, fp, result)
 
 	resolver := buildPortAttributeResolver(result)
 
@@ -291,7 +292,7 @@ func RunServices(ctx context.Context, opts RunServicesOptions) error {
 		return ctx.Err() == nil
 	}, func() error {
 		return runOptionalGitHubServices(ctx, opts, func(current RunServicesOptions) error {
-			return runServicesIteration(ctx, current, forwardedPorts, resolver)
+			return runServicesIteration(ctx, current, excludedPorts, resolver)
 		})
 	})
 }
@@ -366,12 +367,11 @@ func forwardDevContainerPorts(
 	p portForwardParams,
 	result *config2.Result,
 ) []string {
-	forwardedPorts := []string{}
-	forwardedPorts = append(forwardedPorts, forwardExtraPorts(ctx, p)...)
-	forwardedPorts = append(forwardedPorts, forwardAppPorts(ctx, p, result)...)
-	forwardedPorts = append(forwardedPorts, forwardConfigPorts(ctx, p, result)...)
+	excludedPorts := forwardExtraPorts(ctx, p)
+	excludedPorts = append(excludedPorts, forwardAppPorts(ctx, p, result)...)
+	excludedPorts = append(excludedPorts, forwardConfigPorts(ctx, p, result)...)
 
-	return forwardedPorts
+	return excludedPorts
 }
 
 // getContainerResult retrieves and parses the container result.
@@ -435,9 +435,9 @@ func forwardAppPorts(ctx context.Context, p portForwardParams, result *config2.R
 
 // forwardConfigPorts forwards ports from the forwardPorts configuration.
 func forwardConfigPorts(ctx context.Context, p portForwardParams, result *config2.Result) []string {
-	forwardedPorts := []string{}
+	var excludedPorts []string
 	if result == nil || result.MergedConfig == nil {
-		return forwardedPorts
+		return nil
 	}
 	for _, port := range result.MergedConfig.ForwardPorts {
 		host, portNumber, err := parseForwardPort(port)
@@ -446,24 +446,22 @@ func forwardConfigPorts(ctx context.Context, p portForwardParams, result *config
 			continue
 		}
 
+		local := strconv.FormatInt(portNumber, 10)
 		forward := configPort{
-			spec:  port,
-			local: strconv.FormatInt(portNumber, 10),
-			attr:  configPortAttribute(result.MergedConfig, port, int(portNumber)),
+			spec:   port,
+			local:  local,
+			remote: net.JoinHostPort(host, local),
+			attr:   configPortAttribute(result.MergedConfig, port, int(portNumber)),
 		}
-		forward.remote = fmt.Sprintf("%s:%d", host, portNumber)
-		if err := ensureLocalPortAvailable(
-			forward.local, "localhost:"+forward.local, forward.attr,
-		); err != nil {
-			continue
+		err = startConfigPortForward(ctx, p.containerClient, forward)
+		if err != nil {
+			log.Errorf("error port forwarding %s: %v", port, err)
 		}
-		warnIfElevationNeeded(forward.local, forward.attr)
-		logStartForwarding(forward.local, forward.attr)
-		startConfigPortForward(ctx, p.containerClient, forward)
-
-		forwardedPorts = append(forwardedPorts, port)
+		if err == nil || strings.Contains(port, ":") {
+			excludedPorts = append(excludedPorts, local)
+		}
 	}
-	return forwardedPorts
+	return excludedPorts
 }
 
 type configPort struct {
@@ -484,13 +482,13 @@ func configPortAttribute(
 	return config2.ResolvePortAttribute(port, mc.PortsAttributes, mc.OtherPortsAttributes)
 }
 
-func startConfigPortForward(ctx context.Context, client *ssh.Client, port configPort) {
+func startConfigPortForward(ctx context.Context, client *ssh.Client, port configPort) error {
 	log.Debugf("forward port %s", port.spec)
-	listener, err := (&net.ListenConfig{}).Listen(ctx, tcp, "localhost:"+port.local)
+	listener, err := listenForwardPort(ctx, port.local, port.attr)
 	if err != nil {
-		log.Errorf("error port forwarding %s: %v", port.spec, err)
-		return
+		return err
 	}
+	logStartForwarding(port.local, port.attr)
 	go func() {
 		if err := devssh.PortForwardWithListener(ctx, client, devssh.ForwardOpts{
 			Listener:   listener,
@@ -503,6 +501,7 @@ func startConfigPortForward(ctx context.Context, client *ssh.Client, port config
 	if port.attr.IsOpenBrowserAction() {
 		go openPortInBrowser(ctx, port.local, port.attr)
 	}
+	return nil
 }
 
 // singlePortForwardParams contains parameters for forwarding a single port.

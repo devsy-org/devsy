@@ -13,6 +13,7 @@ import (
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
 )
 
 func expectPortRespondsPong(port int, msg string) {
@@ -189,7 +190,7 @@ var _ = ginkgo.Describe("devsy portsAttributes e2e",
 		)
 
 		ginkgo.It(
-			"should skip forwarding when requireLocalPort=true and host port is occupied",
+			"retries an exact auto-forward when its occupied host port is released",
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 			func(ctx context.Context) {
 				framework.SkipOnWindows("skipping on windows")
@@ -223,55 +224,47 @@ var _ = ginkgo.Describe("devsy portsAttributes e2e",
 				serverCtx, serverCancel := context.WithCancel(ctx)
 				defer serverCancel()
 
-				workspaceName := filepath.Base(tempDir)
-
-				// Start server inside the container on port 9503
-				// #nosec G204 -- test command with controlled arguments
-				serverCmd := exec.CommandContext(serverCtx, f.DevsyBinDir+"/"+f.DevsyBinName,
-					"workspace", "ssh", tempDir, "--command",
-					"go run /workspaces/"+workspaceName+"/server.go "+strconv.Itoa(requirePort),
-				)
-				err = serverCmd.Start()
-				framework.ExpectNoError(err)
+				serverArgs := []string{
+					cmdWorkspace,
+					"exec",
+					tempDir,
+					"--",
+					"go",
+					"run",
+					"server.go",
+					strconv.Itoa(requirePort),
+				}
 
 				var wg sync.WaitGroup
-				wg.Go(func() { _ = serverCmd.Wait() })
-
-				portForwardCtx, cancelPort := context.WithTimeout(ctx, 60*time.Second)
-				defer cancelPort()
 				wg.Go(func() {
-					_ = f.DevsyPortTest(portForwardCtx, strconv.Itoa(requirePort), tempDir)
+					_ = f.ExecCommandStdout(serverCtx, serverArgs)
 				})
-
 				ginkgo.DeferCleanup(func() {
 					serverCancel()
-					cancelPort()
 					wg.Wait()
 				})
 
-				// Port 9503 should NOT be reachable because the host port is occupied
-				// and requireLocalPort=true prevents fallback to another port
-				requireAddr := net.JoinHostPort("localhost", strconv.Itoa(requirePort))
-				gomega.Consistently(func() bool {
-					conn, dialErr := net.DialTimeout("tcp", requireAddr, 1*time.Second)
-					if dialErr != nil {
-						return false
-					}
-					// If we connect, check if it's the host listener (not the container server)
-					_ = conn.SetReadDeadline(time.Now().Add(1 * time.Second))
-					buf := make([]byte, 1024)
-					n, readErr := conn.Read(buf)
-					_ = conn.Close()
-					// The host listener doesn't write anything, so we should get
-					// a timeout or EOF - not "PONG\n" from the container
-					if readErr == nil && n > 0 && string(buf[:n]) == "PONG\n" {
-						return true
-					}
-					return false
-				}, 5*time.Second, 1*time.Second).Should(
-					gomega.BeFalse(),
-					"Port 9503 (requireLocalPort=true) should NOT be forwarded when host port is occupied",
+				// #nosec G204 -- test command with controlled arguments
+				tunnelCmd := exec.CommandContext(
+					serverCtx,
+					f.DevsyBinDir+"/"+f.DevsyBinName,
+					"internal",
+					"browser-tunnel",
+					"--workspace",
+					tempDir,
+					"--forward-ports",
+					"--user",
+					"vscode",
 				)
+				output := gbytes.NewBuffer()
+				tunnelCmd.Stdout, tunnelCmd.Stderr = output, output
+				framework.ExpectNoError(tunnelCmd.Start())
+				wg.Go(func() { _ = tunnelCmd.Wait() })
+
+				gomega.Eventually(output, 60*time.Second, 100*time.Millisecond).
+					Should(gbytes.Say("Port 9503 required but unavailable"))
+				framework.ExpectNoError(hostListener.Close())
+				expectPortRespondsPong(requirePort, "same service should respond after release")
 			},
 		)
 	})

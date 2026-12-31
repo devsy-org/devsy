@@ -2,6 +2,7 @@ package netstat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -94,41 +95,44 @@ func (w *Watcher) runOnce() error {
 		return err
 	}
 
-	if err := w.stopRemovedPorts(newPorts); err != nil {
-		return err
-	}
+	return w.reconcile(newPorts)
+}
 
-	if err := w.startNewPorts(newPorts); err != nil {
-		return err
-	}
-
-	w.forwardedPorts = newPorts
-	return nil
+func (w *Watcher) reconcile(newPorts map[string]bool) error {
+	stopErr := w.stopRemovedPorts(newPorts)
+	startErr := w.startNewPorts(newPorts)
+	return errors.Join(stopErr, startErr)
 }
 
 func (w *Watcher) stopRemovedPorts(newPorts map[string]bool) error {
+	var failures []error
 	for port := range w.forwardedPorts {
 		if newPorts[port] {
 			continue
 		}
 		log.Debugf("Stop port %s", port)
 		if err := w.forwarder.StopForward(port); err != nil {
-			return fmt.Errorf("error stop forwarding port %s: %w", port, err)
+			failures = append(failures, fmt.Errorf("error stop forwarding port %s: %w", port, err))
+			continue
 		}
+		delete(w.forwardedPorts, port)
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func (w *Watcher) startNewPorts(newPorts map[string]bool) error {
+	var failures []error
 	for port := range newPorts {
 		if w.forwardedPorts[port] {
 			continue
 		}
 		if err := w.startPort(port); err != nil {
-			return err
+			failures = append(failures, err)
+			continue
 		}
+		w.forwardedPorts[port] = true
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func (w *Watcher) startPort(port string) error {
@@ -143,11 +147,10 @@ func (w *Watcher) startPort(port string) error {
 		return nil
 	}
 
-	logDiscoveredPort(port, attr)
-
 	if err := w.forwarder.Forward(port, attr); err != nil {
 		return fmt.Errorf("error forwarding port %s: %w", port, err)
 	}
+	logDiscoveredPort(port, attr)
 	return nil
 }
 
@@ -155,15 +158,15 @@ func logDiscoveredPort(port string, attr PortForwardAttribute) {
 	switch attr.OnAutoForward {
 	case AutoForwardSilent, "":
 		if attr.Label != "" {
-			log.Debugf("Found open port %s (%s) ready to forward", port, attr.Label)
+			log.Debugf("Found open port %s (%s)", port, attr.Label)
 		} else {
-			log.Debugf("Found open port %s ready to forward", port)
+			log.Debugf("Found open port %s", port)
 		}
 	default:
 		if attr.Label != "" {
-			log.Infof("Found open port %s (%s) ready to forward", port, attr.Label)
+			log.Infof("Found open port %s (%s)", port, attr.Label)
 		} else {
-			log.Infof("Found open port %s ready to forward", port)
+			log.Infof("Found open port %s", port)
 		}
 	}
 }
