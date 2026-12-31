@@ -579,6 +579,7 @@ func (r *runner) executeBuild(
 			parsedConfig:             params.parsedConfig,
 			buildInfo:                params.buildInfo,
 			extendedBuildInfo:        params.extendedBuildInfo,
+			dockerfilePath:           params.dockerfilePath,
 			dockerfileContent:        params.dockerfileContent,
 			options:                  options,
 		})
@@ -697,6 +698,7 @@ type dockerlessFallbackParams struct {
 	parsedConfig             *config.SubstitutedConfig
 	buildInfo                *config.ImageBuildInfo
 	extendedBuildInfo        *feature.ExtendedBuildInfo
+	dockerfilePath           string
 	dockerfileContent        string
 	options                  provider.BuildOptions
 }
@@ -729,12 +731,7 @@ func dockerlessFallback(params *dockerlessFallbackParams) (*config.BuildInfo, er
 		}
 	}
 
-	devsyDockerfile, err := writeDevsyDockerfile(
-		params.localWorkspaceFolder,
-		params.dockerfileContent,
-		devsyInternalFolder,
-		extendedBuildInfo,
-	)
+	devsyDockerfile, err := writeDevsyDockerfile(params, devsyInternalFolder)
 	if err != nil {
 		return nil, err
 	}
@@ -798,10 +795,12 @@ func validateFeaturesFolder(localWorkspaceFolder, featureFolder, devsyInternalFo
 // writeDevsyDockerfile returns the rewritten Dockerfile path, or writes the original
 // Dockerfile into the devsy folder when RewriteDockerfile returns no path.
 func writeDevsyDockerfile(
-	localWorkspaceFolder, dockerfileContent, devsyInternalFolder string,
-	extendedBuildInfo *feature.ExtendedBuildInfo,
+	params *dockerlessFallbackParams,
+	devsyInternalFolder string,
 ) (string, error) {
-	devsyDockerfile, err := build.RewriteDockerfile(dockerfileContent, extendedBuildInfo)
+	devsyDockerfile, err := build.RewriteDockerfile(
+		params.dockerfilePath, params.dockerfileContent, params.extendedBuildInfo,
+	)
 	if err != nil {
 		return "", fmt.Errorf("rewrite dockerfile: %w", err)
 	}
@@ -809,11 +808,11 @@ func writeDevsyDockerfile(
 		return devsyDockerfile, nil
 	}
 	devsyDockerfile = filepath.Join(devsyInternalFolder, "Dockerfile-without-features")
-	err = validateGeneratedArtifactDestination(localWorkspaceFolder, devsyDockerfile)
+	err = validateGeneratedArtifactDestination(params.localWorkspaceFolder, devsyDockerfile)
 	if err != nil {
 		return "", err
 	}
-	err = os.WriteFile(devsyDockerfile, []byte(dockerfileContent), 0o600)
+	err = os.WriteFile(devsyDockerfile, []byte(params.dockerfileContent), 0o600)
 	if err != nil {
 		return "", fmt.Errorf("write devsy dockerfile: %w", err)
 	}

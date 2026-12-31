@@ -67,6 +67,77 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"uses the Dockerfile-specific ignore rules when building with a local Feature",
+			func(ctx context.Context) {
+				tempDir, err := setupWorkspace(
+					"tests/up/testdata/docker-feature-ignore-rules",
+					initialDir,
+					f,
+				)
+				framework.ExpectNoError(err)
+
+				feature := filepath.Join(
+					initialDir,
+					"tests",
+					"up",
+					"testdata",
+					"docker-overlay-features",
+					"features",
+					"base-feature",
+				)
+				err = os.CopyFS(
+					filepath.Join(tempDir, ".devcontainer", "base-feature"),
+					os.DirFS(feature),
+				)
+				framework.ExpectNoError(err)
+
+				image := "devsy-e2e-feature-ignore:" + filepath.Base(tempDir)
+				err = f.DevsyBuild(
+					ctx,
+					tempDir,
+					names.Flag(names.SkipPush),
+					names.Flag(names.ImageName),
+					image,
+					names.Flag(names.NoLockfile),
+					names.Flag(names.ForceBuild),
+				)
+				framework.ExpectNoError(err)
+				ginkgo.DeferCleanup(func(ctx context.Context) error {
+					return dockerHelper.Run(
+						ctx,
+						[]string{compatibilityImageCommand, "rm", image},
+						docker.Streams{},
+					)
+				})
+
+				const checkImage = `
+					test -f /tmp/base-feature-installed || { echo 'local Feature did not install' >&2; exit 1; }
+					test ! -e /src/input.txt || { echo 'unexpected /src/input.txt in the image' >&2; exit 1; }
+					test ! -e /src/.devsy-internal/Dockerfile-with-features.dockerignore || exit 1
+					cat /src/root-only.txt
+				`
+				var stdout, stderr bytes.Buffer
+				err = dockerHelper.Run(ctx, []string{
+					remoteAgentDockerRunFlag,
+					"--rm",
+					"--pull=never",
+					"--network=none",
+					"--entrypoint",
+					"sh",
+					image,
+					"-c",
+					checkImage,
+				}, docker.Streams{Stdout: &stdout, Stderr: &stderr})
+				framework.ExpectNoError(err, "checking the built image: %s", stderr.String())
+				framework.ExpectEqual(
+					stdout.String(),
+					"included by the Dockerfile-specific rules\n",
+				)
+			},
+			ginkgo.SpecTimeout(framework.TimeoutShort()),
+		)
+
+		ginkgo.It(
 			"should rebuild image when a wildcard exception restores a changed file",
 			func(ctx context.Context) {
 				tempDir, err := setupWorkspace(

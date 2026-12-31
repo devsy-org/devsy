@@ -1,6 +1,7 @@
 package build
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -119,6 +120,7 @@ func NewOptions(params NewOptionsParams) (*BuildOptions, error) {
 
 	// get extended build info
 	buildOptions.Dockerfile, err = RewriteDockerfile(
+		params.DockerfilePath,
 		params.DockerfileContent,
 		params.ExtendedBuildInfo,
 	)
@@ -229,7 +231,7 @@ func GetBuildArgsAndTarget(
 }
 
 func RewriteDockerfile(
-	dockerfileContent string,
+	dockerfilePath, dockerfileContent string,
 	extendedBuildInfo *feature.ExtendedBuildInfo,
 ) (string, error) {
 	if extendedBuildInfo != nil && extendedBuildInfo.FeaturesBuildInfo != nil {
@@ -253,10 +255,31 @@ func RewriteDockerfile(
 			return "", fmt.Errorf("write Dockerfile with features: %w", err)
 		}
 
+		if err := stageDockerfileIgnore(dockerfilePath, finalDockerfilePath); err != nil {
+			return "", fmt.Errorf("stage Dockerfile ignore rules: %w", err)
+		}
 		return finalDockerfilePath, nil
 	}
 
 	return "", nil
+}
+
+func stageDockerfileIgnore(original, generated string) error {
+	if original == "" {
+		return nil
+	}
+	const suffix = ".dockerignore"
+	rules, err := os.ReadFile(filepath.Clean(original + suffix))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	const folder = config.DevsyContextFeatureFolder
+	const includeFeatures = "\n!" + folder + "\n!" + folder + "/**\n"
+	stagingRules := includeFeatures + folder + "/" + filepath.Base(generated) + suffix + "\n"
+	return feature.WriteStagedFile(generated+suffix, append(rules, stagingRules...), 0o600)
 }
 
 func GetImageName(localWorkspaceFolder, prebuildHash string) string {

@@ -75,6 +75,25 @@ func TestPrebuildHashFollowsWhatTheBuildReads(t *testing.T) {
 	}
 }
 
+func TestPrebuildHashFeatureDockerfileIgnore(t *testing.T) {
+	const recipe = "FROM alpine\nCOPY *.txt /src/"
+	const override = ".devcontainer/Dockerfile.dockerignore"
+	root := t.TempDir()
+	writeProjectFile(t, root, "included.txt", "before")
+	writeProjectFile(t, root, "excluded.txt", "before")
+	writeProjectFile(t, root, ".dockerignore", "excluded.txt")
+	legacy := prebuildProjectHash(t, root, recipe)
+	writeProjectFile(t, root, override, "excluded.txt")
+	selected := prebuildProjectHash(t, root, recipe)
+	require.NotEqual(t, legacy, selected)
+
+	writeProjectFile(t, root, ".dockerignore", "included.txt")
+	writeProjectFile(t, root, "excluded.txt", "after")
+	require.Equal(t, selected, prebuildProjectHash(t, root, recipe))
+	writeProjectFile(t, root, "included.txt", "after")
+	require.NotEqual(t, selected, prebuildProjectHash(t, root, recipe))
+}
+
 func TestPrebuildHashWildcardIgnoreExceptions(t *testing.T) {
 	const dockerfileContent = "FROM alpine\nCOPY . /src"
 	root := t.TempDir()
