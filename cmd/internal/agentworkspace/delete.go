@@ -87,8 +87,9 @@ func (cmd *DeleteCmd) Run(ctx context.Context) error {
 		}
 	}
 
-	removeWorkspaceFolders(workspaceInfo)
-
+	if len(errs) == 0 || workspaceInfo.LifecycleContainerID == "" {
+		removeWorkspaceFolders(workspaceInfo)
+	}
 	return errors.Join(errs...)
 }
 

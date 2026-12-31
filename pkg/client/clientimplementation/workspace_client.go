@@ -166,7 +166,7 @@ func (s *workspaceClient) AgentInfo(
 	defer s.m.Unlock()
 
 	cliOptions.HostTrust = s.hostTrust(cliOptions)
-	return s.compressedAgentInfo(cliOptions)
+	return compressAgentInfo(s.agentInfo(cliOptions))
 }
 
 func (s *workspaceClient) Lock(ctx context.Context) error {
@@ -396,10 +396,9 @@ func (s *workspaceClient) hostTrust(cliOptions provider.CLIOptions) string {
 	)
 }
 
-func (s *workspaceClient) compressedAgentInfo(
-	cliOptions provider.CLIOptions,
+func compressAgentInfo(
+	agentInfo *provider.AgentWorkspaceInfo,
 ) (string, *provider.AgentWorkspaceInfo, error) {
-	agentInfo := s.agentInfo(cliOptions)
 	if agentInfo.Agent.Driver == provider.ExternalDriver {
 		if err := provider.ValidateExternalDriverConfig(agentInfo.Agent); err != nil {
 			return "", nil, fmt.Errorf("validate external runtime configuration: %w", err)
@@ -435,17 +434,22 @@ func agentPayload(info *provider.AgentWorkspaceInfo) *provider.AgentWorkspaceInf
 }
 
 func (s *workspaceClient) agentInfo(cliOptions provider.CLIOptions) *provider.AgentWorkspaceInfo {
+	return s.agentInfoWithResult(cliOptions, s.lastWorkspaceResult())
+}
+
+func (s *workspaceClient) agentInfoWithResult(
+	cliOptions provider.CLIOptions, result *config2.Result,
+) *provider.AgentWorkspaceInfo {
 	cliOptions.DisableSSHAgentForwarding = s.devsyConfig.ContextOption(
 		config.ContextOptionSSHAgentForwarding,
 	) == config.BoolFalse
 	agentInfo := &provider.AgentWorkspaceInfo{
-		WorkspaceOrigin:        s.workspaceOrigin(),
-		Workspace:              s.providerWorkspace,
-		Machine:                s.providerMachine,
-		LastDevContainerConfig: s.lastDevContainerConfig(),
-		CLIOptions:             cliOptions,
-		Agent:                  s.agentConfig(),
-		Options:                s.devsyConfig.ProviderOptions(s.Provider()),
+		WorkspaceOrigin: s.workspaceOrigin(),
+		Workspace:       s.providerWorkspace,
+		Machine:         s.providerMachine,
+		CLIOptions:      cliOptions,
+		Agent:           s.agentConfig(),
+		Options:         s.devsyConfig.ProviderOptions(s.Provider()),
 		InjectTimeout: config.ParseTimeOption(
 			s.devsyConfig,
 			config.ContextOptionAgentInjectTimeout,
@@ -453,6 +457,9 @@ func (s *workspaceClient) agentInfo(cliOptions provider.CLIOptions) *provider.Ag
 		RegistryCache: s.devsyConfig.ContextOption(config.ContextOptionRegistryCache),
 	}
 
+	if result != nil {
+		agentInfo.LastDevContainerConfig = result.DevContainerConfigWithPath
+	}
 	return agentInfo
 }
 
@@ -463,7 +470,7 @@ func (s *workspaceClient) workspaceOrigin() string {
 	return s.providerWorkspace.Origin
 }
 
-func (s *workspaceClient) lastDevContainerConfig() *config2.DevContainerConfigWithPath {
+func (s *workspaceClient) lastWorkspaceResult() *config2.Result {
 	if s.providerWorkspace == nil {
 		return nil
 	}
@@ -473,11 +480,7 @@ func (s *workspaceClient) lastDevContainerConfig() *config2.DevContainerConfigWi
 		log.Debugf("load workspace result: %v", err)
 		return nil
 	}
-	if result == nil {
-		return nil
-	}
-
-	return result.DevContainerConfigWithPath
+	return result
 }
 
 func (s *workspaceClient) deleteContext(
@@ -530,7 +533,7 @@ func (s *workspaceClient) deleteContainer(ctx context.Context, opt client.Delete
 	log.Debug("deleting workspace container")
 	command, err := s.agentWorkspaceCommand("delete")
 	if err != nil {
-		return err
+		return handleForceError(err, opt.Force && errors.Is(err, errLifecycleIdentity))
 	}
 	if opt.RemoveVolumes {
 		command += " --remove-volumes"
@@ -583,7 +586,11 @@ func (s *workspaceClient) stopContainer(ctx context.Context) error {
 }
 
 func (s *workspaceClient) agentWorkspaceCommand(subcommand string) (string, error) {
-	compressed, info, err := s.compressedAgentInfo(provider.CLIOptions{})
+	request, err := s.lifecycleAgentInfo()
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errLifecycleIdentity, err)
+	}
+	compressed, info, err := compressAgentInfo(request)
 	if err != nil {
 		return "", fmt.Errorf("agent info: %w", err)
 	}

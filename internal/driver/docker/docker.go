@@ -91,6 +91,8 @@ func NewDockerDriver(
 	return &dockerDriver{
 		Docker:                     dockerHelper,
 		IDLabels:                   workspaceInfo.CLIOptions.IDLabels,
+		lifecycleContainerID:       workspaceInfo.LifecycleContainerID,
+		lifecycleLabels:            workspaceInfo.ExecIDLabels,
 		UpdateRemoteUserUIDDefault: workspaceInfo.CLIOptions.UpdateRemoteUserUIDDefault,
 	}, nil
 }
@@ -99,6 +101,8 @@ type dockerDriver struct {
 	Docker                     *docker.DockerHelper
 	Compose                    *compose.ComposeHelper
 	IDLabels                   []string
+	lifecycleContainerID       string
+	lifecycleLabels            []string
 	UpdateRemoteUserUIDDefault string
 }
 
@@ -402,6 +406,8 @@ func (d *dockerDriver) FindDevContainer(
 	var err error
 	if d.Docker.ContainerID != "" {
 		containerDetails, err = d.Docker.FindContainerByID(ctx, []string{d.Docker.ContainerID})
+	} else if d.lifecycleContainerID != "" {
+		containerDetails, err = d.findLifecycleContainer(ctx)
 	} else {
 		containerDetails, err = d.Docker.FindDevContainer(
 			ctx,
@@ -434,3 +440,28 @@ func (d *dockerDriver) RequiresMountStreaming() bool { return false }
 func (d *dockerDriver) RecreateMode() driver.RecreateMode { return driver.RecreateDelete }
 
 func (d *dockerDriver) RequiresWorkspaceChown() bool { return false }
+
+func (d *dockerDriver) findLifecycleContainer(
+	ctx context.Context,
+) (*config.ContainerDetails, error) {
+	details, err := d.Docker.FindContainerByID(ctx, []string{d.lifecycleContainerID})
+	if err != nil && !d.lifecycleContainerAbsent(ctx) {
+		return nil, fmt.Errorf("inspect saved workspace container: %w", err)
+	}
+	if details != nil {
+		if details.ID != d.lifecycleContainerID {
+			return nil, errors.New("workspace container does not match the saved container ID")
+		}
+		if err := config.RequireContainerLabels(details, d.lifecycleLabels); err != nil {
+			return nil, err
+		}
+	}
+	return details, nil
+}
+
+func (d *dockerDriver) lifecycleContainerAbsent(ctx context.Context) bool {
+	var ids strings.Builder
+	args := []string{"ps", "-aq", "--no-trunc", "--filter", "id=" + d.lifecycleContainerID}
+	err := d.Docker.Run(ctx, args, docker.Streams{Stdout: &ids})
+	return err == nil && ids.Len() == 0
+}

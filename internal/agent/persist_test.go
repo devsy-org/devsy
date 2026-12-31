@@ -39,8 +39,9 @@ func TestPersistAgentWorkspaceInfo_RequiresOrigin(t *testing.T) {
 func TestPersistAgentWorkspaceInfo_DoesNotPersistCLIOptions(t *testing.T) {
 	dir := t.TempDir()
 	info := &provider2.AgentWorkspaceInfo{
-		Origin:    dir,
-		Workspace: &provider2.Workspace{ID: "ws-test"},
+		Origin:               dir,
+		Workspace:            &provider2.Workspace{ID: "ws-test"},
+		LifecycleContainerID: "request-only",
 		CLIOptions: provider2.CLIOptions{
 			DaemonInterval: "3s",
 			LifecycleTerminal: &provider2.LifecycleTerminalRequest{
@@ -57,6 +58,7 @@ func TestPersistAgentWorkspaceInfo_DoesNotPersistCLIOptions(t *testing.T) {
 	got, err := ParseAgentWorkspaceInfo(filepath.Join(dir, provider2.WorkspaceConfigFile))
 	require.NoError(t, err)
 	assert.Equal(t, "ws-test", got.Workspace.ID)
+	assert.Empty(t, got.LifecycleContainerID)
 	assert.Empty(t, got.CLIOptions.DaemonInterval, "CLIOptions must not be persisted")
 	assert.Nil(
 		t,

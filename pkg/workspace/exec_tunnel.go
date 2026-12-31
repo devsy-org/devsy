@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"sort"
-	"strings"
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/internal/clierr"
@@ -126,7 +125,7 @@ func validateTunnelExecResult(
 	if err != nil {
 		return nil, err
 	}
-	if err := requireExecLabels(container, idLabels); err != nil {
+	if err := devcconfig.RequireContainerLabels(container, idLabels); err != nil {
 		return nil, err
 	}
 	return container, nil
@@ -137,18 +136,6 @@ func savedExecContainer(result *devcconfig.Result) (*devcconfig.ContainerDetails
 		return nil, errors.New("workspace has no saved container result; run workspace up first")
 	}
 	return result.ContainerDetails, nil
-}
-
-func requireExecLabels(container *devcconfig.ContainerDetails, groups ...[]string) error {
-	for _, labels := range groups {
-		for _, label := range labels {
-			key, value, _ := strings.Cut(label, "=")
-			if actual, found := container.Config.Labels[key]; !found || actual != value {
-				return fmt.Errorf("workspace container does not match label %q", key)
-			}
-		}
-	}
-	return nil
 }
 
 func (r *tunnelRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) {
