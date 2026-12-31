@@ -108,7 +108,13 @@ func (b *DeliveryBundle) prepare(ctx context.Context, repo, dir string) error {
 }
 
 func requireFullHistory(ctx context.Context, repo string) error {
-	shallow, err := isolatedGit(ctx, repo, []string{noFetch}, "rev-parse", "--is-shallow-repository")
+	shallow, err := isolatedGit(
+		ctx,
+		repo,
+		[]string{noFetch},
+		"rev-parse",
+		"--is-shallow-repository",
+	)
 	if err != nil {
 		return err
 	}
