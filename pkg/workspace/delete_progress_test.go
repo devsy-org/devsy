@@ -73,8 +73,7 @@ func TestDeleteProgressPreservesBestEffortStop(t *testing.T) {
 		reporter,
 		status.Operation{Phase: status.PhaseDeletingWorkspace},
 		func(ctx context.Context) error {
-			stopIfRunning(ctx, c, client.StatusRunning)
-			return nil
+			return stopIfRunning(ctx, c, client.StatusRunning)
 		},
 	)
 	require.NoError(t, err)

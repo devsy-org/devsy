@@ -410,7 +410,7 @@ func (d *dockerDriver) FindDevContainer(
 	var containerDetails *config.ContainerDetails
 	var err error
 	if d.Docker.ContainerID != "" {
-		containerDetails, err = d.Docker.FindContainerByID(ctx, []string{d.Docker.ContainerID})
+		containerDetails, err = d.findAttachment(ctx)
 	} else if d.scopedLabels {
 		containerDetails, err = d.findOwnedContainer(ctx, workspaceId)
 	} else if d.lifecycleContainerID != "" {
@@ -447,6 +447,19 @@ func (d *dockerDriver) RequiresMountStreaming() bool { return false }
 func (d *dockerDriver) RecreateMode() driver.RecreateMode { return driver.RecreateDelete }
 
 func (d *dockerDriver) RequiresWorkspaceChown() bool { return false }
+
+func (d *dockerDriver) findAttachment(ctx context.Context) (*config.ContainerDetails, error) {
+	details, err := d.Docker.FindContainerByID(ctx, []string{d.Docker.ContainerID})
+	if err != nil || d.lifecycleContainerID == "" {
+		return details, err
+	}
+	if details == nil || details.ID != d.lifecycleContainerID {
+		return nil, errors.New(
+			"attached container changed; restore its original name or attach under a new workspace ID",
+		)
+	}
+	return details, nil
+}
 
 func (d *dockerDriver) findLifecycleContainer(
 	ctx context.Context,
