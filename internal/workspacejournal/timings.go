@@ -22,8 +22,9 @@ type Run struct {
 }
 
 type openStep struct {
-	index   int
-	started time.Time
+	index       int
+	started     time.Time
+	operationID string
 }
 
 type runBuilder struct {
@@ -47,7 +48,22 @@ func (b *runBuilder) startsNewRun(e Event) bool {
 	if e.Pipeline != b.run.Pipeline || b.ended {
 		return true
 	}
-	return e.State == status.StateStarted && e.ParentOperationID == "" && b.top[stepName(e)]
+	return e.State == status.StateStarted && e.ParentOperationID == "" &&
+		(standaloneOperation(e) || b.top[stepName(e)])
+}
+
+func standaloneOperation(e Event) bool {
+	if e.ParentOperationID != "" || e.Step != "" {
+		return false
+	}
+	switch e.Phase {
+	case status.PhaseStoppingWorkspace,
+		status.PhaseDeletingWorkspace,
+		status.PhaseImportingWorkspace:
+		return true
+	default:
+		return false
+	}
 }
 
 func stepName(e Event) string {
@@ -70,7 +86,11 @@ func (b *runBuilder) add(e Event) {
 	key := stepKey(e)
 	current, ok := b.open[key]
 	if !ok {
-		current = openStep{index: len(b.run.Steps), started: e.Timestamp}
+		current = openStep{
+			index:       len(b.run.Steps),
+			started:     e.Timestamp,
+			operationID: e.OperationID,
+		}
 		b.open[key] = current
 		b.run.Steps = append(b.run.Steps, Step{
 			Phase: e.Phase,
@@ -86,6 +106,7 @@ func (b *runBuilder) add(e Event) {
 	}
 	if e.State != status.StateStarted {
 		delete(b.open, key)
+		b.ended = standaloneOperation(e)
 	}
 }
 
@@ -100,16 +121,42 @@ func (b *runBuilder) depth(e Event) int {
 	return depth
 }
 
+type supersededOperations map[string]bool
+
+func (s supersededOperations) remember(b *runBuilder) {
+	for _, step := range b.open {
+		if step.operationID != "" {
+			s[step.operationID] = true
+		}
+	}
+}
+
+func (s supersededOperations) includes(e Event) bool {
+	if !s[e.ParentOperationID] {
+		return s[e.OperationID]
+	}
+	if e.OperationID != "" {
+		s[e.OperationID] = true
+	}
+	return true
+}
+
 func LastRun(events []Event) (Run, bool) {
-	var builder *runBuilder
-	for _, e := range events {
-		if builder == nil || builder.startsNewRun(e) {
+	if len(events) == 0 {
+		return Run{}, false
+	}
+	previous := supersededOperations{}
+	builder := newRunBuilder(events[0])
+	builder.add(events[0])
+	for _, e := range events[1:] {
+		if previous.includes(e) {
+			continue
+		}
+		if builder.startsNewRun(e) {
+			previous.remember(builder)
 			builder = newRunBuilder(e)
 		}
 		builder.add(e)
-	}
-	if builder == nil {
-		return Run{}, false
 	}
 	return builder.run, true
 }

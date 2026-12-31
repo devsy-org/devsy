@@ -2,6 +2,7 @@ package down
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	docker "github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/workspacejournal"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
@@ -136,6 +138,20 @@ var _ = ginkgo.Describe(
 				gomega.BeEmpty(),
 				"container should still exist after stop (only stopped, not deleted)",
 			)
+
+			framework.ExpectNoError(f.DevsyUp(ctx, workspace.ID))
+			out, err := f.ExecCommandOutput(ctx, []string{
+				"workspace", "events", workspace.ID, "--timings", "--result-format=json",
+			})
+			framework.ExpectNoError(err)
+			var timings struct {
+				Run workspacejournal.Run `json:"run"`
+			}
+			framework.ExpectNoError(json.Unmarshal([]byte(out), &timings))
+			gomega.Expect(timings.Run.Steps).NotTo(gomega.BeEmpty())
+			for _, step := range timings.Run.Steps {
+				gomega.Expect(string(step.Phase)).NotTo(gomega.Equal("stopping_workspace"))
+			}
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 
 		ginkgo.It("workspace delete removes anonymous volumes declared by the image",
