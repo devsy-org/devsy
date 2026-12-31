@@ -70,3 +70,21 @@ func checkBundleOutput(t *testing.T, f *fixture, req BundleRequest, ref string) 
 	require.ErrorIs(t, err, os.ErrExist)
 	require.Equal(t, original, f.read(req.Output))
 }
+
+func TestExportDeliveryExplainsShallowClones(t *testing.T) {
+	f, _ := newSourceFixture(t)
+	tip := f.main()
+	next := strings.TrimSpace(f.git(f.source, "-c", "user.name=t", "-c", "user.email=t@example.com",
+		"commit-tree", tip+"^{tree}", "-p", tip, "-m", "next"))
+	f.git(f.source, "update-ref", "HEAD", next)
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	f.git(f.source, "clone", "--quiet", "--depth=1", "file://"+filepath.ToSlash(f.source), shallow)
+	req := BundleRequest{
+		ID:     "portable",
+		Commit: strings.Repeat("a", 40),
+		Output: filepath.Join(t.TempDir(), "change.bundle"),
+	}
+	_, err := ExportDelivery(t.Context(), shallow, req)
+	require.ErrorContains(t, err, "git fetch --unshallow")
+	require.NoFileExists(t, req.Output)
+}

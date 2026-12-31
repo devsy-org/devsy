@@ -70,6 +70,9 @@ func (req BundleRequest) validate(repository string) error {
 }
 
 func (b *DeliveryBundle) prepare(ctx context.Context, repo, dir string) error {
+	if err := requireFullHistory(ctx, repo); err != nil {
+		return err
+	}
 	objects, err := isolatedGit(
 		ctx,
 		repo,
@@ -102,6 +105,24 @@ func (b *DeliveryBundle) prepare(ctx context.Context, repo, dir string) error {
 		return err
 	}
 	return b.verifyDelivery(ctx, dir)
+}
+
+func requireFullHistory(ctx context.Context, repo string) error {
+	shallow, err := isolatedGit(
+		ctx,
+		repo,
+		[]string{noFetch},
+		"rev-parse",
+		"--is-shallow-repository",
+	)
+	if err != nil {
+		return err
+	}
+	if shallow == "true" {
+		return errors.New("the repository is a shallow clone, so a bundle would miss history: " +
+			"run git fetch --unshallow there, then try again")
+	}
+	return nil
 }
 
 func (b *DeliveryBundle) verifyDelivery(ctx context.Context, dir string) error {

@@ -55,8 +55,8 @@ func usesAgentRuntime(agent provider.ProviderAgentConfig) bool {
 	switch agent.Driver {
 	case provider.KubernetesDriver, provider.ExternalDriver, provider.MicrosandboxDriver:
 		return true
-	case provider.DockerDriver:
-		return agent.Local == "false"
+	case "", provider.DockerDriver:
+		return agent.Local != config.BoolTrue
 	default:
 		return false
 	}
