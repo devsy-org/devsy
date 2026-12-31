@@ -67,6 +67,19 @@ func (r *DockerHelper) InspectImage(
 	imageName string,
 	tryRemote bool,
 ) (*config.ImageDetails, error) {
+	if !tryRemote {
+		return r.InspectImageWithFallback(ctx, imageName, nil)
+	}
+	return r.InspectImageWithFallback(ctx, imageName, func() (*config.ImageDetails, error) {
+		return inspectImageRemote(ctx, imageName)
+	})
+}
+
+func (r *DockerHelper) InspectImageWithFallback(
+	ctx context.Context,
+	imageName string,
+	fallback func() (*config.ImageDetails, error),
+) (*config.ImageDetails, error) {
 	imageDetails := []*config.ImageDetails{}
 	err := r.Inspect(ctx, []string{imageName}, "image", &imageDetails)
 	if err == nil {
@@ -76,11 +89,11 @@ func (r *DockerHelper) InspectImage(
 		return imageDetails[0], nil
 	}
 
-	if !tryRemote {
+	if fallback == nil {
 		return nil, classifyImageError(imageName, err)
 	}
 
-	return inspectImageRemote(ctx, imageName)
+	return fallback()
 }
 
 func inspectImageRemote(
