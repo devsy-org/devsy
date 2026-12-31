@@ -66,7 +66,7 @@ Set options in Desktop or with `devsy provider set microsandbox -o KEY=value`. I
 
 ## Diagnostics and limits
 
-If `workspace up` reports `sandbox process exited ... before agent relay became available`, inspect the sandbox on the machine that runs `msb` before deleting it:
+If `workspace up` reports `sandbox process exited ... before agent relay became available`, inspect the sandbox before deleting it. Run these commands on the provider machine as the same user, with the same `MSB_HOME`. If you configured `MSB_PATH`, replace `msb` in both commands with that executable's full path:
 
 ```sh
 msb list
