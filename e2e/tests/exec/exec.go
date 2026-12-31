@@ -9,6 +9,7 @@ import (
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/random"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -238,14 +239,14 @@ var _ = ginkgo.Describe("devsy exec test suite", ginkgo.Label("exec"), ginkgo.Or
 			)
 			framework.ExpectNoError(err)
 
-			err = f.DevsyUp(ctx, tempDir,
-				"--id-label", "devsy.exec.test=idlabel")
-			framework.ExpectNoError(err)
+			label := "devsy.exec.test=" + random.String(16)
+			framework.ExpectNoError(f.DevsyUp(ctx, tempDir, identityFlag, label))
+			trackCommandOwner(ctx, label)
 
 			stdout, _, err := f.ExecCommandCapture(ctx, []string{
 				cmdWorkspace, execCommand,
 				workspaceFolderFlag, tempDir,
-				"--id-label", "devsy.exec.test=idlabel",
+				identityFlag, label,
 				"--", echoCommand, "-n", "found",
 			})
 			framework.ExpectNoError(err)

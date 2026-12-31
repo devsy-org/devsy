@@ -132,7 +132,7 @@ case "$1" in
   ps) printf 'c1\nc2\nc3\n' ;;
   inspect)
     case "$4" in
-      c1) echo '[{"ID":"c1","Config":{"Labels":{"a":"x","b":"y"}}}]' ;;
+      c1) echo '[{"ID":"c1","Config":{"Labels":{"a":"x","b":"y","empty":""}}}]' ;;
       c2) echo '[{"ID":"c2","Config":{"Labels":{"a":"zzz","b":"y"}}}]' ;;
       c3) echo '[]' ;;
     esac ;;
@@ -142,6 +142,9 @@ esac
 	h := &DockerHelper{DockerCommand: bin}
 	got, err := h.FindContainerJSON(context.Background(), []string{"a=x", "b=y"})
 
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c1"}, got)
+	got, err = h.FindContainerJSON(t.Context(), []string{"empty="})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"c1"}, got)
 }

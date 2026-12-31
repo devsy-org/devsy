@@ -11,7 +11,6 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/docker"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
@@ -220,20 +219,23 @@ func (cmd *ExecCmd) runWithWorkspace(ctx context.Context, args []string) error {
 		return err
 	}
 
-	containerDetails, err := runtime.FindRunning(
-		ctx, devcontainer.GetRunnerIDFromWorkspace(workspaceConfig), cmd.IDLabels,
+	container, err := workspace2.ResolveCommandContainer(
+		ctx,
+		runtime,
+		workspaceConfig,
+		cmd.IDLabels,
 	)
 	if err != nil {
 		return err
 	}
 
-	result := workspace2.LoadExecResult(workspaceConfig, containerDetails)
+	result := container.Result
 	workdir := workspace2.ResolveExecWorkdir(result, client.Workspace())
 	user := cmp.Or(cmd.User, devcconfig.GetRemoteUser(result))
 	userEnvProbe := resolveUserEnvProbe(result, cmd.DefaultUserEnvProbe)
 
 	target := workspace2.ContainerTarget{
-		ContainerID: containerDetails.ID,
+		ContainerID: container.ID,
 		User:        user,
 	}
 	probedEnv := runtime.ProbeEnv(ctx, target, userEnvProbe)
@@ -248,7 +250,7 @@ func (cmd *ExecCmd) runWithWorkspace(ctx context.Context, args []string) error {
 		workdir: workdir,
 		envMap:  envMap,
 	}, args, devcconfig.ResultEnvelope{
-		ContainerID:           containerDetails.ID,
+		ContainerID:           container.ID,
 		RemoteUser:            user,
 		RemoteWorkspaceFolder: workdir,
 	})

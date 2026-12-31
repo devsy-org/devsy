@@ -787,27 +787,27 @@ func (r *DockerHelper) FindContainerJSON(ctx context.Context, labels []string) (
 	ids := strings.SplitSeq(strings.TrimSuffix(string(out), "\n"), "\n")
 	for id := range ids {
 		id = strings.TrimSpace(id)
-		found := true
-
 		containers, err := r.InspectContainers(ctx, []string{id})
 		if err != nil || len(containers) == 0 {
 			continue
 		}
 
-		for _, label := range labels {
-			key, value, _ := strings.Cut(label, "=")
-			if containers[0].Config.Labels[key] != value {
-				found = false
-				break
-			}
-		}
-
-		if found {
+		if matchesContainerLabels(containers[0].Config.Labels, labels) {
 			result = append(result, id)
 		}
 	}
 
 	return result, nil
+}
+
+func matchesContainerLabels(actual map[string]string, labels []string) bool {
+	for _, label := range labels {
+		key, value, _ := strings.Cut(label, "=")
+		if v, present := actual[key]; !present || v != value {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *DockerHelper) GetContainerLogs(
