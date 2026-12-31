@@ -141,17 +141,7 @@ func parseDevContainerJSONFileWithVisited(
 		return nil, err
 	}
 
-	// Recursively resolve extends
-	if !devContainer.Extends.IsEmpty() {
-		declaringDir := filepath.Dir(absPath)
-		parent, err := resolveExtendsArray(ctx, devContainer.Extends, declaringDir, visited)
-		if err != nil {
-			return nil, err
-		}
-		devContainer = mergeExtendsConfigs(parent, devContainer)
-	}
-
-	return devContainer, nil
+	return resolveExtends(ctx, devContainer, absPath, visited)
 }
 
 func mergeExtendsConfigs(parent, child *DevContainerConfig) *DevContainerConfig {
