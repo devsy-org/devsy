@@ -9,6 +9,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/config"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/encoding"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -76,6 +77,24 @@ func TestSnapshotRestoreLeavesAnExistingWorkspaceAlone(t *testing.T) {
 }
 
 const testRemoteProvider = "remote"
+
+func TestRenameUsesSavedIdentityWithoutAgentFile(t *testing.T) {
+	_, ws := seedRenameWorkspace(t, false)
+	ws.UID = encoding.CreateNewUID(ws.Context, ws.ID)
+	cfg := provider.ProviderAgentConfig{Local: config.BoolTrue}
+	result := &devcontainerconfig.Result{ContainerDetails: &devcontainerconfig.ContainerDetails{}}
+	labels := map[string]string{config.DevcontainerIDLabel: "base-ubuntu"}
+	result.ContainerDetails.Config.Labels = labels
+	require.ErrorContains(t, checkLocalRename(ws, cfg, result), "--display-name")
+	labels[config.DevcontainerIDLabel] = ws.UID
+	require.NoError(t, checkLocalRename(ws, cfg, result))
+	labels[config.DockerWorkspaceIDLabel] = ws.UID
+	require.ErrorContains(t, checkLocalRename(ws, cfg, result), "--display-name")
+	delete(labels, config.DockerWorkspaceIDLabel)
+	ws.UID = "legacy"
+	labels[config.DevcontainerIDLabel] = ws.ID
+	require.NoError(t, checkLocalRename(ws, cfg, result))
+}
 
 func TestRenameRefusesToLeaveRemoteFilesBehind(t *testing.T) {
 	setupTestPathManager(t)

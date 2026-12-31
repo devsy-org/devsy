@@ -360,7 +360,7 @@ func checkRenameKeepsFiles(devsyConfig *config.Config, wsConfig *provider.Worksp
 		devsyConfig, providerWithOptions.Config, wsConfig, nil,
 	)
 	if local, err := agentConfig.Local.Bool(); err == nil && local {
-		return checkLocalRename(wsConfig, agentConfig)
+		return checkLocalRename(wsConfig, agentConfig, result)
 	}
 	if result == nil {
 		return nil
@@ -372,7 +372,11 @@ func checkRenameKeepsFiles(devsyConfig *config.Config, wsConfig *provider.Worksp
 	)
 }
 
-func checkLocalRename(ws *provider.Workspace, cfg provider.ProviderAgentConfig) error {
+func checkLocalRename(
+	ws *provider.Workspace,
+	cfg provider.ProviderAgentConfig,
+	result *devcontainerconfig.Result,
+) error {
 	if !cfg.IsDockerDriver() || ws.Source.Container != "" {
 		return nil
 	}
@@ -380,14 +384,23 @@ func checkLocalRename(ws *provider.Workspace, cfg provider.ProviderAgentConfig) 
 	if err != nil {
 		return fmt.Errorf("read workspace identity before rename: %w", err)
 	}
-	if len(labels) != 0 {
+	if len(labels) != 0 || !usesDefaultRenameIdentity(ws, result) {
 		return fmt.Errorf(
-			"cannot rename a workspace created with --id-label; "+
+			"cannot rename a Docker workspace without its default identity; "+
 				"use workspace edit %s --display-name <name> instead",
 			ws.ID,
 		)
 	}
 	return nil
+}
+
+func usesDefaultRenameIdentity(ws *provider.Workspace, result *devcontainerconfig.Result) bool {
+	if result == nil || result.ContainerDetails == nil {
+		return true
+	}
+	id := devcontainer.GetRunnerIDFromWorkspace(ws)
+	labels := result.ContainerDetails.Config.Labels
+	return labels[config.DevcontainerIDLabel] == id && labels[config.DockerWorkspaceIDLabel] != id
 }
 
 func relocateWorkspace(opts RenameOptions, wsConfig *provider.Workspace) error {

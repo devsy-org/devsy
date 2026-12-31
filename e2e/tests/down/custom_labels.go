@@ -11,6 +11,7 @@ import (
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/internal/docker"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/random"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -39,6 +40,7 @@ var _ = ginkgo.Describe("custom label workspace lifecycle", ginkgo.Label("down")
 		ws := startLabelWorkspace(ctx, folder, "rename-"+random.String(12))
 		ginkgo.DeferCleanup(ws.client.DevsyWorkspaceDelete, ws.name+"-new", "--force")
 		ws.expectRenameRefused(ctx, "Running")
+		ws.expectRenameWithoutAgentFileRefused(ctx)
 		err := ws.client.DevsyWorkspaceEdit(ctx, ws.name, "--display-name", "My app")
 		framework.ExpectNoError(err)
 		record, err := ws.client.FindWorkspace(ctx, ws.name)
@@ -123,7 +125,25 @@ func (ws labelWorkspace) expectStatus(ctx context.Context, expected string) {
 	gomega.Expect(status.State).To(gomega.Equal(expected))
 }
 
+func (ws labelWorkspace) expectRenameWithoutAgentFileRefused(ctx context.Context) {
+	dir, err := provider.GetWorkspaceAgentDir(pkgconfig.DefaultContext, ws.name)
+	framework.ExpectNoError(err)
+	file := filepath.Join(dir, provider.WorkspaceConfigFile)
+	backup := file + ".saved"
+	framework.ExpectNoError(os.Rename(file, backup))
+	ws.checkRenameError(ctx)
+	framework.ExpectNoError(os.Rename(backup, file))
+	ws.expectOnlyOwnerAndPeer(ctx, ws.owner)
+	expectLabelRunning(ctx, ws.owner)
+}
+
 func (ws labelWorkspace) expectRenameRefused(ctx context.Context, state string) {
+	ws.checkRenameError(ctx)
+	ws.expectStatus(ctx, state)
+	expectLabelRunning(ctx, ws.peer)
+}
+
+func (ws labelWorkspace) checkRenameError(ctx context.Context) {
 	target := ws.name + "-new"
 	args := []string{workspaceCommand, "rename", ws.name, target}
 	out, stderr, err := ws.client.ExecCommandCapture(ctx, args)
@@ -132,8 +152,6 @@ func (ws labelWorkspace) expectRenameRefused(ctx context.Context, state string) 
 	gomega.Expect(out + stderr).NotTo(gomega.ContainSubstring(ws.label))
 	_, err = ws.client.FindWorkspace(ctx, target)
 	gomega.Expect(err).To(gomega.HaveOccurred())
-	ws.expectStatus(ctx, state)
-	expectLabelRunning(ctx, ws.peer)
 }
 
 func (ws labelWorkspace) containers(ctx context.Context) []string {
