@@ -28,22 +28,26 @@ import (
 )
 
 func mergeDevsyUpOptions(baseOptions *provider2.CLIOptions) error {
-	oldOptions := *baseOptions
-	found, err := clientimplementation.DecodeOptionsFromEnv(
-		config.EnvFlagsUp,
-		baseOptions,
-	)
+	merged := *baseOptions
+	merged.WorkspaceEnv = nil
+	merged.InitEnv = nil
+	merged.PrebuildRepositories = nil
+	merged.IDEOptions = nil
+	found, err := clientimplementation.DecodeOptionsFromEnv(config.EnvFlagsUp, &merged)
 	if err != nil {
 		return fmt.Errorf("decode up options: %w", err)
-	} else if found {
-		baseOptions.WorkspaceEnv = append(oldOptions.WorkspaceEnv, baseOptions.WorkspaceEnv...)
-		baseOptions.InitEnv = append(oldOptions.InitEnv, baseOptions.InitEnv...)
-		baseOptions.PrebuildRepositories = append(
-			oldOptions.PrebuildRepositories,
-			baseOptions.PrebuildRepositories...)
-		baseOptions.IDEOptions = append(oldOptions.IDEOptions, baseOptions.IDEOptions...)
+	}
+	if !found {
+		return nil
 	}
 
+	merged.WorkspaceEnv = append(baseOptions.WorkspaceEnv, merged.WorkspaceEnv...)
+	merged.InitEnv = append(baseOptions.InitEnv, merged.InitEnv...)
+	merged.PrebuildRepositories = append(
+		baseOptions.PrebuildRepositories,
+		merged.PrebuildRepositories...)
+	merged.IDEOptions = append(baseOptions.IDEOptions, merged.IDEOptions...)
+	*baseOptions = merged
 	return nil
 }
 
