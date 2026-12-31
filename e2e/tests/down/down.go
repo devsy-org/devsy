@@ -141,7 +141,7 @@ var _ = ginkgo.Describe(
 
 			framework.ExpectNoError(f.DevsyUp(ctx, workspace.ID))
 			out, err := f.ExecCommandOutput(ctx, []string{
-				"workspace", "events", workspace.ID, "--timings", "--result-format=json",
+				workspaceCommand, "events", workspace.ID, "--timings", "--result-format=json",
 			})
 			framework.ExpectNoError(err)
 			var timings struct {
