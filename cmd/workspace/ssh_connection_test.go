@@ -12,6 +12,45 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSSHCommandEnvironment(t *testing.T) {
+	t.Setenv("DEVSY_TEST_QUERY", "default")
+	t.Setenv("DEVSY_TEST_COPIED", "a=b")
+	cmd := SSHCmd{
+		SendEnvVars: []string{"DEVSY_TEST_QUERY", "DEVSY_TEST_COPIED"},
+		SetEnvVars: []string{
+			"DEVSY_TEST_QUERY=page=1&limit=2",
+			"EMPTY=",
+			"REPEAT=first",
+			"REPEAT==",
+		},
+	}
+	require.NoError(t, cmd.prepareSession())
+	assert.Equal(t, map[string]string{
+		"DEVSY_TEST_QUERY":  "page=1&limit=2",
+		"DEVSY_TEST_COPIED": "a=b",
+		"EMPTY":             "",
+		"REPEAT":            "=",
+	}, cmd.environment)
+}
+
+func TestSSHCommandRejectsMalformedAssignments(t *testing.T) {
+	for _, input := range []string{"missing-separator", "=missing-name"} {
+		cmd := SSHCmd{SetEnvVars: []string{input}}
+		err := cmd.prepareSession()
+		require.ErrorContains(t, err, "NAME=VALUE")
+		assert.NotContains(t, err.Error(), input)
+	}
+}
+
+func TestSSHCommandAllowsManagedReverseMapping(t *testing.T) {
+	cmd := SSHCmd{Command: "pwd", ReverseForwardPorts: []string{"9000:localhost:9001"}}
+	require.ErrorContains(t, cmd.prepareSession(), "separate SSH sessions")
+	cmd.GPGAgentForwarding = true
+	require.NoError(t, cmd.prepareSession())
+	cmd.ForwardPorts = []string{"8000:localhost:8001"}
+	require.ErrorContains(t, cmd.prepareSession(), "separate SSH sessions")
+}
+
 type silentClient struct{ closed chan struct{} }
 
 func (c *silentClient) SendRequest(

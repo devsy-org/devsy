@@ -26,6 +26,9 @@ func (cmd *SSHCmd) Run(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) error {
+	if err := cmd.prepareSession(); err != nil {
+		return err
+	}
 	runCtx, drop := context.WithCancelCause(ctx)
 	defer drop(nil)
 	cmd.dropConnection = drop
