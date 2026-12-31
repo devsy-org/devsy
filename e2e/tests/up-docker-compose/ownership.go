@@ -59,6 +59,62 @@ services:
 	)
 }
 
+func (tc *testContext) removeComposePrimary(ctx context.Context) *container.InspectResponse {
+	project := fmt.Sprintf("partial-%d", time.Now().UnixNano())
+	dir := writeComposeCollisionWorkspace(project, "app")
+	ginkgo.DeferCleanup(tc.f.DevsyWorkspaceDelete, project, "--force")
+	args := []string{"-f", filepath.Join(dir, "compose.yaml"), "down", "--timeout", "1"}
+	ginkgo.DeferCleanup(tc.composeHelper.Run, args, docker.Streams{})
+	framework.ExpectNoError(tc.f.DevsyUp(ctx, dir, "--id", project))
+	owner, err := tc.f.FindWorkspace(ctx, project)
+	framework.ExpectNoError(err)
+	app, err := tc.getAppContainer(ctx, owner)
+	framework.ExpectNoError(err)
+	ids, err := tc.findComposeContainer(ctx, owner.UID, "helper")
+	framework.ExpectNoError(err)
+	helper, err := tc.inspectContainer(ctx, ids)
+	framework.ExpectNoError(err)
+	framework.ExpectNoError(
+		tc.dockerHelper.Run(ctx, []string{"rm", "-f", app.ID}, docker.Streams{}),
+	)
+	return helper
+}
+
+func (tc *testContext) verifyPartialComposeRetry(ctx context.Context) {
+	helper := tc.removeComposePrimary(ctx)
+	project := helper.Config.Labels[pkgconfig.ComposeProjectLabel]
+	for _, running := range []bool{true, false} {
+		if !running {
+			framework.ExpectNoError(tc.dockerHelper.Stop(ctx, helper.ID))
+		}
+		out, stderr, err := tc.f.ExecCommandCapture(ctx, []string{cmdWorkspace, "delete", project})
+		gomega.Expect(err).To(gomega.HaveOccurred())
+		gomega.Expect(out + stderr).To(gomega.ContainSubstring("inspect Compose project"))
+		_, err = tc.f.FindWorkspace(ctx, project)
+		framework.ExpectNoError(err)
+		current, err := tc.inspectContainer(ctx, []string{helper.ID})
+		framework.ExpectNoError(err)
+		gomega.Expect(current.State.Running).To(gomega.Equal(running))
+		gomega.Expect(current.State.StartedAt).To(gomega.Equal(helper.State.StartedAt))
+	}
+	framework.ExpectNoError(tc.dockerHelper.Remove(ctx, helper.ID))
+	framework.ExpectNoError(tc.f.DevsyWorkspaceDelete(ctx, project))
+	_, err := tc.f.FindWorkspace(ctx, project)
+	gomega.Expect(err).To(gomega.HaveOccurred())
+}
+
+func (tc *testContext) verifyPartialComposeForce(ctx context.Context) {
+	helper := tc.removeComposePrimary(ctx)
+	project := helper.Config.Labels[pkgconfig.ComposeProjectLabel]
+	framework.ExpectNoError(tc.f.DevsyWorkspaceDelete(ctx, project, "--force"))
+	_, err := tc.f.FindWorkspace(ctx, project)
+	gomega.Expect(err).To(gomega.HaveOccurred())
+	current, err := tc.inspectContainer(ctx, []string{helper.ID})
+	framework.ExpectNoError(err)
+	gomega.Expect(current.State.Running).To(gomega.BeTrue())
+	gomega.Expect(current.State.StartedAt).To(gomega.Equal(helper.State.StartedAt))
+}
+
 func (tc *testContext) verifyComposeReplacementRetry(ctx context.Context) {
 	project := fmt.Sprintf("replace-%d", time.Now().UnixNano())
 	dir := writeComposeCollisionWorkspace(project, "app")

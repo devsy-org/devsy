@@ -6,9 +6,11 @@ import (
 	"fmt"
 
 	"github.com/devsy-org/devsy/internal/netlimit"
+	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/provider"
 )
 
 var ErrTeardownPreflight = errors.New("cannot verify workspace resources for deletion")
@@ -67,8 +69,48 @@ func (r *runner) deletePlan(
 			r.addDeliveryTeardown(plan)
 			return plan, nil
 		}
+		if err := r.checkRemainingProject(ctx, details, d); err != nil {
+			log.Warnf("leaving workspace resources unchanged: %v", err)
+			return nil, err
+		}
 	}
 	return r.buildTeardownPlan(details, options), nil
+}
+
+func savedComposeProject(ws *provider.Workspace) (string, error) {
+	result, err := provider.LoadWorkspaceResult(ws.Context, ws.ID)
+	if err != nil || result == nil || result.ContainerDetails == nil {
+		return "", err
+	}
+	return result.ContainerDetails.Config.Labels[pkgconfig.ComposeProjectLabel], nil
+}
+
+func (r *runner) checkRemainingProject(
+	ctx context.Context,
+	details *config.ContainerDetails,
+	d driver.DockerHelperProvider,
+) error {
+	info := r.workspaceConfig
+	if details != nil || info.Agent.Local != pkgconfig.BoolTrue || !info.Agent.IsDockerDriver() {
+		return nil
+	}
+	project, err := savedComposeProject(info.Workspace)
+	if err != nil || project == "" {
+		return err
+	}
+	helper, err := d.DockerHelper()
+	if err != nil {
+		return err
+	}
+	inventory := netlimit.Compose{Docker: netlimit.HelperDocker{Helper: helper}, Project: project}
+	if err := inventory.RequireEmpty(ctx); err != nil {
+		return fmt.Errorf(
+			"main container missing; inspect Compose project %q before retrying: %w",
+			project,
+			err,
+		)
+	}
+	return nil
 }
 
 func (r *runner) buildTeardownPlan(

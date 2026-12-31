@@ -64,6 +64,18 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"keeps a partial Compose project until its last helper is gone",
+			func(ctx context.Context) { tc.verifyPartialComposeRetry(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"leaves a partial Compose project running on forced deletion",
+			func(ctx context.Context) { tc.verifyPartialComposeForce(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"retries workspace replacement after a missing Compose file is restored",
 			func(ctx context.Context) { tc.verifyComposeReplacementRetry(ctx) },
 			ginkgo.SpecTimeout(framework.TimeoutLong()),

@@ -34,6 +34,34 @@ esac`)
 	return &docker.DockerHelper{DockerCommand: script.Command}
 }
 
+func TestDeleteMissingPrimaryChecksSavedComposeProject(t *testing.T) {
+	t.Setenv(pkgconfig.EnvHome, t.TempDir())
+	script := composeScript(t, `exit 48`)
+	script.Docker = &docker.DockerHelper{DockerCommand: script.Command}
+	d := &limitedComposeDriver{helper: script}
+	r := newTestRunner(d)
+	ws := &provider.Workspace{Context: pkgconfig.DefaultContext, ID: testWorkspace}
+	r.workspaceConfig.Workspace = ws
+	r.workspaceConfig.Agent = provider.ProviderAgentConfig{Local: pkgconfig.BoolTrue}
+	require.NoError(t, provider.SaveWorkspaceConfig(ws))
+	require.NoError(t, r.Delete(t.Context(), DeleteOptions{}))
+	result := &config.Result{ContainerDetails: &config.ContainerDetails{ID: testContainerID}}
+	require.NoError(t, provider.SaveWorkspaceResult(ws, result))
+	require.NoError(t, r.Delete(t.Context(), DeleteOptions{}))
+	result.ContainerDetails.Config.Labels = map[string]string{
+		pkgconfig.ComposeProjectLabel: composeTestProject,
+	}
+	require.NoError(t, provider.SaveWorkspaceResult(ws, result))
+	err := r.Delete(t.Context(), DeleteOptions{})
+	require.ErrorIs(t, err, ErrTeardownPreflight)
+	require.ErrorContains(t, err, composeTestProject)
+	require.ErrorContains(t, err, "exit status")
+	dir, err := provider.GetWorkspaceDir(ws.Context, ws.ID)
+	require.NoError(t, err)
+	writeFile(t, filepath.Join(dir, provider.WorkspaceResultFile), "{")
+	require.ErrorIs(t, r.Delete(t.Context(), DeleteOptions{}), ErrTeardownPreflight)
+}
+
 func TestFindComposeContainerForUpRequiresCompleteInventory(t *testing.T) {
 	inspected := marshalConfigValue(t, []config.ContainerDetails{{
 		ID: requireExistingContainerID,

@@ -103,6 +103,8 @@ If two workspaces already share a project, Devsy refuses to restart, stop or rem
 
 If `workspace delete` fails because you moved a Compose file, put it back at its original path and retry. Devsy keeps its generated Compose files for the retry. This also applies when starting or building a different workspace with the same ID. Devsy keeps the old workspace's files until cleanup succeeds. Check Docker for any services already removed before the failure.
 
+If you removed the main container outside Devsy, check the saved project with `docker compose -p PROJECT ps --all`. On local Docker, Devsy keeps the workspace record while other containers remain in that project. Remove only services you own, then retry deletion. Use `--force` to discard the record and leave the remaining services alone.
+
 `workspace delete --force` can discard the local record while leaving the shared project running. For a project with a network limit, Devsy keeps the proxy and network if it cannot confirm that all project containers are gone. Check Docker before removing those resources.
 
 `workspace up` checks running and stopped containers in the project. If a Devsy lifecycle contract names another workspace as the owner, startup fails even with `--recreate`. When a configuration change would remove the old project, Devsy checks that project too. If Docker cannot list or inspect the services, restore Docker access and retry.
