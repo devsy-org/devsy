@@ -75,6 +75,27 @@ func TestPrebuildHashFollowsWhatTheBuildReads(t *testing.T) {
 	}
 }
 
+func TestPrebuildHashWildcardIgnoreExceptions(t *testing.T) {
+	const dockerfileContent = "FROM alpine\nCOPY . /src"
+	root := t.TempDir()
+	writeProjectFile(t, root, ".dockerignore", "scripts\n!**/alias.sh\n")
+	writeProjectFile(t, root, "scripts/nested/alias.sh", "before")
+	writeProjectFile(t, root, "scripts/nested/ignored.sh", "before")
+
+	before := prebuildProjectHash(t, root, dockerfileContent)
+	writeProjectFile(t, root, "scripts/nested/ignored.sh", "after")
+	require.Equal(t, before, prebuildProjectHash(t, root, dockerfileContent))
+	writeProjectFile(t, root, "scripts/nested/alias.sh", "after")
+	after := prebuildProjectHash(t, root, dockerfileContent)
+	require.NotEqual(t, before, after)
+
+	writeProjectFile(t, root, ".dockerignore", "scripts\n!**/alias.sh\nscripts/nested/alias.sh\n")
+	reexcluded := prebuildProjectHash(t, root, dockerfileContent)
+	require.NotEqual(t, after, reexcluded)
+	writeProjectFile(t, root, "scripts/nested/alias.sh", "again")
+	require.Equal(t, reexcluded, prebuildProjectHash(t, root, dockerfileContent))
+}
+
 func TestLocalFeatureDirsStayInsideTheProject(t *testing.T) {
 	root := t.TempDir()
 	devcontainer := filepath.Join(root, ".devcontainer")
