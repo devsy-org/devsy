@@ -32,10 +32,14 @@ func (d *dockerDriver) selectOwnedContainer(
 	containers []config.ContainerDetails,
 ) (*config.ContainerDetails, error) {
 	var selected *config.ContainerDetails
+	var foreign bool
 	for i := range containers {
 		candidate := &containers[i]
-		if candidate.State.Status == config.ContainerStatusRemoving ||
-			!d.ownsContainer(workspaceID, candidate) {
+		if candidate.State.Status == config.ContainerStatusRemoving {
+			continue
+		}
+		if !d.ownsContainer(workspaceID, candidate) {
+			foreign = true
 			continue
 		}
 		if err := config.RequireContainerLabels(candidate, d.IDLabels); err != nil {
@@ -48,7 +52,7 @@ func (d *dockerDriver) selectOwnedContainer(
 		}
 		selected = candidate
 	}
-	if selected == nil && len(containers) > 0 {
+	if selected == nil && foreign {
 		return nil, errors.New(
 			"no matching container belongs to this workspace; check Docker or choose unique --id-label values",
 		)

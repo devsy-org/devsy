@@ -8,6 +8,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSelectOwnedContainerDuringRemoval(t *testing.T) {
+	var removing, peer config.ContainerDetails
+	removing.State.Status = config.ContainerStatusRemoving
+	peer.ID = "unrelated"
+	d := dockerDriver{IDLabels: []string{"project=shared"}}
+	got, err := d.selectOwnedContainer("workspace", []config.ContainerDetails{removing})
+	require.NoError(t, err)
+	require.Nil(t, got)
+	got, err = d.selectOwnedContainer("workspace", []config.ContainerDetails{removing, peer})
+	require.ErrorContains(t, err, "--id-label")
+	require.Nil(t, got)
+}
+
 func TestSelectOwnedContainer(t *testing.T) {
 	const workspace = "current"
 	container := func(id, owner string) config.ContainerDetails {
