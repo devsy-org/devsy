@@ -94,8 +94,7 @@ func (cmd *ApplyCmd) Run(ctx context.Context) error {
 	}
 
 	workdir := cmd.resolveWorkdir(containerDetails, result)
-	envArgs := workspace.BuildLifecycleEnvArgs(result)
-	envArgs = append(envArgs, buildContainerEnvArgs(result.MergedConfig.ContainerEnv)...)
+	envArgs := buildApplyEnvArgs(result)
 
 	if err := status.Run(
 		ctx,
@@ -496,6 +495,11 @@ func (cmd *ApplyCmd) runApplyLifecycleHooks(
 		}
 	}
 	return nil
+}
+
+func buildApplyEnvArgs(result *devcconfig.Result) []string {
+	args := buildContainerEnvArgs(result.MergedConfig.ContainerEnv)
+	return append(args, workspace.BuildLifecycleEnvArgs(result)...)
 }
 
 func buildContainerEnvArgs(containerEnv map[string]string) []string {

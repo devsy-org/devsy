@@ -171,6 +171,8 @@ A command that runs after `up` returns reports its failure in the setup logs, an
 
 Devsy combines `containerEnv` and `remoteEnv` one key at a time. Later image metadata entries override earlier ones. Project values override the image, and a workspace overlay takes precedence over the project. Set a `remoteEnv` value to `null` to remove an inherited setting.
 
+When you run `devsy config apply` on an existing container, its lifecycle commands use `remoteEnv` over `containerEnv` for the same key. An empty string counts as a value. To use the container setting instead, leave that key out of `remoteEnv`. These overrides apply to the commands only. They do not change the running container's environment.
+
 Lifecycle commands and `devsy workspace exec` use the same `remoteEnv.PATH`. An explicit value replaces the shell's search path. To put your tools first and keep the image's directories, use `"PATH": "/opt/tools/bin:${containerEnv:PATH}"`. Leave `PATH` out to include directories from the shell probe. If your hooks relied on a directory that only the login shell added, include it explicitly before recreating the workspace.
 
 Use `devsy config read --container-id <id> --include-merged-configuration` to inspect the settings from all saved metadata entries. `configuration` shows the last entry. `mergedConfiguration` includes inherited settings such as environment variables, mounts and capabilities.
