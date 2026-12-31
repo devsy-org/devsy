@@ -275,9 +275,12 @@ func TestFollowTaskDrainsStatusBeforeResult(t *testing.T) {
 	require.NoError(t, err)
 	var worker bytes.Buffer
 	for _, state := range []status.State{status.StateStarted, status.StateSucceeded} {
-		require.NoError(t, devcconfig.WriteStatusJSON(&worker, status.Event{
-			Phase: status.PhaseLaunchingIDE, OperationID: "ide", State: state,
-		}))
+		event := status.Event{Phase: status.PhaseLaunchingIDE, OperationID: "ide", State: state}
+		if state == status.StateSucceeded {
+			event.Duration = 2 * time.Second
+		}
+		require.NoError(t, devcconfig.WriteStatusJSON(&worker, event))
+		tk.Reporter().Report(event)
 	}
 	// The final status line may still be buffered when the terminal task is read.
 	require.NoError(t, os.WriteFile(path, bytes.TrimSuffix(worker.Bytes(), []byte("\n")), 0o600))
@@ -302,6 +305,7 @@ func TestFollowTaskDrainsStatusBeforeResult(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, status.StateSucceeded, completion.State)
 	require.Equal(t, "ide", completion.OperationID)
+	require.Equal(t, 2*time.Second, completion.Duration)
 	require.Contains(t, lines[2], `"kind":"result"`)
 }
 

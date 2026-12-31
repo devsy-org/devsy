@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -17,6 +18,30 @@ type logTailer struct {
 	file      *os.File
 	buf       []byte
 	statusOut io.Writer
+	emitted   map[taskOperation]status.State
+}
+
+type taskOperation struct {
+	id    string
+	phase string
+	step  string
+}
+
+func (t *logTailer) recordStatus(event status.Event) {
+	if event.OperationID == "" {
+		return
+	}
+	if t.emitted == nil {
+		t.emitted = make(map[taskOperation]status.State)
+	}
+	key := taskOperation{event.OperationID, string(event.Phase), event.Step}
+	t.emitted[key] = event.State
+}
+
+func (t *logTailer) coversSnapshot(current *task.State) bool {
+	key := taskOperation{current.OperationID, current.Phase, current.Step}
+	state, ok := t.emitted[key]
+	return ok && (state != status.StateStarted || !current.Status.Terminal())
 }
 
 func newLogTailer(taskID string) *logTailer {
@@ -85,6 +110,7 @@ func (t *logTailer) writeLine(w io.Writer, line []byte) {
 	if t.statusOut != nil {
 		if event, ok := devcconfig.ParseStatusLine(string(line)); ok {
 			_ = devcconfig.WriteStatusJSON(t.statusOut, event)
+			t.recordStatus(event)
 			return
 		}
 	}
