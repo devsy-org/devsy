@@ -165,6 +165,14 @@ func (s *workspaceClient) AgentInfo(
 	s.m.Lock()
 	defer s.m.Unlock()
 
+	if cliOptions.ContainerTunnel {
+		info, err := s.lifecycleAgentInfo()
+		if err != nil {
+			return "", nil, err
+		}
+		info.CLIOptions.HostTrust = s.hostTrust(cliOptions)
+		return compressAgentInfo(info)
+	}
 	cliOptions.HostTrust = s.hostTrust(cliOptions)
 	return compressAgentInfo(s.agentInfo(cliOptions))
 }

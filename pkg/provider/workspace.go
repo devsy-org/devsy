@@ -240,6 +240,8 @@ type LifecycleTerminalRequest struct {
 }
 
 type CLIOptions struct {
+	ContainerTunnel bool `json:"-"`
+
 	// SetupRunID names the retained setup history this invocation records to.
 	// It is non-secret, set fresh for every invocation, and never reused from
 	// persisted state.

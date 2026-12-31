@@ -33,9 +33,13 @@ func TestLifecycleIdentityRejectsUnboundContainers(t *testing.T) {
 	require.NoError(t, agent.PersistAgentWorkspaceInfo(saved))
 	_, err = client.agentWorkspaceCommand("stop")
 	require.ErrorContains(t, err, "no saved container result")
+	tunnel := provider.CLIOptions{ContainerTunnel: true}
+	_, _, err = client.AgentInfo(tunnel)
+	require.ErrorContains(t, err, "no saved container result")
 	require.NoError(t, provider.SaveWorkspaceResult(workspace, &devconfig.Result{
 		ContainerDetails: &devconfig.ContainerDetails{ID: "recorded"},
 	}))
+	checkTunnelIdentity(t, client, dir)
 	for _, previous := range []*provider.Workspace{
 		{ID: "another-app", UID: workspace.UID, Context: workspace.Context},
 		{ID: workspace.ID, UID: "previous-generation", Context: workspace.Context},
@@ -46,5 +50,25 @@ func TestLifecycleIdentityRejectsUnboundContainers(t *testing.T) {
 		command, err := client.agentWorkspaceCommand("delete")
 		require.ErrorContains(t, err, "saved agent identity does not match")
 		require.Empty(t, command)
+		_, _, err = client.AgentInfo(tunnel)
+		require.ErrorContains(t, err, "saved agent identity does not match")
 	}
+}
+
+func checkTunnelIdentity(t *testing.T, client *workspaceClient, dir string) {
+	t.Helper()
+	for range 2 {
+		encoded, _, err := client.AgentInfo(provider.CLIOptions{ContainerTunnel: true})
+		require.NoError(t, err)
+		info, _, err := agent.DecodeWorkspaceInfo(encoded)
+		require.NoError(t, err)
+		require.Equal(t, "recorded", info.LifecycleContainerID)
+		require.Equal(t, []string{"group=shared"}, info.ExecIDLabels)
+		require.Empty(t, info.CLIOptions.IDLabels)
+		info.Origin = dir
+		require.NoError(t, agent.PersistAgentWorkspaceInfo(info))
+	}
+	_, startup, err := client.AgentInfo(provider.CLIOptions{})
+	require.NoError(t, err)
+	require.ErrorContains(t, agent.ValidateRestartLabels(startup), "--id-label")
 }
