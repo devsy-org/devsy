@@ -84,9 +84,7 @@ func (cmd *DeleteCmd) Run(ctx context.Context) error {
 	if cmd.Container {
 		if err := removeContainer(ctx, workspaceInfo, cmd.RemoveVolumes); err != nil {
 			errs = append(errs, fmt.Errorf("remove container: %w", err))
-			if errors.Is(err, devcontainer.ErrTeardownPreflight) {
-				return errors.Join(errs...)
-			}
+			return errors.Join(errs...)
 		}
 	}
 

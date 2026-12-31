@@ -56,6 +56,37 @@ services:
 	)
 }
 
+func (tc *testContext) verifyComposeDeleteRetry(ctx context.Context) {
+	project := fmt.Sprintf("retry-%d", time.Now().UnixNano())
+	dir := writeComposeCollisionWorkspace(project, "app")
+	ginkgo.DeferCleanup(tc.f.DevsyWorkspaceDelete, project)
+	framework.ExpectNoError(tc.f.DevsyUp(ctx, dir, "--id", project))
+	owner, err := tc.f.FindWorkspace(ctx, project)
+	framework.ExpectNoError(err)
+	app, err := tc.getAppContainer(ctx, owner)
+	framework.ExpectNoError(err)
+
+	file := filepath.Join(dir, "compose.yaml")
+	moved := file + ".moved"
+	framework.ExpectNoError(os.Rename(file, moved))
+	deleteErr := tc.f.DevsyWorkspaceDelete(ctx, project)
+	framework.ExpectNoError(os.Rename(moved, file))
+	gomega.Expect(deleteErr).To(gomega.HaveOccurred())
+	_, err = tc.f.FindWorkspace(ctx, project)
+	framework.ExpectNoError(err)
+	current, err := tc.inspectContainer(ctx, []string{app.ID})
+	framework.ExpectNoError(err)
+	gomega.Expect(current.State.Running).To(gomega.BeTrue())
+
+	framework.ExpectNoError(tc.f.DevsyWorkspaceDelete(ctx, project))
+	ids, err := tc.dockerHelper.FindContainer(
+		ctx,
+		[]string{pkgconfig.ComposeProjectLabel + "=" + project},
+	)
+	framework.ExpectNoError(err)
+	gomega.Expect(ids).To(gomega.BeEmpty())
+}
+
 func (tc *testContext) verifyMixedComposeProject(ctx context.Context) {
 	project := fmt.Sprintf("mixed-%d", time.Now().UnixNano())
 	dir := writeComposeCollisionWorkspace(project, "app")
