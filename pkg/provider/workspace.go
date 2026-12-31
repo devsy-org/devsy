@@ -204,7 +204,8 @@ type AgentWorkspaceInfo struct {
 
 	// ExecIDLabels are the custom identity labels the container was started
 	// with. CLIOptions is never persisted, so exec reads them from here.
-	ExecIDLabels []string `json:"execIdLabels,omitempty"`
+	ExecIDLabels         []string `json:"execIdLabels,omitempty"`
+	LifecycleContainerID string   `json:"lifecycleContainerId,omitempty"`
 
 	// ContentFolder holds the folder where the content is stored
 	ContentFolder string `json:"contentFolder,omitempty"`

@@ -359,6 +359,7 @@ func writeWorkspaceInfo(file string, workspaceInfo *provider2.AgentWorkspaceInfo
 		cloned.ExecIDLabels = slices.Clone(workspaceInfo.CLIOptions.IDLabels)
 	}
 	cloned.CLIOptions = provider2.CLIOptions{}
+	cloned.LifecycleContainerID = ""
 
 	// encode workspace info
 	encoded, err := json.Marshal(cloned)

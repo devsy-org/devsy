@@ -256,6 +256,14 @@ Do not supply these keys through `--id-label`, Kubernetes provider labels, or Ku
 
 Custom identification labels, including `dev.containers.id`, remain configurable. The `devcontainer.metadata` image label remains a supported configuration source and can contain private values. Reserving a label does not make every value stored under it public.
 
+On local Docker, choose a unique set of `--id-label` values for each workspace. Repeat all the original pairs on later `workspace up` commands, including `--recreate`. Order doesn't matter. If you started without custom labels, keep omitting them. To change labels, use a new workspace ID or delete the old workspace first.
+
+Matching labels alone no longer let a second single-container workspace reuse or replace the first one's container. Devsy checks the workspace owner. For older containers without an owner label, it needs the exact container ID saved by the original workspace. If the original record is gone, check Docker for the old container and back up any files you need before removing it or choosing different labels.
+
+On local Docker, `workspace status`, `workspace stop` and `workspace delete` use the container ID saved by `workspace up` and check every custom `--id-label`. If two containers share labels, Devsy won't switch to the other container when the saved one disappears. Use a separate Compose project name for each workspace: stopping or deleting a Compose workspace affects the whole project.
+
+If Docker can't remove the container, fix the Docker error and retry `workspace delete`. If the saved identity no longer matches, check `docker ps -a` and inspect the container before running `workspace up` again with the original labels. `workspace delete --force` can still forget the workspace when Docker cleanup fails. Check Docker before assuming the service is gone.
+
 The top-level `containerLabels` and `labels` fields in devcontainer.json are ignored. External providers reject `runArgs` rather than translate them into request labels.
 
 On local Docker, `devsy workspace exec` and `devsy internal run-user-commands --workspace-folder` use the workspace's saved identity. You can omit `--id-label` after startup. Any labels you supply must also match that container. To target another container, use `--container-id` explicitly instead of passing its labels with a workspace name.

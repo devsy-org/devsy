@@ -388,6 +388,9 @@ func (d *dockerDriver) addLabelArgs(
 	workspaceId string,
 	options *driver.RunOptions,
 ) []string {
+	if d.scopedLabels {
+		args = append(args, "-l", pkgconfig.DockerWorkspaceIDLabel+"="+workspaceId)
+	}
 	labels := append(config.GetIDLabels(workspaceId, d.IDLabels), options.Labels...)
 	for _, label := range labels {
 		args = append(args, "-l", label)
