@@ -203,7 +203,7 @@ func (c *ContainerTunnel) refreshAgentConfig(ctx context.Context, sshClient *ssh
 		return
 	}
 
-	workspaceInfo, agentInfo, err := c.client.AgentInfo(provider.CLIOptions{})
+	workspaceInfo, agentInfo, err := c.client.AgentInfo(provider.CLIOptions{ContainerTunnel: true})
 	if err != nil {
 		log.Errorf("Error compressing workspace info: %v", err)
 		return
@@ -249,7 +249,7 @@ func (c *ContainerTunnel) runInContainer(
 	handler Handler,
 	envVars map[string]string,
 ) error {
-	workspaceInfo, _, err := c.client.AgentInfo(provider.CLIOptions{})
+	workspaceInfo, info, err := c.client.AgentInfo(provider.CLIOptions{ContainerTunnel: true})
 	if err != nil {
 		return err
 	}
@@ -257,7 +257,8 @@ func (c *ContainerTunnel) runInContainer(
 	writer, closeAndDrain := internalProcessStderr(log.PassthroughWriter())
 	defer closeAndDrain()
 
-	command := containerTunnelCommand(c.client.AgentPath(), workspaceInfo, c.requireExisting)
+	requireExisting := c.requireExisting || len(info.ExecIDLabels) > 0
+	command := containerTunnelCommand(c.client.AgentPath(), workspaceInfo, requireExisting)
 	if c.requireRunning {
 		command += " --" + names.RequireRunning
 	}

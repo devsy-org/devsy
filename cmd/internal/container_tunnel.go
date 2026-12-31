@@ -115,8 +115,7 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 		return err
 	}
 
-	requireRunning := cmd.RequireRunning && cmd.workspaceExec &&
-		workspaceInfo.Agent.IsDockerDriver()
+	requireRunning := cmd.RequireRunning && workspaceInfo.Agent.IsDockerDriver()
 	return agent.Tunnel(ctx, agent.TunnelOptions{
 		Exec: func(ctx context.Context, req agent.ExecRequest) error {
 			commandErr := runner.Command(ctx, devcontainer.CommandParams{
