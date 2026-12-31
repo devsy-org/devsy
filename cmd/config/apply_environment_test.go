@@ -12,7 +12,10 @@ import (
 )
 
 func TestApplyLifecycleEnvironment(t *testing.T) {
-	const mode = "MODE"
+	const (
+		mode           = "MODE"
+		containerValue = "container"
+	)
 	remote, empty, remoteOnly := "remote", "", "remote-only"
 	result := &devcconfig.Result{MergedConfig: &devcconfig.MergedDevContainerConfig{}}
 	result.MergedConfig.RemoteEnv = map[string]*string{
@@ -22,8 +25,8 @@ func TestApplyLifecycleEnvironment(t *testing.T) {
 		"NULL_VALUE":  nil,
 	}
 	result.MergedConfig.ContainerEnv = map[string]string{
-		mode:             "container",
-		"EMPTY":          "container",
+		mode:             containerValue,
+		"EMPTY":          containerValue,
 		"CONTAINER_ONLY": "container-only",
 		"NULL_VALUE":     "container-null",
 	}

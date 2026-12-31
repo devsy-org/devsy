@@ -59,16 +59,7 @@ var _ = ginkgo.Describe(
 					configFlag, filepath.Join(tmpDir, ".devcontainer", devcontainerFn),
 				}
 				if replay {
-					args = []string{
-						"internal",
-						"run-user-commands",
-						"--container-id",
-						containerID,
-						"--workspace-folder",
-						tmpDir,
-						configFlag,
-						filepath.Join(".devcontainer", devcontainerFn),
-					}
+					args = expansionReplayArgs(containerID, tmpDir)
 				}
 				f := framework.NewDefaultFramework(initialDir + "/bin")
 				_, _, err = f.ExecCommandCapture(ctx, args)
@@ -118,20 +109,15 @@ var _ = ginkgo.Describe(
 				overridePath := filepath.Join(tmpDir, "override.json")
 				framework.ExpectNoError(os.WriteFile(overridePath, override, 0o600))
 				f := framework.NewDefaultFramework(initialDir + "/bin")
-				_, _, err = f.ExecCommandCapture(ctx, []string{
-					"internal",
-					"run-user-commands",
-					"--container-id",
+				args := expansionReplayArgs(
 					containerID,
-					"--workspace-folder",
 					tmpDir,
-					configFlag,
-					filepath.Join(".devcontainer", devcontainerFn),
 					"--override-config",
 					overridePath,
 					"--remote-env",
 					"CHOICE=${containerEnv:EQUALS}",
-				})
+				)
+				_, _, err = f.ExecCommandCapture(ctx, args)
 				framework.ExpectNoError(err)
 				gomega.Expect(dockerExecInContainer(ctx, containerID, "cat", "/tmp/override-result")).
 					To(gomega.Equal("file:left=middle=right|${containerEnv:EQUALS}"))
@@ -140,6 +126,13 @@ var _ = ginkgo.Describe(
 		)
 	},
 )
+
+func expansionReplayArgs(containerID, folder string, extra ...string) []string {
+	return append([]string{
+		"internal", "run-user-commands", "--container-id", containerID,
+		"--workspace-folder", folder, configFlag, filepath.Join(".devcontainer", devcontainerFn),
+	}, extra...)
+}
 
 func startExpansionContainer(ctx context.Context) string {
 	cmd := exec.CommandContext(
