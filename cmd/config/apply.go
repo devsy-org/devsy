@@ -112,6 +112,7 @@ func (cmd *ApplyCmd) Run(ctx context.Context) error {
 		Helper:      helper,
 		ContainerID: containerDetails.ID,
 		EnvArgs:     envArgs,
+		UnsetEnv:    workspace.LifecycleUnsetKeys(result.MergedConfig.RemoteEnv, nil),
 		Workdir:     workdir,
 		User:        devcconfig.GetRemoteUser(result),
 		Recorder:    workspacelogs.RecorderFrom(ctx),
@@ -460,22 +461,24 @@ func (cmd *ApplyCmd) runApplyLifecycleHooks(
 }
 
 func buildApplyEnvArgs(result *devcconfig.Result) []string {
-	args := buildContainerEnvArgs(result.MergedConfig.ContainerEnv)
+	args := buildContainerEnvArgs(result.MergedConfig.ContainerEnv, result.MergedConfig.RemoteEnv)
 	return append(args, workspace.BuildLifecycleEnvArgs(result)...)
 }
 
-func buildContainerEnvArgs(containerEnv map[string]string) []string {
+func buildContainerEnvArgs(containerEnv map[string]string, remote map[string]*string) []string {
 	if len(containerEnv) == 0 {
 		return nil
 	}
 
 	keys := make([]string, 0, len(containerEnv))
 	for k := range containerEnv {
-		keys = append(keys, k)
+		if _, overridden := remote[k]; !overridden {
+			keys = append(keys, k)
+		}
 	}
 	sort.Strings(keys)
 
-	args := make([]string, 0, len(containerEnv)*2)
+	args := make([]string, 0, len(keys)*2)
 	for _, k := range keys {
 		args = append(args, "-e", k+"="+containerEnv[k])
 	}

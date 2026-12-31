@@ -39,6 +39,5 @@ func TestApplyLifecycleEnvironment(t *testing.T) {
 		"EMPTY=",
 		"CONTAINER_ONLY=container-only",
 		"REMOTE_ONLY=remote-only",
-		"NULL_VALUE=container-null",
 	}, strings.Split(strings.TrimSuffix(string(content), "\n"), "\n"))
 }

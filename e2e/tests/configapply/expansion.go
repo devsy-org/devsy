@@ -34,19 +34,24 @@ var _ = ginkgo.Describe(
 				framework.ExpectNoError(err)
 				ginkgo.DeferCleanup(framework.CleanupTempDir, initialDir, tmpDir)
 
+				ginkgo.GinkgoT().Setenv("HIDDEN_SETTING", "host")
 				writeDevcontainerJSON(tmpDir, map[string]any{
 					imageKey: alpineImage,
-					expansionRemoteEnv: map[string]string{
-						"PATH":         "/opt/tools/bin:${containerEnv:PATH}",
-						expansionEmpty: "${containerEnv:EMPTY:fallback}",
-						"DEFAULT":      "${containerEnv:DEVSY_EXPANSION_MISSING:fallback}",
-						"MISSING":      "${containerEnv:DEVSY_EXPANSION_MISSING}",
-						"EQUALS":       "${containerEnv:EQUALS}",
-						"NESTED":       "${containerEnv:NESTED}",
-						"UNCHANGED":    "plain-value",
+					expansionRemoteEnv: map[string]any{
+						"HIDDEN_SETTING": nil,
+						"PATH":           "/opt/tools/bin:${containerEnv:PATH}",
+						expansionEmpty:   "${containerEnv:EMPTY:fallback}",
+						"DEFAULT":        "${containerEnv:DEVSY_EXPANSION_MISSING:fallback}",
+						"MISSING":        "${containerEnv:DEVSY_EXPANSION_MISSING}",
+						"EQUALS":         "${containerEnv:EQUALS}",
+						"NESTED":         "${containerEnv:NESTED}",
+						"UNCHANGED":      "plain-value",
 					},
-					postCreateCommandKey: `sh -c 'printf "%s|%s|%s|%s|%s|%s|%s" ` +
-						`"$PATH" "$EMPTY" "$DEFAULT" "$MISSING" "$EQUALS" "$NESTED" "$UNCHANGED" > /tmp/expansion-result'`,
+					postCreateCommandKey: []string{
+						"sh", "-c",
+						`printf "%s|%s|%s|%s|%s|%s|%s|%s" "$PATH" "$EMPTY" "$DEFAULT" "$MISSING" ` +
+							`"$EQUALS" "$NESTED" "$UNCHANGED" "${HIDDEN_SETTING-unset}" > /tmp/expansion-result`,
+					},
 				})
 
 				args := []string{
@@ -71,7 +76,8 @@ var _ = ginkgo.Describe(
 
 				gomega.Expect(dockerExecInContainer(ctx, containerID, "cat", "/tmp/expansion-result")).
 					To(gomega.Equal(
-						"/opt/tools/bin:" + expansionPath + "||fallback||left=middle=right|${containerEnv:EQUALS}|plain-value",
+						"/opt/tools/bin:" + expansionPath +
+							"||fallback||left=middle=right|${containerEnv:EQUALS}|plain-value|unset",
 					),
 					)
 				gomega.Expect(dockerExecInContainer(ctx, containerID, "sh", "-c", `printf "%s|%s|%s" "$PATH" "$EMPTY" "$EQUALS"`)).
@@ -136,9 +142,25 @@ var _ = ginkgo.Describe(
 )
 
 func startExpansionContainer(ctx context.Context) string {
-	cmd := exec.CommandContext(ctx, dockerBin, "run", "-d",
-		"-e", "PATH="+expansionPath, "-e", "EMPTY=", "-e", "EQUALS=left=middle=right",
-		"-e", "NESTED=${containerEnv:EQUALS}", alpineImage, "sleep", "3600")
+	cmd := exec.CommandContext(
+		ctx,
+		dockerBin,
+		"run",
+		"-d",
+		"-e",
+		"PATH="+expansionPath,
+		"-e",
+		"EMPTY=",
+		"-e",
+		"EQUALS=left=middle=right",
+		"-e",
+		"NESTED=${containerEnv:EQUALS}",
+		"-e",
+		"HIDDEN_SETTING=image",
+		alpineImage,
+		"sleep",
+		"3600",
+	)
 	output, err := cmd.Output()
 	framework.ExpectNoError(err)
 	return strings.TrimSpace(string(output))

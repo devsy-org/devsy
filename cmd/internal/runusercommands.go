@@ -458,6 +458,7 @@ func (cmd *RunUserCommandsCmd) runLifecycleHooks(
 	params *workspace.LifecycleExecParams,
 	result *devcconfig.Result,
 ) error {
+	params.UnsetEnv = workspace.LifecycleUnsetKeys(result.MergedConfig.RemoteEnv, cmd.RemoteEnv)
 	return status.Run(params.Ctx, cmd.statusReporter, status.Operation{
 		Phase: status.PhaseRunningLifecycleHook,
 	}, func(ctx context.Context) error {

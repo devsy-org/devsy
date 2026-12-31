@@ -24,7 +24,7 @@ var _ = ginkgo.Describe(
 
 				cmd := exec.CommandContext(
 					ctx, dockerBin, "run", "-d", "-e", "MODE=original", "-e", "EMPTY=original",
-					alpineImage, "sleep", "3600",
+					"-e", "NULL_VALUE=original", alpineImage, "sleep", "3600",
 				)
 				output, err := cmd.Output()
 				framework.ExpectNoError(err)
@@ -50,7 +50,8 @@ var _ = ginkgo.Describe(
 						"NULL_VALUE":  nil,
 					},
 					postCreateCommandKey: `sh -c 'printf "%s|%s|%s|%s|%s|%s" ` +
-						`"$MODE" "${EMPTY+x}" "$EMPTY" "$CONTAINER_ONLY" "$REMOTE_ONLY" "$NULL_VALUE" > /tmp/apply-environment'`,
+						`"$MODE" "${EMPTY+x}" "$EMPTY" "$CONTAINER_ONLY" "$REMOTE_ONLY" ` +
+						`"${NULL_VALUE-unset}" > /tmp/apply-environment'`,
 				})
 
 				f := framework.NewDefaultFramework(initialDir + "/bin")
@@ -62,12 +63,11 @@ var _ = ginkgo.Describe(
 
 				gomega.Expect(dockerExecInContainer(ctx, containerID, "cat", "/tmp/apply-environment")).
 					To(
-						gomega.Equal("remote|x||container-only|remote-only|container-null"),
+						gomega.Equal("remote|x||container-only|remote-only|unset"),
 					)
-				gomega.Expect(dockerExecInContainer(ctx, containerID, "sh", "-c", `printf "%s|%s" "$MODE" "$EMPTY"`)).
-					To(
-						gomega.Equal("original|original"),
-					)
+				original := dockerExecInContainer(ctx, containerID, "sh", "-c",
+					`printf "%s|%s|%s" "$MODE" "$EMPTY" "$NULL_VALUE"`)
+				gomega.Expect(original).To(gomega.Equal("original|original|original"))
 			},
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 		)

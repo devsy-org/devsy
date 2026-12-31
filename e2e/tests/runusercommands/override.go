@@ -16,6 +16,7 @@ var _ = ginkgo.Describe("managed setup overrides", ginkgo.Label(replayCommand), 
 })
 
 func verifyManagedOverride(ctx context.Context) {
+	ginkgo.GinkgoT().Setenv("REPLAY_REMOVED", "host")
 	cwd, err := os.Getwd()
 	framework.ExpectNoError(err)
 	folder, f, err := framework.SetupDockerWorkspace("tests/runusercommands/testdata/override", cwd)
@@ -27,9 +28,11 @@ func verifyManagedOverride(ctx context.Context) {
 		flags []string
 		want  string
 	}{
-		{file, "from:left=right||fallback"},
-		{append(file, "--remote-env", "CHOICE=${containerEnv:SOURCE}"), "${containerEnv:SOURCE}||fallback"},
-		{nil, "saved|saved|saved"},
+		{file, "from:left=right||fallback|unset"},
+		{append(file, "--remote-env", "CHOICE=${containerEnv:SOURCE}"), "${containerEnv:SOURCE}||fallback|unset"},
+		{[]string{"--remote-env", "REPLAY_REMOVED="}, "saved|saved|saved|"},
+		{[]string{"--remote-env", "REPLAY_REMOVED=a=b"}, "saved|saved|saved|a=b"},
+		{nil, "saved|saved|saved|unset"},
 	} {
 		_, stderr, err := f.ExecCommandCapture(ctx, append(replay, tc.flags...))
 		framework.ExpectNoError(err, stderr)
