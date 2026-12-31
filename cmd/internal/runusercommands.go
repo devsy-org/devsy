@@ -510,7 +510,10 @@ func (cmd *RunUserCommandsCmd) runLifecycleHooksUnscoped(
 	if cmd.Prebuild {
 		prebuildBoundary = resolveWaitForBoundary(hooks, nil)
 	}
-	boundaryName := hooks[waitForBoundary].name
+	boundaryName := "initializeCommand"
+	if waitForBoundary >= 0 {
+		boundaryName = hooks[waitForBoundary].name
+	}
 
 	for i, hook := range hooks {
 		if cmd.shouldStopLifecycle(i, prebuildBoundary, waitForBoundary, boundaryName) {
@@ -568,6 +571,9 @@ func resolveWaitForBoundary(hooks []lifecycleHook, result *devcconfig.Result) in
 	waitFor := updateContentCommand
 	if result != nil && result.MergedConfig != nil && result.MergedConfig.WaitFor != "" {
 		waitFor = result.MergedConfig.WaitFor
+	}
+	if waitFor == "initializeCommand" {
+		return -1
 	}
 	fallback := 0
 	for i, hook := range hooks {
