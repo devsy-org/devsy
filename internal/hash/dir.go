@@ -284,14 +284,16 @@ func (w *fileWalker) handleDirectorySkip(relFilePath string) error {
 		return filepath.SkipDir
 	}
 
-	// Use forward slash consistently since relFilePath is normalized with filepath.ToSlash
 	dirSlash := relFilePath + "/"
 	for _, pat := range w.pm.Patterns() {
 		if !pat.Exclusion() {
 			continue
 		}
 
-		if strings.HasPrefix(pat.String()+"/", dirSlash) {
+		pattern := filepath.ToSlash(pat.String())
+		wildcard := strings.IndexAny(pattern, `*?[\`)
+		if strings.HasPrefix(pattern, dirSlash) ||
+			(wildcard >= 0 && strings.HasPrefix(dirSlash, pattern[:wildcard])) {
 			return w.visitDirectory(relFilePath)
 		}
 	}

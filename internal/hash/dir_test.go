@@ -348,6 +348,60 @@ func (s *HashTestSuite) TestDirectoryHash_NegatedIgnoreKeepsSelectedDescendants(
 	}
 }
 
+func (s *HashTestSuite) TestDirectoryHash_WildcardIgnoreExceptions() {
+	const recursiveException = "!**/keep.txt"
+	const keepFile = "apps/api/src/keep.txt"
+	cases := []struct {
+		name     string
+		excludes []string
+		included bool
+	}{
+		{"recursive", []string{"apps", recursiveException}, true},
+		{"partial component", []string{"apps", "!apps/a*/src/keep.txt"}, true},
+		{"bracket component", []string{"apps", "!apps/[aw]pi/src/keep.txt"}, true},
+		{"later exclusion", []string{"apps", recursiveException, keepFile}, false},
+	}
+	for _, tc := range cases {
+		s.Run(tc.name, func() {
+			s.createFile(keepFile, "before")
+			s.createFile("apps/api/src/drop.txt", "before")
+			before, err := DirectoryHash(s.tempDir, tc.excludes, []string{"."})
+			s.Require().NoError(err)
+			s.createFile("apps/api/src/drop.txt", "after")
+			ignored, err := DirectoryHash(s.tempDir, tc.excludes, []string{"."})
+			s.Require().NoError(err)
+			s.Equal(before, ignored)
+			s.createFile(keepFile, "after")
+			after, err := DirectoryHash(s.tempDir, tc.excludes, []string{"."})
+			s.Require().NoError(err)
+			if tc.included {
+				s.NotEqual(before, after)
+			} else {
+				s.Equal(before, after)
+			}
+		})
+	}
+}
+
+func (s *HashTestSuite) TestDirectoryHash_WildcardExceptionsPruneUnrelatedDirectories() {
+	const other = "other"
+	const keepFile = "apps/api/src/keep.txt"
+	s.createFile(keepFile, "selected")
+	s.createFile("other/hidden.txt", "unreadable")
+	s.makeDirectoryUnreadable(other)
+	for _, tc := range []struct {
+		excludes []string
+		includes []string
+	}{
+		{[]string{other, "apps", "!apps/a*/src/keep.txt"}, []string{"."}},
+		{[]string{other, "apps", "!apps/api/src/keep.txt"}, []string{"."}},
+		{[]string{other, "apps", "!**/keep.txt"}, []string{"apps/api/src"}},
+	} {
+		_, err := DirectoryHash(s.tempDir, tc.excludes, tc.includes)
+		s.Require().NoError(err)
+	}
+}
+
 func (s *HashTestSuite) TestDirectoryHash_IncludeClassesAndEscapesAcrossSeparators() {
 	const selected = "apps/a/pi/src/main.go"
 	s.createFile(selected, "selected")

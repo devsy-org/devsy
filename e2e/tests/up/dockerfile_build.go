@@ -1,6 +1,7 @@
 package up
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -66,7 +67,7 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
-			"should rebuild image in case of changes in files in build context",
+			"should rebuild image when a wildcard exception restores a changed file",
 			func(ctx context.Context) {
 				tempDir, err := setupWorkspace(
 					"tests/up/testdata/docker-dockerfile-buildcontext",
@@ -75,7 +76,12 @@ var _ = ginkgo.Describe(
 				)
 				framework.ExpectNoError(err)
 
-				// Wait for devsy workspace to come online (deadline: 30s)
+				err = os.WriteFile(
+					filepath.Join(tempDir, ".dockerignore"),
+					[]byte("scripts\n!**/alias.sh\n"),
+					0o600,
+				)
+				framework.ExpectNoError(err)
 				err = f.DevsyUp(ctx, tempDir)
 				framework.ExpectNoError(err)
 
@@ -107,6 +113,19 @@ var _ = ginkgo.Describe(
 				image2 := container.Config.LegacyImage
 
 				gomega.Expect(image2).ShouldNot(gomega.Equal(image1), "images should be different")
+				var copied bytes.Buffer
+				err = dockerHelper.Run(
+					ctx,
+					[]string{
+						compatibilityExecCommand,
+						container.ID,
+						"/bin/cat",
+						"/scripts/alias.sh",
+					},
+					docker.Streams{Stdout: &copied},
+				)
+				framework.ExpectNoError(err)
+				gomega.Expect(copied.String()).To(gomega.Equal("alias yr='date +%Y'"))
 			},
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 		)
