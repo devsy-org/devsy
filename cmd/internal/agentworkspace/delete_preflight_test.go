@@ -15,6 +15,57 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestReplacementRetainsWorkspaceWhenRunnerUnavailable(t *testing.T) {
+	for _, operation := range []string{"up", "build"} {
+		t.Run(operation, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv(config.EnvHome, home)
+			info := provider.AgentWorkspaceInfo{
+				Workspace: &provider.Workspace{
+					Context: config.DefaultContext,
+					ID:      "reuse",
+					UID:     "old",
+				},
+				Agent: provider.ProviderAgentConfig{
+					DataPath: home,
+					Docker: provider.ProviderDockerDriverConfig{
+						Path: filepath.Join(home, "missing-docker"),
+					},
+				},
+			}
+			origin, err := agent.CreateAgentWorkspaceDir(
+				home,
+				config.DefaultContext,
+				info.Workspace.ID,
+			)
+			require.NoError(t, err)
+			info.Origin = origin
+			require.NoError(t, agent.PersistAgentWorkspaceInfo(&info))
+			override := filepath.Join(origin, "compose.override.yaml")
+			require.NoError(t, os.WriteFile(override, []byte("services: {}"), 0o600))
+
+			info.Workspace.UID = "new"
+			info.Agent.Local = config.BoolTrue
+			data, err := json.Marshal(info)
+			require.NoError(t, err)
+			encoded, err := compress.Compress(string(data))
+			require.NoError(t, err)
+			if operation == "up" {
+				err = (&UpCmd{WorkspaceInfo: encoded}).Run(t.Context())
+			} else {
+				err = (&BuildCmd{WorkspaceInfo: encoded}).Run(t.Context())
+			}
+			require.ErrorIs(t, err, devcontainer.ErrTeardownPreflight)
+			saved, err := agent.ParseAgentWorkspaceInfo(
+				filepath.Join(origin, provider.WorkspaceConfigFile),
+			)
+			require.NoError(t, err)
+			assert.Equal(t, "old", saved.Workspace.UID)
+			assert.FileExists(t, override)
+		})
+	}
+}
+
 func TestDeleteRetainsRecoveryFilesWhenRunnerUnavailable(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

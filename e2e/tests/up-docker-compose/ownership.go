@@ -11,9 +11,12 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/devsy-org/devsy/internal/agent"
 	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/encoding"
+	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/docker/docker/api/types/container"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -54,6 +57,48 @@ services:
 	framework.ExpectNoError(
 		os.WriteFile(filepath.Join(dir, filename), []byte(composeFile), 0o600),
 	)
+}
+
+func (tc *testContext) verifyComposeReplacementRetry(ctx context.Context) {
+	project := fmt.Sprintf("replace-%d", time.Now().UnixNano())
+	dir := writeComposeCollisionWorkspace(project, "app")
+	ginkgo.DeferCleanup(tc.f.DevsyWorkspaceDelete, project)
+	framework.ExpectNoError(tc.f.DevsyUp(ctx, dir, "--id", project, "--ssh-configure=false"))
+	owner, err := provider.LoadWorkspaceConfig(pkgconfig.DefaultContext, project)
+	framework.ExpectNoError(err)
+	original, err := tc.getAppContainer(ctx, owner)
+	framework.ExpectNoError(err)
+	origin, err := provider.GetWorkspaceAgentDir(owner.Context, project)
+	framework.ExpectNoError(err)
+	record := filepath.Join(origin, provider.WorkspaceConfigFile)
+	replacement := *owner
+	replacement.UID = encoding.CreateNewUID(owner.Context, project)
+	framework.ExpectNoError(provider.SaveWorkspaceConfig(&replacement))
+	ginkgo.DeferCleanup(func() {
+		saved, err := agent.ParseAgentWorkspaceInfo(record)
+		if err == nil && saved.Workspace.UID == owner.UID {
+			framework.ExpectNoError(provider.SaveWorkspaceConfig(owner))
+		}
+	})
+
+	file := filepath.Join(dir, "compose.yaml")
+	moved := file + ".moved"
+	framework.ExpectNoError(os.Rename(file, moved))
+	upErr := tc.f.DevsyUp(ctx, dir, "--id", project)
+	framework.ExpectNoError(os.Rename(moved, file))
+	gomega.Expect(upErr).To(gomega.HaveOccurred())
+	saved, err := agent.ParseAgentWorkspaceInfo(record)
+	framework.ExpectNoError(err)
+	gomega.Expect(saved.Workspace.UID).To(gomega.Equal(owner.UID))
+
+	framework.ExpectNoError(tc.f.DevsyUp(ctx, dir, "--id", project))
+	current, err := tc.getAppContainer(ctx, &replacement)
+	framework.ExpectNoError(err)
+	gomega.Expect(current.ID).NotTo(gomega.Equal(original.ID))
+	gomega.Expect(current.State.Running).To(gomega.BeTrue())
+	saved, err = agent.ParseAgentWorkspaceInfo(record)
+	framework.ExpectNoError(err)
+	gomega.Expect(saved.Workspace.UID).To(gomega.Equal(replacement.UID))
 }
 
 func (tc *testContext) verifyComposeDeleteRetry(ctx context.Context) {

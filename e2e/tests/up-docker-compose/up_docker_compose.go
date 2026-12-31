@@ -64,6 +64,12 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"retries workspace replacement after a missing Compose file is restored",
+			func(ctx context.Context) { tc.verifyComposeReplacementRetry(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"retries deletion after a missing Compose file is restored",
 			func(ctx context.Context) { tc.verifyComposeDeleteRetry(ctx) },
 			ginkgo.SpecTimeout(framework.TimeoutLong()),

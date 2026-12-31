@@ -101,7 +101,7 @@ Give each workspace a different Compose project name, even if each uses a differ
 
 If two workspaces already share a project, Devsy refuses to restart, stop or remove it when it finds a different or unreadable owner. This includes a stop before deletion, even with `shutdownAction: "stopContainer"`. Back up your data, check the containers and volumes with Docker, and separate the projects before retrying. Editing `name:` alone does not move existing containers.
 
-If `workspace delete` fails because you moved a Compose file, put it back at its original path and retry. Devsy keeps its generated Compose files for the retry. Check Docker for any services already removed before the failure.
+If `workspace delete` fails because you moved a Compose file, put it back at its original path and retry. Devsy keeps its generated Compose files for the retry. This also applies when starting or building a different workspace with the same ID. Devsy keeps the old workspace's files until cleanup succeeds. Check Docker for any services already removed before the failure.
 
 `workspace delete --force` can discard the local record while leaving the shared project running. For a project with a network limit, Devsy keeps the proxy and network if it cannot confirm that all project containers are gone. Check Docker before removing those resources.
 
