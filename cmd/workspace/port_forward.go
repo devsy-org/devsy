@@ -102,20 +102,8 @@ var (
 			if err != nil {
 				return err
 			}
-			log.Infof(
-				"Reverse forwarding remote %s/%s to local %s/%s",
-				mapping.Host.Protocol,
-				listener.Addr(),
-				mapping.Container.Protocol,
-				mapping.Container.Address,
-			)
-			return devssh.RunReverseForward(ctx, client, devssh.ReverseForwardOpts{
-				Listener:         listener,
-				LocalNetwork:     mapping.Container.Protocol,
-				LocalAddr:        mapping.Container.Address,
-				RemoteAddr:       listener.Addr().String(),
-				ExitAfterTimeout: timeout,
-			})
+			bound := boundReverseForward{mapping: mapping, listener: listener}
+			return bound.run(ctx, client, timeout)
 		},
 	}
 )
@@ -196,6 +184,28 @@ type boundReverseForward struct {
 	listener    net.Listener
 }
 
+func (b boundReverseForward) run(
+	ctx context.Context,
+	client *ssh.Client,
+	timeout time.Duration,
+) error {
+	address := b.listener.Addr().String()
+	log.Infof(
+		"Reverse forwarding remote %s/%s to local %s/%s",
+		b.mapping.Host.Protocol,
+		address,
+		b.mapping.Container.Protocol,
+		b.mapping.Container.Address,
+	)
+	return devssh.RunReverseForward(ctx, client, devssh.ReverseForwardOpts{
+		Listener:         b.listener,
+		RemoteAddr:       address,
+		LocalNetwork:     b.mapping.Container.Protocol,
+		LocalAddr:        b.mapping.Container.Address,
+		ExitAfterTimeout: timeout,
+	})
+}
+
 // managedReverseForward owns the GPG socket's reverse-forward loop. done
 // receives its terminal result after the listener has been closed.
 type managedReverseForward struct {
@@ -227,16 +237,6 @@ func (cmd *SSHCmd) startReverseForwardsAndWait(
 		return nil, err
 	}
 
-	for _, b := range bound {
-		log.Infof(
-			"reverse forwarding local %s/%s to remote %s/%s",
-			b.mapping.Host.Protocol,
-			b.mapping.Host.Address,
-			b.mapping.Container.Protocol,
-			b.mapping.Container.Address,
-		)
-	}
-
 	forwardCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go runManagedReverseForward(managedReverseForwardRun{
@@ -256,13 +256,7 @@ func (cmd *SSHCmd) startReverseForwardsAndWait(
 
 func runManagedReverseForward(run managedReverseForwardRun) {
 	defer close(run.doneChan)
-	err := devssh.RunReverseForward(run.ctx, run.client, devssh.ReverseForwardOpts{
-		Listener:         run.forward.listener,
-		RemoteAddr:       run.forward.mapping.Host.Address,
-		LocalNetwork:     run.forward.mapping.Container.Protocol,
-		LocalAddr:        run.forward.mapping.Container.Address,
-		ExitAfterTimeout: run.timeout,
-	})
+	err := run.forward.run(run.ctx, run.client, run.timeout)
 	if err != nil && !errors.Is(err, devssh.ErrIdleTimeout) && !errors.Is(err, io.EOF) &&
 		!errors.Is(err, context.Canceled) {
 		log.Errorf("error forwarding %s: %v", run.forward.portMapping, err)
@@ -309,13 +303,7 @@ func runReverseForwardInBackground(
 	b boundReverseForward,
 	timeout time.Duration,
 ) {
-	err := devssh.RunReverseForward(ctx, containerClient, devssh.ReverseForwardOpts{
-		Listener:         b.listener,
-		RemoteAddr:       b.mapping.Host.Address,
-		LocalNetwork:     b.mapping.Container.Protocol,
-		LocalAddr:        b.mapping.Container.Address,
-		ExitAfterTimeout: timeout,
-	})
+	err := b.run(ctx, containerClient, timeout)
 	if err != nil && !errors.Is(err, devssh.ErrIdleTimeout) && !errors.Is(err, io.EOF) {
 		log.Errorf("error forwarding %s: %v", b.portMapping, err)
 	}
