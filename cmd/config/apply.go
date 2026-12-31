@@ -12,6 +12,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/clireporter"
+	"github.com/devsy-org/devsy/cmd/internal/hooktarget"
 	"github.com/devsy-org/devsy/cmd/workspace"
 	"github.com/devsy-org/devsy/internal/devcontainer/feature"
 	"github.com/devsy-org/devsy/internal/docker"
@@ -88,11 +89,12 @@ func (cmd *ApplyCmd) Run(ctx context.Context) error {
 
 	helper := &docker.DockerHelper{DockerCommand: cmd.resolveDockerPath()}
 
-	containerDetails, result, err := cmd.resolveContainer(ctx, reporter, helper)
+	result, err := cmd.resolveContainer(ctx, reporter, helper)
 	if err != nil {
 		return err
 	}
 
+	containerDetails := result.ContainerDetails
 	workdir := cmd.resolveWorkdir(containerDetails, result)
 	envArgs := buildApplyEnvArgs(result)
 
@@ -160,20 +162,22 @@ func (cmd *ApplyCmd) resolveContainer(
 	ctx context.Context,
 	reporter status.Reporter,
 	helper *docker.DockerHelper,
-) (*devcconfig.ContainerDetails, *devcconfig.Result, error) {
-	var containerDetails *devcconfig.ContainerDetails
+) (*devcconfig.Result, error) {
 	var result *devcconfig.Result
 	err := status.Run(
 		ctx,
 		reporter,
 		status.Operation{Phase: status.PhaseResolvingConfig},
 		func(ctx context.Context) error {
-			var resolveErr error
-			containerDetails, result, resolveErr = cmd.prepareContainer(ctx, helper)
-			return resolveErr
+			target, err := hooktarget.Inspect(ctx, helper, cmd.Container)
+			if err != nil {
+				return err
+			}
+			result, err = cmd.loadConfig(ctx, target)
+			return err
 		},
 	)
-	return containerDetails, result, err
+	return result, err
 }
 
 func (cmd *ApplyCmd) installFeaturesStep(
@@ -187,22 +191,6 @@ func (cmd *ApplyCmd) installFeaturesStep(
 		}
 		return nil
 	}
-}
-
-func (cmd *ApplyCmd) prepareContainer(
-	ctx context.Context,
-	helper *docker.DockerHelper,
-) (*devcconfig.ContainerDetails, *devcconfig.Result, error) {
-	containerDetails, err := cmd.inspectRunningContainer(ctx, helper)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	result, err := cmd.loadConfig(ctx, containerDetails)
-	if err != nil {
-		return nil, nil, err
-	}
-	return containerDetails, result, nil
 }
 
 func newStatusReporter(
@@ -233,32 +221,9 @@ func (cmd *ApplyCmd) resolveDockerPath() string {
 	return pkgworkspace.DefaultDockerCommand
 }
 
-func (cmd *ApplyCmd) inspectRunningContainer(
-	ctx context.Context,
-	helper *docker.DockerHelper,
-) (*devcconfig.ContainerDetails, error) {
-	details, err := helper.InspectContainers(ctx, []string{cmd.Container})
-	if err != nil {
-		return nil, fmt.Errorf("inspect container %s: %w", cmd.Container, err)
-	}
-	if len(details) == 0 {
-		return nil, fmt.Errorf("container %s not found", cmd.Container)
-	}
-
-	containerDetails := &details[0]
-	if containerDetails.State.Status != devcconfig.ContainerStatusRunning {
-		return nil, fmt.Errorf(
-			"container %s is not running (status: %s)",
-			cmd.Container,
-			containerDetails.State.Status,
-		)
-	}
-	return containerDetails, nil
-}
-
 func (cmd *ApplyCmd) loadConfig(
 	ctx context.Context,
-	containerDetails *devcconfig.ContainerDetails,
+	target *hooktarget.Target,
 ) (*devcconfig.Result, error) {
 	var devContainerConfig *devcconfig.DevContainerConfig
 	var err error
@@ -284,10 +249,7 @@ func (cmd *ApplyCmd) loadConfig(
 		return nil, fmt.Errorf("merge configuration: %w", err)
 	}
 
-	return &devcconfig.Result{
-		MergedConfig:     mergedConfig,
-		ContainerDetails: containerDetails,
-	}, nil
+	return target.Resolve(mergedConfig)
 }
 
 func (cmd *ApplyCmd) resolveWorkdir(
