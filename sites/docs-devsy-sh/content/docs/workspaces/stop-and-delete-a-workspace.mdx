@@ -103,7 +103,7 @@ Stopping or deleting a workspace first cancels its running `devsy workspace up -
 
 `devsy workspace down` and `devsy workspace rm` are aliases for the same command. Scripts can add `--ignore-not-found` so that a missing workspace counts as success. For Docker Compose workspaces, add `--remove-volumes` to remove named volumes too.
 
-For a workspace created from an [existing container](./create-a-workspace.mdx#devsy-cli), delete stops the container but does not remove it.
+For a workspace created from an [existing container](./create-a-workspace.mdx#devsy-cli), Devsy tries to stop the running container before deletion but never removes it. `--force` skips that stop attempt. Check the container's state if you need it to be stopped.
 
 If the provider is unreachable, force the delete:
 

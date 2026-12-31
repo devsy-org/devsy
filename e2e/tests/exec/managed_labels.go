@@ -22,6 +22,28 @@ const (
 )
 
 var _ = ginkgo.Describe("managed Docker command identity", ginkgo.Label("exec"), func() {
+	ginkgo.It("keeps commands on an existing Docker attachment", func(ctx context.Context) {
+		name := "attached-" + random.String(12)
+		label := "devsy.command.test=" + random.String(16)
+		ws := attachCommandWorkspace(ctx, name, label)
+		ws.startPeer(ctx, label)
+		ws.expectOwner(ctx, nil)
+		ws.expectOwner(ctx, []string{identityFlag, label})
+		ws.expectRefusal(ctx, ws.peerLabel)
+
+		commandDocker(ctx, "rename", ws.owner, name+"-original")
+		commandDocker(ctx, "rename", ws.peer, name)
+		ws.expectRefusal(ctx, label)
+		gomega.Expect(commandDocker(ctx, "exec", ws.owner, "cat", marker)).
+			To(gomega.Equal("exec\nreplay"))
+		commandDocker(ctx, "rename", ws.peer, name+"-peer")
+		commandDocker(ctx, "rename", ws.owner, name)
+		commandDocker(ctx, "stop", ws.owner)
+		ws.expectRefusal(ctx, label)
+		gomega.Expect(commandDocker(ctx, "inspect", "--format", "{{.State.Status}}", ws.owner)).
+			To(gomega.Equal("exited"))
+	}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
+
 	ginkgo.It("executes and replays only on the saved custom container", func(ctx context.Context) {
 		label := "devsy.command.test=" + random.String(16)
 		ws := startCommandWorkspace(ctx, identityFlag, label)
@@ -58,13 +80,31 @@ type commandWorkspace struct {
 	peerLabel string
 }
 
-func startCommandWorkspace(ctx context.Context, labels ...string) *commandWorkspace {
+func commandClient() *framework.Framework {
 	t := ginkgo.GinkgoT()
 	t.Setenv(pkgconfig.EnvHome, t.TempDir())
 	cwd, err := os.Getwd()
 	framework.ExpectNoError(err)
 	f, err := framework.SetupDockerProvider(filepath.Join(cwd, "bin"), "docker")
 	framework.ExpectNoError(err)
+	return f
+}
+
+func attachCommandWorkspace(ctx context.Context, name, label string) *commandWorkspace {
+	f := commandClient()
+	metadata := `devcontainer.metadata=[{"postCreateCommand":"echo replay >> ` + marker + `"}]`
+	owner := commandDocker(ctx, "run", "-d", "--network=none", "--name", name,
+		"--label", label, "--label", metadata, identityImage, "sleep", "infinity")
+	ginkgo.DeferCleanup(func(ctx context.Context) { commandDocker(ctx, "rm", "-fv", owner) })
+	ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, name, "--force")
+	framework.ExpectNoError(f.DevsyUp(ctx, name, "--source", "container:"+name,
+		"--wait-for", "postCreateCommand", "--disable-daemon"))
+	return &commandWorkspace{client: f, folder: name, owner: owner}
+}
+
+func startCommandWorkspace(ctx context.Context, labels ...string) *commandWorkspace {
+	f := commandClient()
+	t := ginkgo.GinkgoT()
 	name := "command-" + random.String(12)
 	folder := filepath.Join(t.TempDir(), name)
 	framework.ExpectNoError(os.Mkdir(folder, 0o700))

@@ -21,8 +21,7 @@ func ResolveCommandContainer(
 	ws *provider.Workspace,
 	labels []string,
 ) (CommandContainer, error) {
-	if local, ok := runtime.(*DockerRuntime); ok && local.localAgentDataPath != nil &&
-		ws.Source.Container == "" {
+	if local, ok := runtime.(*DockerRuntime); ok && local.localAgentDataPath != nil {
 		details, result, err := resolveExecContainer(ctx, local, ws, labels)
 		if err != nil {
 			return CommandContainer{}, err
@@ -76,7 +75,7 @@ func replayRuntime(
 ) (CommandRuntime, error) {
 	ws := workspaceClient.WorkspaceConfig()
 	full, ok := workspaceClient.(client.WorkspaceClient)
-	if !ok || ws.Source.Container != "" {
+	if !ok {
 		return NewContainerRuntime(ws, override)
 	}
 	_, info, err := full.AgentInfo(provider.CLIOptions{})
