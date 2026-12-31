@@ -15,6 +15,7 @@ import (
 
 	composetypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/devsy-org/devsy/internal/compose"
+	"github.com/devsy-org/devsy/internal/devcontainer/build"
 	"github.com/devsy-org/devsy/internal/devcontainer/buildkit"
 	"github.com/devsy-org/devsy/internal/devcontainer/feature"
 	"github.com/devsy-org/devsy/internal/docker"
@@ -64,6 +65,17 @@ func (r *runner) prepareComposeBuildInfo(
 	return r.prepareComposeDockerfileBuildInfo(ctx, subCtx, composeService)
 }
 
+func composeDockerfilePath(service *composetypes.ServiceConfig) string {
+	if service.Build == nil {
+		return ""
+	}
+	filename := service.Build.Dockerfile
+	if path.IsAbs(filename) {
+		return filename
+	}
+	return filepath.Join(service.Build.Context, filename)
+}
+
 // prepareComposeDockerfileBuildInfo handles the Build-backed branch of
 // prepareComposeBuildInfo: it reads the service Dockerfile, resolves the build
 // target (ensuring a final stage name for multi-stage builds), and extracts the
@@ -73,10 +85,7 @@ func (r *runner) prepareComposeDockerfileBuildInfo(
 	subCtx *config.SubstitutionContext,
 	composeService *composetypes.ServiceConfig,
 ) (composeBuildInfo, error) {
-	dockerFilePath := composeService.Build.Dockerfile
-	if !path.IsAbs(dockerFilePath) {
-		dockerFilePath = filepath.Join(composeService.Build.Context, dockerFilePath)
-	}
+	dockerFilePath := composeDockerfilePath(composeService)
 
 	// #nosec G304 -- dockerFilePath is derived from trusted devcontainer config.
 	originalDockerfile, err := os.ReadFile(dockerFilePath)
@@ -660,6 +669,13 @@ func (r *runner) extendedDockerComposeBuild(params *extendedComposeBuildParams) 
 		0o600,
 	); err != nil {
 		return "", err
+	}
+	if err := build.StageDockerfileIgnore(
+		composeDockerfilePath(params.composeService),
+		params.dockerFilePath,
+		result.dockerfilePathInContext,
+	); err != nil {
+		return "", fmt.Errorf("stage Compose Dockerfile ignore rules: %w", err)
 	}
 	return r.writeComposeFile(service)
 }

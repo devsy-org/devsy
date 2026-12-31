@@ -255,7 +255,11 @@ func RewriteDockerfile(
 			return "", fmt.Errorf("write Dockerfile with features: %w", err)
 		}
 
-		if err := stageDockerfileIgnore(dockerfilePath, finalDockerfilePath); err != nil {
+		relative := filepath.Join(
+			config.DevsyContextFeatureFolder,
+			filepath.Base(finalDockerfilePath),
+		)
+		if err := StageDockerfileIgnore(dockerfilePath, finalDockerfilePath, relative); err != nil {
 			return "", fmt.Errorf("stage Dockerfile ignore rules: %w", err)
 		}
 		return finalDockerfilePath, nil
@@ -264,7 +268,7 @@ func RewriteDockerfile(
 	return "", nil
 }
 
-func stageDockerfileIgnore(original, generated string) error {
+func StageDockerfileIgnore(original, generated, relative string) error {
 	if original == "" {
 		return nil
 	}
@@ -276,10 +280,14 @@ func stageDockerfileIgnore(original, generated string) error {
 	if err != nil {
 		return err
 	}
-	const folder = config.DevsyContextFeatureFolder
-	const includeFeatures = "\n!" + folder + "\n!" + folder + "/**\n"
-	stagingRules := includeFeatures + folder + "/" + filepath.Base(generated) + suffix + "\n"
-	return feature.WriteStagedFile(generated+suffix, append(rules, stagingRules...), 0o600)
+	if filepath.IsLocal(relative) {
+		folder := filepath.ToSlash(filepath.Dir(relative))
+		rules = fmt.Appendf(
+			rules, "\n!%s\n!%s/**\n%s%s\n",
+			folder, folder, filepath.ToSlash(relative), suffix,
+		)
+	}
+	return feature.WriteStagedFile(generated+suffix, rules, 0o600)
 }
 
 func GetImageName(localWorkspaceFolder, prebuildHash string) string {

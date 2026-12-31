@@ -636,6 +636,30 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"keeps Dockerfile-specific ignores outside the Compose service context",
+			func(ctx context.Context) {
+				dir, err := setupWorkspace(
+					"tests/up-docker-compose/testdata/docker-compose-sibling-features",
+					tc.initialDir,
+					tc.f,
+				)
+				framework.ExpectNoError(err)
+				service := filepath.Join(dir, "service")
+				framework.ExpectNoError(os.WriteFile(
+					filepath.Join(service, "Dockerfile.dockerignore"), []byte("marker\n"), 0o600,
+				))
+				framework.ExpectNoError(tc.f.DevsyUp(ctx, dir))
+				_, err = tc.f.DevsySSH(
+					ctx,
+					dir,
+					"test -f /tmp/feature-ready && test ! -e /service/marker && test -f /service/ignored",
+				)
+				framework.ExpectNoError(err)
+			},
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"overlay feature lifecycle survives SSH restarts without the overlay",
 			func(ctx context.Context) {
 				tempDir, err := setupWorkspace(
