@@ -65,7 +65,7 @@ func localWorkspaceRuntime(
 	ws *provider.Workspace,
 	agent provider.ProviderAgentConfig,
 	override string,
-) (ContainerRuntime, error) {
+) (CommandRuntime, error) {
 	if !agent.IsDockerDriver() || agent.Local != config.BoolTrue {
 		return NewContainerRuntime(ws, override)
 	}

@@ -21,7 +21,7 @@ func TestExecOneShotLocalCustomLabels(t *testing.T) {
 		t.Skip("uses a POSIX Docker CLI fixture")
 	}
 	isolateByUIDHome(t)
-	ws := saveCustomExecWorkspace(t)
+	ws := saveExecWorkspace(t, "", []string{"exec-project=shared", "exec-owner=recorded"})
 	for _, tc := range []struct {
 		name        string
 		labels      []string
@@ -59,7 +59,32 @@ func TestExecOneShotLocalCustomLabels(t *testing.T) {
 	}
 }
 
-func saveCustomExecWorkspace(t *testing.T) *provider.Workspace {
+func TestExecOneShotLocalAttachment(t *testing.T) {
+	if runtime.GOOS == execTestWindowsOS {
+		t.Skip("uses a POSIX Docker CLI fixture")
+	}
+	isolateByUIDHome(t)
+	ws := saveExecWorkspace(t, fixtureContainerID, nil)
+	var stdout bytes.Buffer
+	opts := ExecOneShotOptions{
+		WorkspaceName: ws.ID,
+		Provider:      ws.Provider.Name,
+		Command:       []string{"exec-fixture"},
+		Stdout:        &stdout,
+	}
+	result, err := ExecOneShot(t.Context(), opts)
+	require.NoError(t, err)
+	require.Zero(t, result.ExitCode)
+	require.Equal(t, fixtureContainerID, stdout.String())
+
+	stdout.Reset()
+	require.NoError(t, provider.SaveWorkspaceResult(ws, &devcconfig.Result{}))
+	_, err = ExecOneShot(t.Context(), opts)
+	require.ErrorContains(t, err, "no saved container result")
+	require.Empty(t, stdout.String())
+}
+
+func saveExecWorkspace(t *testing.T, source string, labels []string) *provider.Workspace {
 	t.Helper()
 	const providerName = "exec-local-fixture"
 	ws := &provider.Workspace{
@@ -67,6 +92,7 @@ func saveCustomExecWorkspace(t *testing.T) *provider.Workspace {
 		UID:      "labelled-workspace-uid",
 		Context:  config.DefaultContext,
 		Provider: provider.WorkspaceProviderConfig{Name: providerName},
+		Source:   provider.WorkspaceSource{Container: source},
 	}
 	pc := &provider.ProviderConfig{Name: providerName}
 	// Built-in Docker leaves the driver empty.
@@ -86,12 +112,10 @@ func saveCustomExecWorkspace(t *testing.T) *provider.Workspace {
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	// Save through the real agent path, which drops CLIOptions.
 	require.NoError(t, agent.PersistAgentWorkspaceInfo(&provider.AgentWorkspaceInfo{
-		Origin:    dir,
-		Workspace: ws,
-		Agent:     pc.Agent,
-		CLIOptions: provider.CLIOptions{
-			IDLabels: []string{"exec-project=shared", "exec-owner=recorded"},
-		},
+		Origin:     dir,
+		Workspace:  ws,
+		Agent:      pc.Agent,
+		CLIOptions: provider.CLIOptions{IDLabels: labels},
 	}))
 	return ws
 }

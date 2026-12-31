@@ -141,7 +141,9 @@ Desktop checks image compatibility in the creation form after you choose an imag
 devsy workspace up my-workspace --source container:$CONTAINER_ID
 ```
 
-Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. Before Devsy 1.33.0, the container needs a working directory other than `/`, or setup fails with `failed to chown workspace`. You cannot use `--recreate` on these workspaces. Deleting the workspace stops the container but does not remove it.
+Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. Before Devsy 1.33.0, the container needs a working directory other than `/`, or setup fails with `failed to chown workspace`. You cannot use `--recreate` on these workspaces. [Deleting the workspace](./stop-and-delete-a-workspace.mdx#delete-options) does not remove the container.
+
+On local Docker, run `devsy workspace exec my-workspace -- pwd` without adding labels to the container. If you attached by name, exec and setup replay check that the name still points to the container you attached. If Docker reused the name, attach the new container under a new workspace ID. `--id-label` can check labels on the attached container but cannot switch to another one.
 
 <Callout title="Devsy home">
 Pass `--home=PATH` or set `DEVSY_HOME` to change where Devsy keeps its data. Use this on WSL if a workspace tries to mount a Windows path instead of a path inside WSL.

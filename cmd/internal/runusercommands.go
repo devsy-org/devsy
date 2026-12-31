@@ -10,7 +10,6 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/workspace"
-	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/docker"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
@@ -209,7 +208,7 @@ func (cmd *RunUserCommandsCmd) registerEnvFlags(runCmd *cobra.Command) {
 			&cmd.IDLabels,
 			names.IDLabel,
 			[]string{},
-			"Override the default container identification labels (format: key=value, can be specified multiple times)",
+			"Container identity label (key=value, repeatable). On local Docker this narrows the workspace match.",
 		),
 	)
 }
@@ -442,19 +441,12 @@ func (cmd *RunUserCommandsCmd) resolveContainer(
 	cmd.identity = &workspaceIdentity{
 		context: workspaceConfig.Context, uid: workspaceConfig.UID, id: workspaceConfig.ID,
 	}
-	runtime, err := workspace2.NewContainerRuntime(workspaceConfig, cmd.DockerPath)
+	target, err := workspace2.ResolveReplayTarget(ctx, client, cmd.DockerPath, cmd.IDLabels)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	containerDetails, err := runtime.FindRunning(
-		ctx, devcontainer.GetRunnerIDFromWorkspace(workspaceConfig), cmd.IDLabels,
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	result := workspace2.LoadExecResult(workspaceConfig, containerDetails)
+	result := target.Result
 	if result == nil || result.MergedConfig == nil {
 		return nil, nil, fmt.Errorf("no workspace result found; lifecycle commands unavailable")
 	}
@@ -467,12 +459,9 @@ func (cmd *RunUserCommandsCmd) resolveContainer(
 	envArgs = append(envArgs, cmd.buildCLIRemoteEnvArgs()...)
 
 	params := &workspace.LifecycleExecParams{
-		Ctx: ctx,
-		Helper: &docker.DockerHelper{
-			DockerCommand: runtime.Command(),
-			Environment:   runtime.Environment(),
-		},
-		ContainerID: containerDetails.ID,
+		Ctx:         ctx,
+		Helper:      target.Helper,
+		ContainerID: target.ID,
 		EnvArgs:     envArgs,
 		Workdir:     workspace2.ResolveExecWorkdir(result, client.Workspace()),
 		User:        devcconfig.GetRemoteUser(result),
