@@ -63,6 +63,10 @@ The text preview groups declared hooks before or after connection according to t
 
 The plan does not run hooks, fetch images, contact providers, resolve variables or read secrets. It omits command and environment values and mount paths. Features, image metadata, Compose files, runtime arguments and provider behavior can add requirements or access that the plan cannot describe. The plan flags some of these as other access, but is not a complete security assessment.
 
+## Mount paths
+
+In a mount string, only the first `=` in each comma-separated field separates the name from the value. For example, `type=bind,source=/projects/branch=one,target=/work=one` mounts the entire `branch=one` directory at `/work=one`. If you used a path containing `=` with an older CLI, check `devsy config read --workspace-folder . --include-merged-configuration` before recreating the workspace. Older versions could drop the suffix and mount a different directory.
+
 ## Dockerfile
 
 ```json

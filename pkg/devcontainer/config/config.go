@@ -722,37 +722,27 @@ func GetContextPath(parsedConfig *DevContainerConfig) string {
 }
 
 func ParseMount(str string) Mount {
-	retMount := Mount{}
-	splitted := strings.SplitSeq(str, ",")
-	for split := range splitted {
-		splitted2 := strings.Split(split, "=")
-		if len(splitted2) < 2 {
-			retMount.Other = append(retMount.Other, split)
+	var mount Mount
+	for field := range strings.SplitSeq(str, ",") {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok {
+			mount.Other = append(mount.Other, field)
 			continue
 		}
-		applyMountField(&retMount, splitted2[0], splitted2, split)
+		switch key {
+		case "src", "source", "workspaceMount":
+			mount.Source = value
+		case "dst", "destination", "target", "workspaceFolder":
+			mount.Target = value
+		case "type":
+			mount.Type = value
+		case "external":
+			mount.External, _ = strconv.ParseBool(value)
+		default:
+			mount.Other = append(mount.Other, field)
+		}
 	}
-
-	return retMount
-}
-
-func applyMountField(retMount *Mount, key string, splitted2 []string, split string) {
-	switch key {
-	case "src", "source":
-		retMount.Source = splitted2[1]
-	case "workspaceMount":
-		retMount.Source = splitted2[1]
-	case "workspaceFolder":
-		retMount.Target = splitted2[1]
-	case "dst", "destination", "target":
-		retMount.Target = splitted2[1]
-	case "type":
-		retMount.Type = splitted2[1]
-	case "external":
-		retMount.External, _ = strconv.ParseBool(splitted2[1])
-	default:
-		retMount.Other = append(retMount.Other, split)
-	}
+	return mount
 }
 
 func (m *Mount) UnmarshalJSON(data []byte) error {

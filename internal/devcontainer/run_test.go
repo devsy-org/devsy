@@ -204,7 +204,7 @@ func searchString(s, substr string) bool {
 }
 
 func TestGetWorkspace_CustomWorkspaceMount(t *testing.T) {
-	customMount := "type=bind,source=/host/src,target=/custom-ws"
+	customMount := "type=bind,source=/host/src=one,target=/custom-ws=a=b"
 	conf := &config.DevContainerConfig{
 		WorkspaceMount: new(customMount),
 	}
@@ -214,8 +214,8 @@ func TestGetWorkspace_CustomWorkspaceMount(t *testing.T) {
 	if !contains(mount, customMount) {
 		t.Fatalf("expected workspaceMount string to contain original, got %q", mount)
 	}
-	if folder != "/custom-ws" {
-		t.Fatalf("expected target /custom-ws, got %q", folder)
+	if folder != "/custom-ws=a=b" {
+		t.Fatalf("expected target /custom-ws=a=b, got %q", folder)
 	}
 }
 
