@@ -154,9 +154,8 @@ func deleteWorkspace(
 	if project != "" {
 		return netlimit.ErrLimitedChange
 	}
-	err = removeContainer(ctx, replaced, false)
-	if err != nil {
-		log.Errorf("Removing container: %v", err)
+	if err := removeContainer(ctx, replaced, false); err != nil {
+		return fmt.Errorf("remove container: %w", err)
 	}
 
 	return removeReplacedFolder(replaced, replacement)

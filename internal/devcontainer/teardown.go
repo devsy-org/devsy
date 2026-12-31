@@ -6,10 +6,14 @@ import (
 	"fmt"
 
 	"github.com/devsy-org/devsy/internal/netlimit"
+	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/provider"
 )
+
+var ErrTeardownPreflight = errors.New("cannot verify workspace resources for deletion")
 
 type teardownStep struct {
 	name     string
@@ -47,23 +51,82 @@ func (r *runner) deletePlan(
 	options DeleteOptions,
 ) (*teardownPlan, error) {
 	if d, ok := r.driver.(driver.DockerHelperProvider); ok && !r.isImportedWorkspace() {
-		limited, err := r.limitedCompose(ctx, details, "", d)
+		project, err := r.inspectComposeProject(ctx, details, "", d)
 		if err != nil {
 			return nil, err
 		}
-		if limited.Name() != "" {
-			plan := &teardownPlan{}
-			plan.add("limited Compose project", true, func(ctx context.Context) error {
-				return limited.Delete(
-					ctx,
-					netlimit.ComposeDeleteOptions{RemoveVolumes: options.RemoveVolumes},
-				)
-			})
-			r.addDeliveryTeardown(plan)
-			return plan, nil
+		if err := r.verifyComposeMembers(project.members); err != nil {
+			return nil, err
+		}
+		if project.limited {
+			return r.limitedTeardown(ctx, project.members, details, options)
+		}
+		if err := r.checkRemainingProject(ctx, details, d, options); err != nil {
+			log.Warnf("leaving workspace resources unchanged: %v", err)
+			return nil, err
 		}
 	}
 	return r.buildTeardownPlan(details, options), nil
+}
+
+func (r *runner) limitedTeardown(
+	ctx context.Context,
+	members netlimit.ComposeContainers,
+	details *config.ContainerDetails,
+	options DeleteOptions,
+) (*teardownPlan, error) {
+	cleanup := netlimit.ComposeDeleteOptions{RemoveVolumes: options.RemoveVolumes}
+	if details == nil {
+		if err := members.CheckMissingPrimary(ctx, cleanup); err != nil {
+			log.Warnf("leaving workspace resources unchanged: %v", err)
+			return nil, err
+		}
+		cleanup.RemoveVolumes = false
+	}
+	plan := &teardownPlan{}
+	plan.add("limited Compose project", true, func(ctx context.Context) error {
+		return members.Delete(ctx, cleanup)
+	})
+	r.addDeliveryTeardown(plan)
+	return plan, nil
+}
+
+func savedComposeProject(ws *provider.Workspace) (string, error) {
+	result, err := provider.LoadWorkspaceResult(ws.Context, ws.ID)
+	if err != nil || result == nil || result.ContainerDetails == nil {
+		return "", err
+	}
+	return result.ContainerDetails.Config.Labels[pkgconfig.ComposeProjectLabel], nil
+}
+
+func (r *runner) checkRemainingProject(
+	ctx context.Context,
+	details *config.ContainerDetails,
+	d driver.DockerHelperProvider,
+	options DeleteOptions,
+) error {
+	info := r.workspaceConfig
+	if details != nil || info.Agent.Local != pkgconfig.BoolTrue || !info.Agent.IsDockerDriver() {
+		return nil
+	}
+	project, err := savedComposeProject(info.Workspace)
+	if err != nil || project == "" {
+		return err
+	}
+	helper, err := d.DockerHelper()
+	if err != nil {
+		return err
+	}
+	inventory := netlimit.Compose{Docker: netlimit.HelperDocker{Helper: helper}, Project: project}
+	cleanup := netlimit.ComposeDeleteOptions{RemoveVolumes: options.RemoveVolumes}
+	if err := inventory.CheckRemoval(ctx, cleanup); err != nil {
+		return fmt.Errorf(
+			"main container missing; inspect Compose project %q before retrying: %w",
+			project,
+			err,
+		)
+	}
+	return nil
 }
 
 func (r *runner) buildTeardownPlan(

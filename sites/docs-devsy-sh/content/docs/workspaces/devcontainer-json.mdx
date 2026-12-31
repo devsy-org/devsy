@@ -101,6 +101,24 @@ Devsy names the Compose project the same way Docker Compose does, so it reuses a
 
 The `name` field in `devcontainer.json` is only a display name and never names the compose project.
 
+Give each workspace a different Compose project name, even if each uses a different `service` or `runServices` list. You can also leave the name unset so Devsy derives it from the workspace. Compose can stop or remove the entire project.
+
+If two workspaces already share a project, Devsy refuses to restart, stop or remove it when it finds a different or unreadable owner. This includes a stop before deletion, even with `shutdownAction: "stopContainer"`. Back up your data, check the containers and volumes with Docker, and separate the projects before retrying. Editing `name:` alone does not move existing containers.
+
+If `workspace delete` fails because you moved a Compose file, put it back at its original path and retry. Devsy keeps its generated Compose files for the retry. This also applies when starting or building a different workspace with the same ID. Devsy keeps the old workspace's files until cleanup succeeds. Check Docker for any services already removed before the failure.
+
+If you removed the main container outside Devsy, check the saved project with `docker compose -p PROJECT ps --all`. On local Docker, Devsy keeps the workspace record while other containers remain in that project. Remove only services you own, then retry deletion. Use `--force` to discard the record and leave the remaining services alone.
+
+If you also asked for `--remove-volumes`, Devsy checks for volumes with the project's label after the containers are gone. It won't delete them based on that label alone. Inspect them with `docker volume ls --filter label=com.docker.compose.project=PROJECT`. Retry without `--remove-volumes` to keep them, or back up and remove only volumes you own before retrying with the flag.
+
+For a project with a network limit, a missing main container also prevents Devsy from stopping or deleting the other services. Devsy keeps the proxy and network while those services remain, even if `workspace delete --force` discards the local record. Check Docker before removing those resources.
+
+`workspace up` checks running and stopped containers in the project. If a Devsy lifecycle contract names another workspace as the owner, startup fails even with `--recreate`. When a configuration change would remove the old project, Devsy checks that project too. If Docker cannot list or inspect the services, restore Docker access and retry.
+
+An image can supply `dev.containers.id`, so that label alone does not identify an owner. Older services without a contract can still be reused or replaced. Keep those projects separate too. The check cannot reserve an unused name when two workspaces start at the same time.
+
+If Devsy can't read the owner from a damaged contract, check that the project belongs to you before using `--recreate`. Supply the same `--id-label` keys and values you used to create it, including empty values. Without custom labels, the workspace ID must match. `--recreate` cannot override a contract that names a different workspace.
+
 A custom `DOCKER_HOST` set for the Docker provider is passed to the `docker compose` commands Devsy runs.
 
 If `.devcontainer` sits outside the service's build context, you can still install Features. For example, a Compose file in `.devcontainer` can set `build.context: ../api`. Use Docker Compose and a builder that support `additional_contexts`. Devsy supplies the generated Feature files separately, so `COPY .` and `.dockerignore` still apply to `api`. You don't need to widen the build context to the whole repository.

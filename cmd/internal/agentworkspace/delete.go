@@ -84,6 +84,7 @@ func (cmd *DeleteCmd) Run(ctx context.Context) error {
 	if cmd.Container {
 		if err := removeContainer(ctx, workspaceInfo, cmd.RemoveVolumes); err != nil {
 			errs = append(errs, fmt.Errorf("remove container: %w", err))
+			return errors.Join(errs...)
 		}
 	}
 
@@ -123,7 +124,7 @@ func removeContainer(
 	log.Debugf("removing Devsy container from server: workspaceId=%s", workspaceInfo.Workspace.ID)
 	runner, err := CreateRunner(ctx, workspaceInfo)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: create runner: %w", devcontainer.ErrTeardownPreflight, err)
 	}
 
 	if err := runner.Delete(ctx, devcontainer.DeleteOptions{

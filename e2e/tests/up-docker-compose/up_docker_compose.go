@@ -58,6 +58,54 @@ var _ = ginkgo.Describe(
 		})
 
 		ginkgo.It(
+			"rejects a Compose project collision without changing the owner's container",
+			func(ctx context.Context) { tc.verifyComposeProjectCollision(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"keeps a partial Compose project until its last helper is gone",
+			func(ctx context.Context) { tc.verifyPartialComposeRetry(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"keeps a partial Compose project when requested volume removal cannot be verified",
+			func(ctx context.Context) { tc.verifyPartialComposeVolumes(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"preserves a partial Compose project with a network limit",
+			func(ctx context.Context) { tc.verifyPartialLimitedCompose(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"leaves a partial Compose project running on forced deletion",
+			func(ctx context.Context) { tc.verifyPartialComposeForce(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"retries workspace replacement after a missing Compose file is restored",
+			func(ctx context.Context) { tc.verifyComposeReplacementRetry(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"retries deletion after a missing Compose file is restored",
+			func(ctx context.Context) { tc.verifyComposeDeleteRetry(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"protects an existing mixed Compose project during stop, delete, recreation and SSH restart",
+			func(ctx context.Context) { tc.verifyMixedComposeProject(ctx) },
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
 			"migrates an existing Compose workspace when a terminal secret is attached later",
 			func(ctx context.Context) {
 				framework.UseFileSecretsBackend()

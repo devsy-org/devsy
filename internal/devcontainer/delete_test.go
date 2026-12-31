@@ -155,6 +155,8 @@ func TestDelete_FindError_ReturnsError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
+	require.ErrorIs(t, err, ErrTeardownPreflight)
+	require.ErrorIs(t, err, d.findErr)
 	if !searchString(err.Error(), "find dev container") {
 		t.Errorf("expected wrapped find error, got: %v", err)
 	}

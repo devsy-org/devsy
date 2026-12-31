@@ -114,10 +114,8 @@ func (r *runner) teardownOverlayExisting(ctx context.Context) error {
 }
 
 func (r *runner) removeOverlayExisting(ctx context.Context) error {
-	if isCompose, _ := getDockerComposeProject(r.overlayExisting); isCompose {
-		plan := &teardownPlan{}
-		r.addContainerTeardown(plan, r.overlayExisting, DeleteOptions{})
-		return plan.execute(ctx)
+	if isCompose, project := getDockerComposeProject(r.overlayExisting); isCompose {
+		return r.removeOverlayProject(ctx, project)
 	}
 	// Preserve provider-specific recreation ownership for VM and image drivers.
 	switch driver.DriverRecreateMode(r.driver) {
@@ -130,6 +128,21 @@ func (r *runner) removeOverlayExisting(ctx context.Context) error {
 	default:
 		return fmt.Errorf("unsupported recreate mode %q", driver.DriverRecreateMode(r.driver))
 	}
+}
+
+func (r *runner) removeOverlayProject(ctx context.Context, project string) error {
+	helper, err := r.composeHelper()
+	if err != nil {
+		return err
+	}
+	members, err := composeProjectContainers(ctx, helper.Docker, project)
+	if err != nil {
+		return err
+	}
+	if err := r.verifyComposeUpMembers(members, UpOptions{Recreate: true}); err != nil {
+		return err
+	}
+	return r.deleteDockerCompose(ctx, project, false)
 }
 
 func (r *runner) checkOverlayRecreation(

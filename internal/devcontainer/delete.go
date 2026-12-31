@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/devsy-org/devsy/internal/netlimit"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
@@ -13,14 +14,14 @@ import (
 func (r *runner) Delete(ctx context.Context, options DeleteOptions) error {
 	details, err := r.findTeardownContainer(ctx)
 	if err != nil {
-		return fmt.Errorf("find dev container: %w", err)
+		return fmt.Errorf("%w: find dev container: %w", ErrTeardownPreflight, err)
 	}
 	if details != nil {
 		log.Debugf("deleting devcontainer: devcontainerID=%s", details.ID)
 	}
 	plan, err := r.deletePlan(ctx, details, options)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrTeardownPreflight, err)
 	}
 	return plan.execute(ctx)
 }
@@ -40,15 +41,34 @@ func (r *runner) Stop(ctx context.Context) error {
 		return fmt.Errorf("find dev container: %w", err)
 	}
 	if d, ok := r.driver.(driver.DockerHelperProvider); ok && !r.isImportedWorkspace() {
-		limited, err := r.limitedCompose(ctx, containerDetails, "", d)
-		if err != nil {
-			return err
-		}
-		if limited.Name() != "" {
-			return limited.Stop(ctx)
-		}
+		return r.stopManagedContainer(ctx, containerDetails, d)
 	}
 	return r.stopContainer(ctx, containerDetails)
+}
+
+func (r *runner) stopManagedContainer(
+	ctx context.Context,
+	details *config.ContainerDetails,
+	d driver.DockerHelperProvider,
+) error {
+	project, err := r.inspectComposeProject(ctx, details, "", d)
+	if err != nil {
+		return err
+	}
+	if !project.limited &&
+		r.getShutdownAction(project.members.Name() != "") == config.ShutdownActionNone {
+		return nil
+	}
+	if err := r.verifyComposeMembers(project.members); err != nil {
+		return err
+	}
+	if project.limited {
+		if details == nil {
+			return project.members.CheckMissingPrimary(ctx, netlimit.ComposeDeleteOptions{})
+		}
+		return project.members.Stop(ctx)
+	}
+	return r.stopContainer(ctx, details)
 }
 
 func (r *runner) stopContainer(

@@ -11,6 +11,7 @@ import (
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
@@ -70,48 +71,70 @@ func (r *runner) findLimitedCompose(
 	if err != nil {
 		return nil, netlimit.ComposeContainers{}, err
 	}
-	current, err := r.limitedCompose(ctx, details, project, d)
-	return details, current, err
+	inventory, err := r.inspectComposeProject(ctx, details, project, d)
+	return details, inventory.limitedMembers(), err
 }
 
-func (r *runner) limitedCompose(
+type composeInventory struct {
+	members netlimit.ComposeContainers
+	limited bool
+}
+
+func (p composeInventory) limitedMembers() netlimit.ComposeContainers {
+	if p.limited {
+		return p.members
+	}
+	return netlimit.ComposeContainers{}
+}
+
+func (r *runner) inspectComposeProject(
 	ctx context.Context,
 	details *config.ContainerDetails,
 	explicit string,
 	d driver.DockerHelperProvider,
-) (netlimit.ComposeContainers, error) {
+) (composeInventory, error) {
 	project := explicit
 	if project == "" && details != nil {
 		project = details.Config.Labels[pkgconfig.ComposeProjectLabel]
 		if project == "" {
-			return netlimit.ComposeContainers{}, nil
+			return composeInventory{}, nil
 		}
 	}
 	helper, err := d.DockerHelper()
 	if err != nil {
-		return netlimit.ComposeContainers{}, err
+		return composeInventory{}, err
 	}
-	return r.inspectLimitedCompose(ctx, netlimit.HelperDocker{Helper: helper}, project, explicit)
+	return r.composeMembers(ctx, netlimit.HelperDocker{Helper: helper}, project, explicit)
 }
 
-func (r *runner) inspectLimitedCompose(
+func (r *runner) composeMembers(
 	ctx context.Context,
 	d netlimit.Docker,
 	project string,
 	explicit string,
-) (netlimit.ComposeContainers, error) {
+) (composeInventory, error) {
 	if project == "" {
 		var err error
 		project, explicit, err = r.savedComposeLimit(ctx, d)
 		if err != nil || project == "" {
-			return netlimit.ComposeContainers{}, err
+			return composeInventory{}, err
 		}
 	}
 	current, err := (netlimit.Compose{Docker: d, Project: project}).Containers(ctx)
-	if err != nil || (explicit == "" && !current.Limited()) {
-		return netlimit.ComposeContainers{}, err
+	if err != nil {
+		return composeInventory{}, err
 	}
-	return current, nil
+	return composeInventory{members: current, limited: explicit != "" || current.Limited()}, nil
+}
+
+func (r *runner) verifyComposeMembers(members netlimit.ComposeContainers) error {
+	err := members.CheckLabels(func(labels map[string]string) error {
+		return r.verifyExistingComposeOwner(labels, UpOptions{})
+	})
+	if err != nil {
+		log.Warnf("leaving the Compose project unchanged: %v", err)
+	}
+	return err
 }
 
 func (r *runner) savedComposeLimit(
@@ -185,6 +208,9 @@ func (r *runner) resumeLimitedCompose(
 		)
 	}
 	if err := checkWSLgResume(details); err != nil {
+		return nil, err
+	}
+	if err := r.verifyComposeMembers(current); err != nil {
 		return nil, err
 	}
 	if err := current.Start(ctx, details.ID); err != nil {

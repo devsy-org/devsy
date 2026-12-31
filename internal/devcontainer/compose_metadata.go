@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	composeContractLabel    = pkgconfig.ComposeContractLabel
-	composeRecreateGuidance = "rerun workspace up with the original configuration and --recreate"
+	composeContractLabel       = pkgconfig.ComposeContractLabel
+	composeRecreateGuidance    = "rerun workspace up with the original configuration and --recreate"
+	composeProjectNameGuidance = "choose a distinct Compose project name"
 )
 
 type composeContract struct {
@@ -108,39 +109,101 @@ func verifyCreatedComposeContainer(
 	return err
 }
 
-func (r *runner) verifyComposeIdentity(
-	details *config.ContainerDetails,
-	project, service string,
+func (r *runner) selectComposeContainer(
+	containers []config.ContainerDetails,
+	params *composeContainerParams,
+) (*config.ContainerDetails, error) {
+	if err := r.verifyComposeUpMembers(containers, params.runParams.options); err != nil {
+		return nil, err
+	}
+	service := params.runParams.parsedConfig.Config.Service
+	var selected *config.ContainerDetails
+	for i := range containers {
+		details := &containers[i]
+		if details.State.Status != config.ContainerStatusRemoving &&
+			details.Config.Labels[pkgconfig.ComposeServiceLabel] == service {
+			selected = details
+			break
+		}
+	}
+	return selected, nil
+}
+
+func (r *runner) verifyComposeUpMembers(
+	containers []config.ContainerDetails,
+	options UpOptions,
 ) error {
-	labels := details.Config.Labels
-	if labels[composeContractLabel] == "" {
-		return nil
-	}
-	if labels[pkgconfig.ComposeProjectLabel] != project ||
-		labels[pkgconfig.ComposeServiceLabel] != service {
-		return fmt.Errorf(
-			"compose container identity does not match the requested project and service",
-		)
-	}
-	contract, err := parseComposeContract(labels[composeContractLabel])
-	if err != nil {
-		return err
-	}
-	if contract.Workspace != r.id {
-		return fmt.Errorf(
-			"compose container belongs to a different workspace; run workspace up explicitly",
-		)
-	}
-	idLabels := r.idLabels
-	for _, label := range idLabels {
-		key, value, _ := strings.Cut(label, "=")
-		if labels[key] != value {
-			return fmt.Errorf(
-				"compose container belongs to a different workspace; run workspace up explicitly",
-			)
+	for i := range containers {
+		details := &containers[i]
+		if details.State.Status == config.ContainerStatusRemoving {
+			continue
+		}
+		if err := r.verifyExistingComposeOwner(details.Config.Labels, options); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func (r *runner) verifyExistingComposeOwner(labels map[string]string, options UpOptions) error {
+	value, present := labels[composeContractLabel]
+	if !present {
+		return nil
+	}
+	var owner struct {
+		Workspace string `json:"workspace"`
+	}
+	if err := json.Unmarshal([]byte(value), &owner); err != nil || owner.Workspace == "" {
+		if !options.Recreate || !r.matchesComposeRecoveryLabels(labels) {
+			return fmt.Errorf(
+				"cannot verify compose container ownership; %s",
+				composeProjectNameGuidance,
+			)
+		}
+		return nil
+	}
+	return r.verifyComposeOwner(labels, owner.Workspace)
+}
+
+func (r *runner) matchesComposeRecoveryLabels(labels map[string]string) bool {
+	if len(r.idLabels) == 0 {
+		return labels[pkgconfig.DevcontainerIDLabel] == r.id
+	}
+	return r.matchesComposeIDLabels(labels)
+}
+
+func (r *runner) verifyComposeIdentity(
+	labels map[string]string,
+	project, service, workspace string,
+) error {
+	if labels[pkgconfig.ComposeProjectLabel] != project ||
+		labels[pkgconfig.ComposeServiceLabel] != service {
+		return fmt.Errorf(
+			"compose container identity does not match the requested project and service; %s",
+			composeProjectNameGuidance,
+		)
+	}
+	return r.verifyComposeOwner(labels, workspace)
+}
+
+func (r *runner) verifyComposeOwner(labels map[string]string, workspace string) error {
+	if workspace != r.id || !r.matchesComposeIDLabels(labels) {
+		return fmt.Errorf(
+			"compose container belongs to a different workspace; %s",
+			composeProjectNameGuidance,
+		)
+	}
+	return nil
+}
+
+func (r *runner) matchesComposeIDLabels(labels map[string]string) bool {
+	for _, label := range r.idLabels {
+		key, value, _ := strings.Cut(label, "=")
+		if actual, ok := labels[key]; !ok || actual != value {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *runner) checkComposeFeatureRecreation(
