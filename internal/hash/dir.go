@@ -1,6 +1,8 @@
 package hash
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -15,19 +17,6 @@ import (
 	"golang.org/x/mod/sumdb/dirhash"
 )
 
-// DirectoryHash computes a hash of the directory contents using the standard dirhash.Hash1 algorithm.
-// It supports filtering via exclude patterns (.dockerignore) and include filters (specific subdirectories).
-//
-// The hash format is "h1:" followed by base64-encoded SHA-256, compatible with go.sum format.
-//
-// Parameters:
-//   - srcPath: The directory path to hash
-//   - excludePatterns: Patterns to exclude from hashing (e.g., .dockerignore patterns)
-//   - includeFiles: Paths or glob patterns to include; a matched directory includes its contents
-//
-// Returns:
-//   - hash: "h1:" format hash of the directory contents
-//   - error: nil on success
 func DirectoryHash(srcPath string, excludePatterns, includeFiles []string) (string, error) {
 	srcPath, err := validateAndPreparePath(srcPath)
 	if err != nil {
@@ -44,18 +33,37 @@ func DirectoryHash(srcPath string, excludePatterns, includeFiles []string) (stri
 		return "", err
 	}
 
-	// Use dirhash.Hash1 for standard hashing
-	return dirhash.Hash1(files, func(name string) (io.ReadCloser, error) {
-		return openEntry(srcPath, filepath.Join(srcPath, filepath.FromSlash(name)))
-	})
+	return hashEntries(srcPath, files)
 }
 
-func openEntry(srcPath, entry string) (io.ReadCloser, error) {
-	info, err := os.Lstat(entry)
-	if err != nil {
-		return nil, err
+func hashEntries(srcPath string, files []string) (string, error) {
+	modes := sha256.New()
+	var encoded [4]byte
+	hasRegularFile := false
+	contents, err := dirhash.Hash1(files, func(name string) (io.ReadCloser, error) {
+		entry := filepath.Join(srcPath, filepath.FromSlash(name))
+		info, err := os.Lstat(entry)
+		if err != nil {
+			return nil, err
+		}
+		mode := info.Mode()
+		var permissions uint32
+		if mode.IsRegular() {
+			hasRegularFile = true
+			permissions = 1 + uint32(mode.Perm())
+		}
+		binary.BigEndian.PutUint32(encoded[:], permissions)
+		_, _ = modes.Write(encoded[:])
+		return openEntry(srcPath, entry, mode)
+	})
+	if err != nil || !hasRegularFile {
+		return contents, err
 	}
-	if info.Mode()&os.ModeSymlink != 0 && !isRegularFileInside(srcPath, entry) {
+	return fmt.Sprintf("%s:perm1:%x", contents, modes.Sum(nil)), nil
+}
+
+func openEntry(srcPath, entry string, mode os.FileMode) (io.ReadCloser, error) {
+	if mode&os.ModeSymlink != 0 && !isRegularFileInside(srcPath, entry) {
 		target, err := os.Readlink(entry)
 		if err != nil {
 			return nil, err

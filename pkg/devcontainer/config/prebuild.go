@@ -14,7 +14,6 @@ import (
 	"github.com/devsy-org/devsy/internal/hash"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/moby/patternmatcher"
 	"github.com/moby/patternmatcher/ignorefile"
 )
 
@@ -267,23 +266,7 @@ func readDockerignore(contextDir, dockerfile string) (dockerignoreRules, error) 
 		return dockerignoreRules{}, err
 	}
 	return dockerignoreRules{
-		excludes:           ensureDockerIgnoreAndDockerFile(excludes, dockerfile, name),
+		excludes:           excludes,
 		dockerfileSpecific: specific,
 	}, nil
-}
-
-func ensureDockerIgnoreAndDockerFile(
-	excludes []string,
-	dockerfile, dockerignorefilepath string,
-) []string {
-	_, dockerignorefile := filepath.Split(dockerignorefilepath)
-	if keep, _ := patternmatcher.MatchesOrParentMatches(dockerignorefile, excludes); keep {
-		excludes = append(excludes, "!"+dockerignorefile)
-	}
-
-	if keep, _ := patternmatcher.MatchesOrParentMatches(dockerfile, excludes); keep {
-		excludes = append(excludes, "!"+dockerfile)
-	}
-
-	return excludes
 }

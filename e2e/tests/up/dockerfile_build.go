@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	docker "github.com/devsy-org/devsy/internal/docker"
@@ -197,6 +198,55 @@ var _ = ginkgo.Describe(
 				)
 				framework.ExpectNoError(err)
 				gomega.Expect(copied.String()).To(gomega.Equal("alias yr='date +%Y'"))
+			},
+			ginkgo.SpecTimeout(framework.TimeoutShort()),
+		)
+
+		ginkgo.It(
+			"should rebuild image when a copied file mode changes",
+			func(ctx context.Context) {
+				if runtime.GOOS == "windows" {
+					ginkgo.Skip("requires POSIX file modes")
+				}
+
+				tempDir, err := setupWorkspace(
+					"tests/up/testdata/docker-dockerfile-buildcontext",
+					initialDir,
+					f,
+				)
+				framework.ExpectNoError(err)
+
+				scriptPath := filepath.Join(tempDir, "scripts", "alias.sh")
+				info, err := os.Stat(scriptPath)
+				framework.ExpectNoError(err)
+				mode := info.Mode().Perm() &^ 0o111
+				framework.ExpectNoError(os.Chmod(scriptPath, mode))
+				framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+
+				workspace, err := f.FindWorkspace(ctx, tempDir)
+				framework.ExpectNoError(err)
+				labels := []string{
+					fmt.Sprintf("%s=%s", pkgconfig.DevcontainerIDLabel, workspace.UID),
+				}
+				container, err := dockerHelper.FindDevContainer(ctx, labels)
+				framework.ExpectNoError(err)
+				image := container.Config.LegacyImage
+				gomega.Expect(image).NotTo(gomega.BeEmpty())
+				framework.ExpectNoError(dockerHelper.Run(ctx, []string{
+					compatibilityExecCommand, container.ID, "sh", "-c",
+					"test -f /scripts/alias.sh && test ! -x /scripts/alias.sh",
+				}, docker.Streams{}))
+
+				framework.ExpectNoError(os.Chmod(scriptPath, mode|0o100))
+				err = f.DevsyUp(ctx, tempDir, debugFlag, names.Flag(names.Recreate))
+				framework.ExpectNoError(err)
+				container, err = dockerHelper.FindDevContainer(ctx, labels)
+				framework.ExpectNoError(err)
+				gomega.Expect(container.Config.LegacyImage).NotTo(gomega.BeEmpty())
+				gomega.Expect(container.Config.LegacyImage).NotTo(gomega.Equal(image))
+				framework.ExpectNoError(dockerHelper.Run(ctx, []string{
+					compatibilityExecCommand, container.ID, "sh", "-c", "test -x /scripts/alias.sh",
+				}, docker.Streams{}))
 			},
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 		)

@@ -9,19 +9,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func prebuildProjectHash(t *testing.T, root, content string) string {
+func prebuildProjectHash(t *testing.T, contextDir, dockerfilePath, content string) string {
 	t.Helper()
 	parsed, err := dockerfile.Parse(content)
 	require.NoError(t, err)
 
-	config := &DevContainerConfig{Origin: filepath.Join(root, ".devcontainer", "devcontainer.json")}
+	config := &DevContainerConfig{
+		Origin: filepath.Join(filepath.Dir(dockerfilePath), "devcontainer.json"),
+	}
 	config.Features = map[string]any{"./local": map[string]any{}}
 
 	result, err := CalculatePrebuildHash(PrebuildHashParams{
 		Config:            config,
 		Architecture:      "amd64",
-		ContextPath:       root,
-		DockerfilePath:    filepath.Join(root, ".devcontainer", "Dockerfile"),
+		ContextPath:       contextDir,
+		DockerfilePath:    dockerfilePath,
 		DockerfileContent: content,
 		BuildInfo:         &ImageBuildInfo{Dockerfile: parsed},
 	})
@@ -62,9 +64,10 @@ func TestPrebuildHashFollowsWhatTheBuildReads(t *testing.T) {
 				writeProjectFile(t, root, name, "before")
 			}
 
-			before := prebuildProjectHash(t, root, c.dockerfile)
+			dockerfilePath := filepath.Join(root, ".devcontainer", "Dockerfile")
+			before := prebuildProjectHash(t, root, dockerfilePath, c.dockerfile)
 			writeProjectFile(t, root, c.changed, "after")
-			after := prebuildProjectHash(t, root, c.dockerfile)
+			after := prebuildProjectHash(t, root, dockerfilePath, c.dockerfile)
 
 			if c.rebuild {
 				require.NotEqual(t, before, after)
@@ -79,40 +82,69 @@ func TestPrebuildHashFeatureDockerfileIgnore(t *testing.T) {
 	const recipe = "FROM alpine\nCOPY *.txt /src/"
 	const override = ".devcontainer/Dockerfile.dockerignore"
 	root := t.TempDir()
+	dockerfilePath := filepath.Join(root, ".devcontainer", "Dockerfile")
 	writeProjectFile(t, root, "included.txt", "before")
 	writeProjectFile(t, root, "excluded.txt", "before")
 	writeProjectFile(t, root, ".dockerignore", "excluded.txt")
-	legacy := prebuildProjectHash(t, root, recipe)
+	legacy := prebuildProjectHash(t, root, dockerfilePath, recipe)
 	writeProjectFile(t, root, override, "excluded.txt")
-	selected := prebuildProjectHash(t, root, recipe)
+	selected := prebuildProjectHash(t, root, dockerfilePath, recipe)
 	require.NotEqual(t, legacy, selected)
 
 	writeProjectFile(t, root, ".dockerignore", "included.txt")
 	writeProjectFile(t, root, "excluded.txt", "after")
-	require.Equal(t, selected, prebuildProjectHash(t, root, recipe))
+	require.Equal(t, selected, prebuildProjectHash(t, root, dockerfilePath, recipe))
 	writeProjectFile(t, root, "included.txt", "after")
-	require.NotEqual(t, selected, prebuildProjectHash(t, root, recipe))
+	require.NotEqual(t, selected, prebuildProjectHash(t, root, dockerfilePath, recipe))
+}
+
+func TestPrebuildHashHonorsExternalDockerfileIgnoreForSameNamedPayload(t *testing.T) {
+	const recipe = "FROM alpine\nCOPY . /src/"
+	const dockerfileName = ".devcontainer/Custom.Dockerfile"
+	const override = dockerfileName + ".dockerignore"
+	const payload = "Custom.Dockerfile.dockerignore"
+	root := t.TempDir()
+	contextDir := filepath.Join(root, "payload")
+	dockerfilePath := filepath.Join(root, filepath.FromSlash(dockerfileName))
+	writeProjectFile(t, root, dockerfileName, recipe)
+	writeProjectFile(t, root, override, "")
+	writeProjectFile(t, contextDir, payload, "before")
+	selected := prebuildProjectHash(t, contextDir, dockerfilePath, recipe)
+
+	writeProjectFile(t, root, override, payload+"\n")
+	excluded := prebuildProjectHash(t, contextDir, dockerfilePath, recipe)
+	require.NotEqual(t, selected, excluded, "excluding the payload must change the prebuild key")
+
+	writeProjectFile(t, contextDir, payload, "after")
+	require.Equal(t, excluded, prebuildProjectHash(t, contextDir, dockerfilePath, recipe),
+		"editing the ignored payload must preserve the prebuild key")
+
+	writeProjectFile(t, root, override, "")
+	restored := prebuildProjectHash(t, contextDir, dockerfilePath, recipe)
+	require.NotEqual(t, excluded, restored, "restoring the payload must change the prebuild key")
+	require.NotEqual(t, selected, restored, "restored payload must use its new contents")
 }
 
 func TestPrebuildHashWildcardIgnoreExceptions(t *testing.T) {
 	const dockerfileContent = "FROM alpine\nCOPY . /src"
 	root := t.TempDir()
+	dockerfilePath := filepath.Join(root, ".devcontainer", "Dockerfile")
 	writeProjectFile(t, root, ".dockerignore", "scripts\n!**/alias.sh\n")
 	writeProjectFile(t, root, "scripts/nested/alias.sh", "before")
 	writeProjectFile(t, root, "scripts/nested/ignored.sh", "before")
 
-	before := prebuildProjectHash(t, root, dockerfileContent)
+	before := prebuildProjectHash(t, root, dockerfilePath, dockerfileContent)
 	writeProjectFile(t, root, "scripts/nested/ignored.sh", "after")
-	require.Equal(t, before, prebuildProjectHash(t, root, dockerfileContent))
+	require.Equal(t, before, prebuildProjectHash(t, root, dockerfilePath, dockerfileContent))
 	writeProjectFile(t, root, "scripts/nested/alias.sh", "after")
-	after := prebuildProjectHash(t, root, dockerfileContent)
+	after := prebuildProjectHash(t, root, dockerfilePath, dockerfileContent)
 	require.NotEqual(t, before, after)
 
 	writeProjectFile(t, root, ".dockerignore", "scripts\n!**/alias.sh\nscripts/nested/alias.sh\n")
-	reexcluded := prebuildProjectHash(t, root, dockerfileContent)
+	reexcluded := prebuildProjectHash(t, root, dockerfilePath, dockerfileContent)
 	require.NotEqual(t, after, reexcluded)
 	writeProjectFile(t, root, "scripts/nested/alias.sh", "again")
-	require.Equal(t, reexcluded, prebuildProjectHash(t, root, dockerfileContent))
+	require.Equal(t, reexcluded, prebuildProjectHash(t, root, dockerfilePath, dockerfileContent))
 }
 
 func TestLocalFeatureDirsStayInsideTheProject(t *testing.T) {
