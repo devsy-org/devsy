@@ -142,6 +142,12 @@ var _ = ginkgo.DescribeTable(
 		"after-injection",
 		"ps\ninspect\nps\ninspect\nps\ninspect\nexec\nps\ninspect\n",
 	),
+	ginkgo.Entry(
+		"container disappears before server dispatch",
+		ginkgo.SpecTimeout(remoteDockerExecTimeout),
+		"gone-after-injection",
+		"ps\ninspect\nps\ninspect\nps\ninspect\nexec\nps\n",
+	),
 	ginkgo.Entry("container stays running", ginkgo.SpecTimeout(remoteDockerExecTimeout),
 		"running", "ps\ninspect\nps\ninspect\n"),
 )

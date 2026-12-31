@@ -17,7 +17,6 @@ import (
 	"github.com/devsy-org/devsy/internal/shell"
 	"github.com/devsy-org/devsy/internal/version"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/util/retry"
@@ -215,7 +214,7 @@ func InjectAgent(ctx context.Context, opts *InjectOptions) error {
 		if ctx.Err() != nil {
 			return false
 		}
-		if errors.Is(err, driver.ErrNotRunning) || errors.Is(err, docker.ErrContainerTerminal) ||
+		if errors.Is(err, docker.ErrContainerTerminal) ||
 			errors.Is(err, docker.ErrRuntimeUnavailable) {
 			log.Errorf("agent injection cannot continue: %v", err)
 			return false

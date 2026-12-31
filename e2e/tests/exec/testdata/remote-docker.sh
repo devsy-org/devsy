@@ -20,9 +20,12 @@ case "$state" in
         state=running
         if [ "$(grep -c '^inspect$' "$trace")" -ge 2 ]; then state=exited; fi
         ;;
-    after-injection)
+    after-injection | gone-after-injection)
         state=running
-        if grep -q '^exec$' "$trace"; then state=exited; fi
+        if grep -q '^exec$' "$trace"; then
+            state=exited
+            if [ "$NEXT_STATE" = gone-after-injection ]; then state=missing; fi
+        fi
         ;;
     *)
         if [ "$1" = inspect ] && [ "$(cat "$trace")" = ps ]; then

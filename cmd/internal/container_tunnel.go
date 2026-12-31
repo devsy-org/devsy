@@ -117,9 +117,9 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 
 	requireRunning := cmd.RequireRunning && cmd.workspaceExec &&
 		workspaceInfo.Agent.IsDockerDriver()
-	err = agent.Tunnel(ctx, agent.TunnelOptions{
+	return agent.Tunnel(ctx, agent.TunnelOptions{
 		Exec: func(ctx context.Context, req agent.ExecRequest) error {
-			return runner.Command(ctx, devcontainer.CommandParams{
+			commandErr := runner.Command(ctx, devcontainer.CommandParams{
 				User:           req.User,
 				Command:        req.Command,
 				Stdin:          req.Stdin,
@@ -128,6 +128,10 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 				RawStdout:      true,
 				RequireRunning: requireRunning,
 			})
+			if requireRunning && errors.Is(commandErr, driver.ErrNotRunning) {
+				return stoppedExecError{commandErr}
+			}
+			return commandErr
 		},
 		RuntimeHealthCheck: containerRuntimeHealthCheck(workspaceInfo),
 		WorkspaceExec:      cmd.workspaceExec,
@@ -139,16 +143,12 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 		RemoteAgentPath:    workspaceInfo.Agent.ContainerInstallPath(),
 		DownloadURL:        workspaceInfo.Agent.DownloadURL,
 	})
-	if requireRunning && errors.Is(err, driver.ErrNotRunning) {
-		return stoppedExecError{err}
-	}
-	return err
 }
 
 type stoppedExecError struct{ error }
 
 func (e stoppedExecError) Unwrap() []error {
-	return []error{clierr.ErrWorkspaceNotRunning, e.error}
+	return []error{clierr.ErrWorkspaceNotRunning, docker.ErrContainerTerminal, e.error}
 }
 
 func (cmd *ContainerTunnelCmd) ensureDevContainer(
