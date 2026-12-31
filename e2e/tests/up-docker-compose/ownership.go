@@ -31,6 +31,12 @@ services:
   app:
     image: ghcr.io/devsy-org/test-images/base:ubuntu
     command: sleep infinity
+    depends_on: [helper]
+  helper:
+    image: ghcr.io/devsy-org/test-images/base:ubuntu
+    command: sleep infinity
+    labels:
+      dev.containers.id: base-ubuntu
   worker:
     image: ghcr.io/devsy-org/test-images/base:ubuntu
     command: sleep infinity

@@ -215,12 +215,16 @@ func TestComposeProjectChecksEveryService(t *testing.T) {
 	selected, err := r.selectComposeContainer(containers, params)
 	require.NoError(t, err)
 	require.Same(t, &containers[0], selected)
-	const foreignID = "another-project-owner"
-	labels[pkgconfig.DevcontainerIDLabel] = foreignID
-	_, err = r.selectComposeContainer(containers, params)
-	require.ErrorContains(t, err, "different workspace")
-	delete(labels, pkgconfig.DevcontainerIDLabel)
-	labels[composeContractLabel] = composeLookupContract(t, foreignID)
+	labels[pkgconfig.DevcontainerIDLabel] = "base-ubuntu"
+	selected, err = r.selectComposeContainer(containers, params)
+	require.NoError(t, err)
+	require.Same(t, &containers[0], selected)
+	params.runParams.parsedConfig.Config.Service = labels[pkgconfig.ComposeServiceLabel]
+	selected, err = r.selectComposeContainer(containers, params)
+	require.NoError(t, err)
+	require.Same(t, &containers[1], selected)
+	params.runParams.parsedConfig.Config.Service = composeSecretTestServiceName
+	labels[composeContractLabel] = composeLookupContract(t, "another-project-owner")
 	_, err = r.selectComposeContainer(containers, params)
 	require.ErrorContains(t, err, "different workspace")
 	containers[1].State.Status = config.ContainerStatusRemoving

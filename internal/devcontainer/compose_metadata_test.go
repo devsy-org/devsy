@@ -413,6 +413,29 @@ func TestComposeIdentityAllowsOnlyOwnerToRecreateInvalidContract(t *testing.T) {
 	)
 }
 
+func TestComposeRecoveryRequiresAllCustomLabels(t *testing.T) {
+	r := newTestRunner(&mockDriver{})
+	const checkout, optional = "checkout", "optional"
+	r.idLabels = []string{checkout + "=one=two", optional + "="}
+	labels := map[string]string{
+		composeContractLabel: "{",
+		checkout:             "one=two",
+		optional:             "",
+	}
+	recreate := UpOptions{Recreate: true}
+	require.Error(t, r.verifyExistingComposeOwner(labels, UpOptions{}))
+	require.NoError(t, r.verifyExistingComposeOwner(labels, recreate))
+	labels[pkgconfig.DevcontainerIDLabel] = r.id
+	delete(labels, optional)
+	require.Error(t, r.verifyExistingComposeOwner(labels, recreate))
+	labels[optional] = ""
+	labels[checkout] = "two"
+	require.Error(t, r.verifyExistingComposeOwner(labels, recreate))
+	labels[checkout] = "one=two"
+	labels[composeContractLabel] = `{"workspace":"different"}`
+	require.ErrorContains(t, r.verifyExistingComposeOwner(labels, recreate), "different workspace")
+}
+
 func composeMetadataFixture(
 	t *testing.T,
 ) (*config.SubstitutedConfig, *config.ImageMetadataConfig, string) {

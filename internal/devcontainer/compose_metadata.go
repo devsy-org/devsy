@@ -134,24 +134,28 @@ func (r *runner) selectComposeContainer(
 func (r *runner) verifyExistingComposeOwner(labels map[string]string, options UpOptions) error {
 	value := labels[composeContractLabel]
 	if value == "" {
-		if id := labels[pkgconfig.DevcontainerIDLabel]; id != "" && id != r.id {
-			return foreignComposeOwnerError()
-		}
 		return nil
 	}
 	var owner struct {
 		Workspace string `json:"workspace"`
 	}
 	if err := json.Unmarshal([]byte(value), &owner); err != nil || owner.Workspace == "" {
-		if !options.Recreate || labels[pkgconfig.DevcontainerIDLabel] != r.id {
+		if !options.Recreate || !r.matchesComposeRecoveryLabels(labels) {
 			return fmt.Errorf(
 				"cannot verify compose container ownership; %s",
 				composeProjectNameGuidance,
 			)
 		}
-		owner.Workspace = r.id
+		return nil
 	}
 	return r.verifyComposeOwner(labels, owner.Workspace)
+}
+
+func (r *runner) matchesComposeRecoveryLabels(labels map[string]string) bool {
+	if len(r.idLabels) == 0 {
+		return labels[pkgconfig.DevcontainerIDLabel] == r.id
+	}
+	return r.matchesComposeIDLabels(labels)
 }
 
 func (r *runner) verifyComposeIdentity(
@@ -170,22 +174,18 @@ func (r *runner) verifyComposeIdentity(
 
 func (r *runner) verifyComposeOwner(labels map[string]string, workspace string) error {
 	if workspace != r.id || !r.matchesComposeIDLabels(labels) {
-		return foreignComposeOwnerError()
+		return fmt.Errorf(
+			"compose container belongs to a different workspace; %s",
+			composeProjectNameGuidance,
+		)
 	}
 	return nil
-}
-
-func foreignComposeOwnerError() error {
-	return fmt.Errorf(
-		"compose container belongs to a different workspace; %s",
-		composeProjectNameGuidance,
-	)
 }
 
 func (r *runner) matchesComposeIDLabels(labels map[string]string) bool {
 	for _, label := range r.idLabels {
 		key, value, _ := strings.Cut(label, "=")
-		if labels[key] != value {
+		if actual, ok := labels[key]; !ok || actual != value {
 			return false
 		}
 	}

@@ -99,7 +99,9 @@ The `name` field in `devcontainer.json` is only a display name and never names t
 
 Give each workspace a different Compose project name, even if each uses a different `service` or `runServices` list. You can also leave the name unset so Devsy derives it from the workspace. Compose can stop or remove the entire project. If two workspaces already share a project, separate them before stopping or deleting either one.
 
-`workspace up` checks running and stopped containers in the project. If one identifies another Devsy workspace as its owner, startup fails even with `--recreate`. This check cannot reserve an unused name when two workspaces start at the same time. Changing the workspace ID alone won't help if both checkouts still set the same Compose project name.
+`workspace up` checks running and stopped containers in the project. If a Devsy lifecycle contract names another workspace as the owner, startup fails even with `--recreate`. An image can supply `dev.containers.id`, so that label alone does not identify an owner. Older services without a contract can still be reused or replaced. Keep those projects separate too. The check cannot reserve an unused name when two workspaces start at the same time.
+
+If Devsy can't read the owner from a damaged contract, check that the project belongs to you before using `--recreate`. Supply the same `--id-label` keys and values you used to create it, including empty values. Without custom labels, the workspace ID must match. `--recreate` cannot override a contract that names a different workspace.
 
 A custom `DOCKER_HOST` set for the Docker provider is passed to the `docker compose` commands Devsy runs.
 
