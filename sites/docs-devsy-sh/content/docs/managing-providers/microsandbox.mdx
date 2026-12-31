@@ -18,7 +18,7 @@ devsy workspace up . --provider microsandbox
 
 A successful add initializes the provider and makes it the default for the current context. Workspaces that do not specify a provider use the default. To keep the current default, add `--use=false` to the add command, then run `devsy provider init microsandbox` before creating a workspace.
 
-Provider releases contain binaries for Linux amd64 and arm64, macOS arm64, and Windows amd64. MicroSandbox VM tests have run only on macOS arm64. The Linux and Windows binaries are built and unit tested in CI, but have not been tested with a running VM.
+Provider releases contain binaries for Linux amd64 and arm64, macOS arm64, and Windows amd64. Linux CI uses KVM for VM tests. A binary being available for a platform does not mean every host supports virtualization.
 
 ## Runtime minimums
 
@@ -65,6 +65,15 @@ Set options in Desktop or with `devsy provider set microsandbox -o KEY=value`. I
 `MSB_PATH` and `MSB_LIBKRUNFW_PATH` are provider options. The provider does not read them from the environment of the shell that runs Devsy, so exporting them has no effect. When they are empty, the provider uses the first `msb` it finds on `PATH`, then `~/.local/bin/msb`, then `~/.microsandbox/bin/msb`.
 
 ## Diagnostics and limits
+
+If `workspace up` reports `sandbox process exited ... before agent relay became available`, inspect the sandbox on the machine that runs `msb` before deleting it:
+
+```sh
+msb list
+msb logs --source system SANDBOX_NAME
+```
+
+Use the sandbox name from `msb list`, not the Devsy workspace ID. A `startup command connect: local deadline expired (delivery: NotSent)` message means the runtime did not deliver the startup command to the guest. Check the runtime and firmware versions and whether KVM is accessible on Linux. A successful foreground `msb run` alone does not test the provider's detached startup path. Review logs for private data before sharing them.
 
 If the runtime version cannot be recognized, update it with `msb self update`. If inspect output cannot be parsed, the provider reports the runtime version and an incompatibility reporting link. For a relocated runtime, set both executable and firmware paths. A partial pair fails instead of selecting another installation. The installed adapter's `runtime-check` command checks the pair and version without starting a VM, although it can initialize the native library cache.
 

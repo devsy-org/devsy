@@ -125,13 +125,7 @@ var _ = ginkgo.Describe(
 				assertMicrosandboxHostEntries(ctx, f, tempDir, "recreated")
 
 				previousCreation := microsandboxCreationTime(ctx, sandbox)
-				// #nosec G204 -- fixed command and Devsy-generated sandbox name
-				_, err = exec.CommandContext(
-					ctx, "msb", "exec", "--stream", sandbox, "--", "sh", "-c",
-					"echo preserved > /root/recreation-preserved.txt",
-				).
-					Output()
-				framework.ExpectNoError(err)
+				framework.ExpectNoError(writeRecreationMarker(ctx, sandbox))
 
 				configPath := filepath.Join(tempDir, ".devcontainer.json")
 				// #nosec G304 -- configuration copied into the test-owned temporary directory
@@ -151,20 +145,9 @@ var _ = ginkgo.Describe(
 				gomega.Expect(stdout + stderr).To(gomega.ContainSubstring("--recreate"))
 				gomega.Expect(microsandboxCreationTime(ctx, sandbox)).
 					To(gomega.Equal(previousCreation))
-				// #nosec G204 -- fixed command and Devsy-generated sandbox name
-				preserved, err := exec.CommandContext(
-					ctx,
-					"msb",
-					"exec",
-					"--stream",
-					sandbox,
-					"--",
-					"cat",
-					"/root/recreation-preserved.txt",
-				).
-					Output()
+				preserved, err := readRecreationMarker(ctx, sandbox)
 				framework.ExpectNoError(err)
-				gomega.Expect(strings.TrimSpace(string(preserved))).To(gomega.Equal("preserved"))
+				gomega.Expect(preserved).To(gomega.Equal("preserved"))
 				err = f.DevsyUp(ctx, tempDir, "--devcontainer", ".devcontainer.json", "--recreate")
 				framework.ExpectNoError(err)
 				gomega.Expect(microsandboxCreationTime(ctx, sandbox)).
@@ -192,6 +175,48 @@ var _ = ginkgo.Describe(
 		)
 	},
 )
+
+const recreationMarker = "/root/recreation-preserved.txt"
+
+func writeRecreationMarker(ctx context.Context, sandbox string) error {
+	output, err := runFixtureCommand(ctx, time.Minute, nil,
+		"msb", "exec", "--stream", sandbox, "--", "sh", "-c", "echo preserved > "+recreationMarker)
+	if err == nil {
+		return nil
+	}
+	probe, probeErr := readRecreationMarker(ctx, sandbox)
+	if probeErr != nil {
+		return fmt.Errorf("write recreation marker: %w: %s; could not verify write: %w",
+			err, fixtureDiagnostic(nil, output), probeErr)
+	}
+	return fmt.Errorf("write recreation marker: %w: %s; marker content matched: %t",
+		err, fixtureDiagnostic(nil, output), probe == "preserved")
+}
+
+func readRecreationMarker(ctx context.Context, sandbox string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	// #nosec G204 -- fixed command and Devsy-generated sandbox name
+	cmd := exec.CommandContext(
+		ctx,
+		"msb",
+		"exec",
+		"--stream",
+		sandbox,
+		"--",
+		"cat",
+		recreationMarker,
+	)
+	docker.PrepareForGroupCancellation(cmd)
+	cmd.WaitDelay = 5 * time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%w: %s", err, fixtureDiagnostic(nil, stderr.String()))
+	}
+	return strings.TrimSpace(string(output)), nil
+}
 
 func setMicrosandboxExecRemoteEnv(workspace string) {
 	configPath := filepath.Join(workspace, ".devcontainer.json")

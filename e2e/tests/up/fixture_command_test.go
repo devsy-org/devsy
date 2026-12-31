@@ -61,6 +61,23 @@ func TestMicrosandboxEgressIPMasksFoldedCommandError(t *testing.T) {
 	assertFixtureToolFailure(t, err, "egress-tool-fixture")
 }
 
+func TestRecreationMarkerReportsWriteOutcomeOnStreamFailure(t *testing.T) {
+	for _, tc := range []struct{ name, probe, want string }{
+		{"written", "echo notice >&2; echo preserved", "marker content matched: true"},
+		{"unchanged", "echo other", "marker content matched: false"},
+		{"unreachable", "echo unavailable >&2; exit 2", "could not verify write: exit status 2: unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeFixtureTool(t, "msb", "if [ \"$5\" = cat ]; then "+tc.probe+"; exit 0; fi\n"+
+				"printf 'Authorization:\\n Bearer private-marker-fixture\\nexecution stdin closed\\n' >&2\nexit 7\n")
+			err := writeRecreationMarker(t.Context(), "fixture")
+			assertFixtureToolFailure(t, err, "private-marker-fixture")
+			require.ErrorContains(t, err, "execution stdin closed")
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
 func TestRemoteAgentRemovalMasksErrorAndRetainsMissingContainerHandling(t *testing.T) {
 	t.Run("reported failure", func(t *testing.T) {
 		writeFixtureTool(
