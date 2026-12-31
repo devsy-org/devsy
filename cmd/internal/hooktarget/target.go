@@ -42,20 +42,57 @@ func Inspect(ctx context.Context, helper *docker.DockerHelper, id string) (*Targ
 }
 
 func (t *Target) Resolve(merged *config.MergedDevContainerConfig) (*config.Result, error) {
-	for _, value := range merged.RemoteEnv {
-		if value == nil || !strings.Contains(*value, "${containerEnv:") {
-			continue
-		}
-		var resolved map[string]*string
-		if err := config.SubstituteContainerEnv(
-			config.ListToObject(t.env),
-			merged.RemoteEnv,
-			&resolved,
-		); err != nil {
-			return nil, fmt.Errorf("resolve remote environment: %w", err)
+	if needsContainerEnv(merged.RemoteEnv) {
+		resolved, err := t.expand(merged.RemoteEnv)
+		if err != nil {
+			return nil, err
 		}
 		merged.RemoteEnv = resolved
-		break
 	}
 	return &config.Result{ContainerDetails: &t.details, MergedConfig: merged}, nil
+}
+
+func needsContainerEnv(env map[string]*string) bool {
+	for _, value := range env {
+		if value != nil && strings.Contains(*value, "${containerEnv:") {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *Target) expand(env map[string]*string) (map[string]*string, error) {
+	var resolved map[string]*string
+	if err := config.SubstituteContainerEnv(
+		config.ListToObject(t.env),
+		env,
+		&resolved,
+	); err != nil {
+		return nil, fmt.Errorf("resolve remote environment: %w", err)
+	}
+	return resolved, nil
+}
+
+func ApplyOverride(
+	ctx context.Context,
+	helper *docker.DockerHelper,
+	result *config.Result,
+	path string,
+) error {
+	extra, err := config.ParseDevContainerJSONFile(ctx, path)
+	if err != nil {
+		return err
+	}
+	if needsContainerEnv(extra.RemoteEnv) {
+		target, err := Inspect(ctx, helper, result.ContainerDetails.ID)
+		if err != nil {
+			return err
+		}
+		extra.RemoteEnv, err = target.expand(extra.RemoteEnv)
+		if err != nil {
+			return err
+		}
+	}
+	config.MergeExtraRemoteEnvConfig(result.MergedConfig, extra)
+	return nil
 }

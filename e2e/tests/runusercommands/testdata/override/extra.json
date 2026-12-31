@@ -1,0 +1,7 @@
+{
+  "remoteEnv": {
+    "CHOICE": "from:${containerEnv:SOURCE}",
+    "BLANK": "${containerEnv:EMPTY:fallback}",
+    "DEFAULT": "${containerEnv:DEVSY_MISSING_INPUT:fallback}"
+  }
+}

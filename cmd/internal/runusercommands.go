@@ -428,13 +428,7 @@ func (cmd *RunUserCommandsCmd) resolveContainer(
 		return nil, nil, fmt.Errorf("no workspace result found; lifecycle commands unavailable")
 	}
 
-	if err := cmd.applyOverrideConfig(ctx, result.MergedConfig); err != nil {
-		return nil, nil, err
-	}
-
-	envArgs := workspace.BuildLifecycleEnvArgs(result)
-	envArgs = append(envArgs, cmd.buildCLIRemoteEnvArgs()...)
-
+	envArgs := cmd.buildCLIRemoteEnvArgs()
 	params := &workspace.LifecycleExecParams{
 		Ctx: ctx,
 		Helper: &docker.DockerHelper{
@@ -446,6 +440,17 @@ func (cmd *RunUserCommandsCmd) resolveContainer(
 		Workdir:     workspace2.ResolveExecWorkdir(result, client.Workspace()),
 		User:        devcconfig.GetRemoteUser(result),
 	}
+	if cmd.OverrideConfig != "" {
+		if err := hooktarget.ApplyOverride(
+			ctx,
+			params.Helper,
+			result,
+			cmd.OverrideConfig,
+		); err != nil {
+			return nil, nil, fmt.Errorf("apply override config: %w", err)
+		}
+	}
+	params.EnvArgs = append(workspace.BuildLifecycleEnvArgs(result), params.EnvArgs...)
 	return params, result, nil
 }
 
