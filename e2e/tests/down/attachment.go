@@ -2,8 +2,12 @@ package down
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	pkgconfig "github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/random"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -34,6 +38,29 @@ var _ = ginkgo.Describe("Docker attachment lifecycle", ginkgo.Label("down"), fun
 		expectLabelRunning(ctx, ws.owner)
 		framework.ExpectNoError(ws.client.DevsyWorkspaceDelete(ctx, ws.name))
 		expectAttachmentStopped(ctx, ws.owner)
+		expectAttachmentStopped(ctx, ws.peer)
+	}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
+
+	ginkgo.It("does not reattach by name after losing the result", func(ctx context.Context) {
+		ws := newAttachment(ctx)
+		ws.replaceName(ctx)
+		labelDocker(ctx, "stop", ws.peer)
+		dir, err := provider.GetWorkspaceDir(pkgconfig.DefaultContext, ws.name)
+		framework.ExpectNoError(err)
+		result := filepath.Join(dir, provider.WorkspaceResultFile)
+		backup := result + ".saved"
+		framework.ExpectNoError(os.Rename(result, backup))
+		for range 2 {
+			gomega.Expect(ws.client.DevsyUp(ctx, ws.name, noDaemonFlag)).To(gomega.HaveOccurred())
+			expectAttachmentStopped(ctx, ws.peer)
+			expectLabelRunning(ctx, ws.owner)
+			gomega.Expect(result).NotTo(gomega.BeAnExistingFile())
+		}
+		framework.ExpectNoError(os.Rename(backup, result))
+		labelDocker(ctx, "rename", ws.peer, ws.name+"-other")
+		labelDocker(ctx, "rename", ws.owner, ws.name)
+		framework.ExpectNoError(ws.client.DevsyUp(ctx, ws.name, noDaemonFlag))
+		ws.expectStatus(ctx, "Running")
 		expectAttachmentStopped(ctx, ws.peer)
 	}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 

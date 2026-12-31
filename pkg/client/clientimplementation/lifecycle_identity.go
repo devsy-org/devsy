@@ -26,21 +26,20 @@ func loadContainerIdentity(info *provider.AgentWorkspaceInfo, labels []string) e
 	if ws == nil {
 		return nil
 	}
-	attached := localAttachment(ws, info.Agent)
 	result, err := provider.LoadWorkspaceResult(ws.Context, ws.ID)
-	if err != nil {
-		if attached {
+	if localAttachment(ws, info.Agent) {
+		if err != nil {
 			return fmt.Errorf("load attached container result: %w", err)
 		}
+		return bindAttachment(info, result)
+	}
+	if err != nil {
 		log.Debugf("load workspace result: %v", err)
 	}
 	if result == nil {
 		return nil
 	}
 	info.LastDevContainerConfig = result.DevContainerConfigWithPath
-	if attached {
-		return bindAttachment(info, result.ContainerDetails)
-	}
 	if len(labels) > 0 && result.ContainerDetails != nil {
 		bindManagedContainer(info, result.ContainerDetails)
 	}
@@ -53,11 +52,15 @@ func bindManagedContainer(info *provider.AgentWorkspaceInfo, details *devconfig.
 	}
 }
 
-func bindAttachment(info *provider.AgentWorkspaceInfo, details *devconfig.ContainerDetails) error {
-	if details == nil || details.ID == "" {
+func bindAttachment(info *provider.AgentWorkspaceInfo, result *devconfig.Result) error {
+	if result == nil {
+		return agent.ValidateInitialAttachment(info)
+	}
+	if result.ContainerDetails == nil || result.ContainerDetails.ID == "" {
 		return errors.New("workspace has no saved container result; use a new workspace ID")
 	}
-	info.LifecycleContainerID = details.ID
+	info.LastDevContainerConfig = result.DevContainerConfigWithPath
+	info.LifecycleContainerID = result.ContainerDetails.ID
 	return nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/devsy-org/devsy/pkg/config"
@@ -13,6 +14,29 @@ import (
 func IsLocalDockerWorkspace(info *provider.AgentWorkspaceInfo) bool {
 	return info.Agent.IsDockerDriver() && info.Agent.Local == config.BoolTrue &&
 		info.Workspace.Source.Container == ""
+}
+
+func ValidateInitialAttachment(request *provider.AgentWorkspaceInfo) error {
+	ws := request.Workspace
+	dir, err := resolveAgentWorkspaceDir(request.Agent.DataPath, ws.Context, ws.ID, false)
+	if errors.Is(err, ErrFindAgentHomeDir) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("resolve attachment directory: %w", err)
+	}
+	saved, err := ParseAgentWorkspaceInfo(filepath.Join(dir, provider.WorkspaceConfigFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read attachment record: %w", err)
+	}
+	if matchesWorkspace(saved.Workspace, ws) && saved.Workspace.Source.Container != "" &&
+		saved.LastDevContainerConfig != nil {
+		return errors.New("missing Docker attachment result; restore it or use a new workspace ID")
+	}
+	return nil
 }
 
 func ValidateRestartLabels(request *provider.AgentWorkspaceInfo) error {

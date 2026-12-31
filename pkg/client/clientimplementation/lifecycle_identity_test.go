@@ -12,22 +12,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAttachmentNeedsUsableResult(t *testing.T) {
+func attachmentClient(t *testing.T) *workspaceClient {
+	t.Helper()
 	useTempDevsyHome(t, t.TempDir())
 	cfg, err := config.LoadConfig("", "")
 	require.NoError(t, err)
 	ws := &provider.Workspace{
 		ID:      "attached",
+		UID:     "current",
 		Context: cfg.DefaultContext,
 		Source:  provider.WorkspaceSource{Container: "web"},
 	}
 	require.NoError(t, provider.SaveWorkspaceConfig(ws))
 	local := provider.ProviderAgentConfig{Local: config.BoolTrue}
-	client := &workspaceClient{
+	return &workspaceClient{
 		devsyConfig:       cfg,
 		providerConfig:    &provider.ProviderConfig{Name: "docker", Agent: local},
 		providerWorkspace: ws,
 	}
+}
+
+func TestAttachmentNeedsUsableResult(t *testing.T) {
+	client := attachmentClient(t)
+	ws := client.providerWorkspace
 	_, first, err := client.AgentInfo(provider.CLIOptions{})
 	require.NoError(t, err)
 	require.Empty(t, first.LifecycleContainerID)
@@ -47,6 +54,56 @@ func TestAttachmentNeedsUsableResult(t *testing.T) {
 	_, remote, err := client.AgentInfo(provider.CLIOptions{})
 	require.NoError(t, err)
 	require.Empty(t, remote.LifecycleContainerID)
+}
+
+func TestAttachmentWithoutResult(t *testing.T) {
+	client := attachmentClient(t)
+	ws := client.providerWorkspace
+	dir, err := agent.CreateAgentWorkspaceDir("", ws.Context, ws.ID)
+	require.NoError(t, err)
+	saved := &provider.AgentWorkspaceInfo{
+		Origin:    dir,
+		Workspace: ws,
+		Agent:     client.providerConfig.Agent,
+	}
+	checkAttachmentRequests(t, client, "")
+	require.NoError(t, agent.PersistAgentWorkspaceInfo(saved))
+	checkAttachmentRequests(t, client, "")
+	saved.LastDevContainerConfig = &devconfig.DevContainerConfigWithPath{}
+	require.NoError(t, agent.PersistAgentWorkspaceInfo(saved))
+	checkAttachmentRequests(t, client, "missing Docker attachment result")
+	ws.UID = "replacement"
+	checkAttachmentRequests(t, client, "")
+	path := filepath.Join(dir, provider.WorkspaceConfigFile)
+	require.NoError(t, os.WriteFile(path, []byte("{"), 0o600))
+	checkAttachmentRequests(t, client, "read attachment record")
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.Mkdir(path, 0o700))
+	checkAttachmentRequests(t, client, "read attachment record")
+	client.providerConfig.Agent.Local = config.BoolFalse
+	_, info, err := client.AgentInfo(provider.CLIOptions{})
+	require.NoError(t, err)
+	require.Empty(t, info.LifecycleContainerID)
+	_, err = client.agentWorkspaceCommand("stop")
+	require.NoError(t, err)
+}
+
+func checkAttachmentRequests(t *testing.T, client *workspaceClient, wantErr string) {
+	t.Helper()
+	encoded, info, err := client.AgentInfo(provider.CLIOptions{})
+	if wantErr == "" {
+		require.NoError(t, err)
+		require.Empty(t, info.LifecycleContainerID)
+		wantErr = "no saved container result"
+	} else {
+		require.ErrorContains(t, err, wantErr)
+		require.Empty(t, encoded)
+	}
+	for _, operation := range []string{"stop", "delete"} {
+		command, err := client.agentWorkspaceCommand(operation)
+		require.ErrorContains(t, err, wantErr)
+		require.Empty(t, command)
+	}
 }
 
 func TestLifecycleIdentityRejectsUnboundContainers(t *testing.T) {
