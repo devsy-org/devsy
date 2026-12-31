@@ -120,6 +120,38 @@ When Devsy runs on a remote VM, a separate laptop or IDE client needs its own wo
 
 Docker Compose workspaces created before Devsy set `DEVSY_WORKSPACE_ID` in the service lack that variable, and `devsy container info` fails in them. Recreate the workspace to fix this.
 
+### Use a project that lives only on a server
+
+If the checkout and `.devcontainer` folder already live on a Linux server, run Devsy on that server. You need SSH access, the Devsy CLI and permission to use Docker there. No Git remote or local checkout is needed. A local folder passed to a client-side SSH provider would instead be copied from the client.
+
+First sign in with `ssh dev-box`. On the server, add the Docker provider once with `devsy provider add docker` if it is not already installed. Then run:
+
+```sh
+cd ~/workspaces/api
+devsy config plan .
+devsy workspace up . --id api --provider docker --ide none
+devsy workspace ssh api --no-start
+```
+
+Review the startup plan before trusting the project. With the default Docker bind mount, edits to project files appear in the server checkout. An editor on your laptop still needs a connection to the server. The `api.devsy` alias created on the server is not a laptop DNS name.
+
+To reconnect from the laptop while the workspace is running:
+
+```sh
+ssh -t dev-box 'devsy workspace ssh api --no-start'
+```
+
+### Reach two apps that use the same port
+
+If both workspaces serve HTTP on port 3000, give each a different local port. Run these on the computer where you want to open the browser, in separate terminals with access to both Devsy workspaces:
+
+```sh
+devsy workspace ssh api-main --no-start -L 127.0.0.1:3101:127.0.0.1:3000
+devsy workspace ssh api-fix --no-start -L 127.0.0.1:3102:127.0.0.1:3000
+```
+
+Open `http://127.0.0.1:3101` for `api-main` and `http://127.0.0.1:3102` for `api-fix`. Keep the commands running. Stop each with Ctrl+C. The tunnels carry TCP traffic. They do not add HTTPS certificates or change a login provider's registered callback URL.
+
 ### Lost connections
 
 An SSH session survives a lost connection, such as a network change or a sleeping laptop.

@@ -23,7 +23,13 @@ Then [open an issue](https://github.com/devsy-org/devsy/issues) and attach the f
 devsy workspace events WORKSPACE_NAME --timings
 ```
 
-This lists the steps of the latest operation with their states and durations.
+Run this immediately after `workspace up`. It shows the latest operation. A parent step includes its indented steps, so adding all the rows counts some time twice. For scripts, add `--result-format json` and read `run.durationMillis` and `run.steps`.
+
+- If you stopped a workspace and the configuration hasn't changed, run `devsy workspace up WORKSPACE_NAME` to reuse it. You don't need `--recreate` to restart it.
+- If `building_image` takes most of a new workspace's time, consider a [prebuild](../automate-and-build/prebuild-a-workspace.mdx). Check the log for `using prebuilt image`. A new workspace can still take longer than a restart, especially when the image has to be downloaded.
+- If `running_lifecycle_hook` takes most of the time, inspect `devsy workspace logs WORKSPACE_NAME --source setup`. An image alone won't skip a project command that runs on every start.
+
+When comparing runs, use the same project revision and provider. Check the same command in each workspace: some hooks can finish after `up` returns.
 
 ## The CLI log
 
