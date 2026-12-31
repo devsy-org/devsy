@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/devsy-org/devsy/internal/agent"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -18,7 +17,7 @@ func resolveExecContainer(
 	extraLabels []string,
 ) (*devcconfig.ContainerDetails, *devcconfig.Result, error) {
 	if docker, ok := runtime.(*DockerRuntime); ok && docker.localAgentDataPath != nil {
-		labels, err := readExecIdentity(workspace, *docker.localAgentDataPath)
+		labels, err := agent.ReadWorkspaceIDLabels(workspace, *docker.localAgentDataPath)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -36,28 +35,6 @@ func resolveExecContainer(
 		return nil, nil, err
 	}
 	return container, LoadExecResult(workspace, container), nil
-}
-
-func readExecIdentity(workspace *provider.Workspace, agentDir string) ([]string, error) {
-	info, err := agent.ReadExistingAgentWorkspaceInfo(agentDir, workspace.Context, workspace.ID)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, agent.ErrFindAgentHomeDir) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read workspace identity: %w", err)
-	}
-	labels := info.ExecIDLabels
-	if len(labels) > 0 && !matchesAgentExecWorkspace(info.Workspace, workspace) {
-		return nil, errors.New(
-			"saved agent identity does not match the workspace; run workspace up first",
-		)
-	}
-	return labels, nil
-}
-
-func matchesAgentExecWorkspace(saved, current *provider.Workspace) bool {
-	return saved != nil && saved.UID == current.UID &&
-		saved.ID == current.ID && saved.Context == current.Context
 }
 
 func (r *DockerRuntime) findCustomExecContainer(
@@ -87,7 +64,7 @@ func (r *DockerRuntime) findCustomExecContainer(
 	if container.ID != id {
 		return nil, errors.New("workspace container does not match the saved container ID")
 	}
-	if err := requireExecLabels(container, identity, extraLabels); err != nil {
+	if err := devcconfig.RequireContainerLabels(container, identity, extraLabels); err != nil {
 		return nil, err
 	}
 	result.ContainerDetails = container

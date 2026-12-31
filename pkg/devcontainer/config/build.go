@@ -29,6 +29,18 @@ func GetIDLabels(id string, idLabels []string) []string {
 	return GetDockerLabelForID(id)
 }
 
+func RequireContainerLabels(container *ContainerDetails, groups ...[]string) error {
+	for _, labels := range groups {
+		for _, label := range labels {
+			key, value, ok := strings.Cut(label, "=")
+			if actual, found := container.Config.Labels[key]; !ok || !found || actual != value {
+				return fmt.Errorf("workspace container does not match label %q", key)
+			}
+		}
+	}
+	return nil
+}
+
 func ValidateIDLabels(labels []string) error {
 	for _, label := range labels {
 		k, _, ok := strings.Cut(label, "=")

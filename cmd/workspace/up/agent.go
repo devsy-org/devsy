@@ -228,6 +228,9 @@ func (cmd *UpCmd) devsyUpMachineSSH(
 	if err != nil {
 		return nil, fmt.Errorf("get agent info: %w", err)
 	}
+	if err := agent.ValidateRestartLabels(wInfo); err != nil {
+		return nil, err
+	}
 
 	sshTunnelCmd := shellescape.Quote(client.AgentPath()) + " internal ssh-server --stdio"
 	sshTunnelCmd += log.ForwardFlagString()
