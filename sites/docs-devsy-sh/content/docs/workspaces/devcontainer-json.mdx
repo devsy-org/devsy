@@ -282,6 +282,8 @@ On local Docker, `workspace status`, `workspace stop` and `workspace delete` use
 
 If Docker can't remove the container, fix the Docker error and retry `workspace delete`. If the saved identity no longer matches, check `docker ps -a` and inspect the container before running `workspace up` again with the original labels. `workspace delete --force` can still forget the workspace when Docker cleanup fails. Check Docker before assuming the service is gone.
 
+`workspace ssh` uses the same saved container when you start a local Docker workspace with custom labels. It can resume that container unless you pass `--no-start`. If the container is missing, SSH won't create a replacement. Check `docker ps -a` before running `workspace up` with the original `--id-label` options.
+
 The top-level `containerLabels` and `labels` fields in devcontainer.json are ignored. External providers reject `runArgs` rather than translate them into request labels.
 
 On local Docker, `devsy workspace exec` and `devsy internal run-user-commands --workspace-folder` use the workspace's saved identity. You can omit `--id-label` after startup. Any labels you supply must also match that container. To target another container, use `--container-id` explicitly instead of passing its labels with a workspace name.
