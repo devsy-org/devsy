@@ -177,7 +177,7 @@ async function verify(event: SubmitEvent) {
             <p id="bundle-privacy" class="text-muted-foreground">Git history, logs and images may be private. Check the bundle before sharing it.</p>
             <Button type="button" variant="outline" aria-describedby="bundle-privacy" disabled={saving || picking} onclick={saveBundle}>{saving ? "Saving…" : "Save private bundle"}</Button>
             {#if bundlePath}<p role="status" class="break-all">Saved private bundle to {bundlePath}</p>{/if}
-            {#if bundleError}<p role="alert" class="text-destructive">Could not save the bundle. Verify the delivery again and choose a new file.</p>{/if}
+            {#if bundleError}<p role="alert" class="text-destructive">Could not save the bundle. Verify the delivery again and choose a new file. A shallow clone needs git fetch --unshallow first.</p>{/if}
           {/if}
         </div>
       {/if}
