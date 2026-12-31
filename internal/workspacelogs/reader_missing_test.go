@@ -83,6 +83,7 @@ func (f missingHistory) checkPages(t *testing.T, req ReadRequest) {
 			assert.False(t, seen[rec.ProducerID][rec.Sequence])
 			seen[rec.ProducerID][rec.Sequence] = true
 			if rec.Condition == ConditionRetentionGap {
+				assert.Equal(t, 1, otherRecords, "a stalled producer must not interrupt refresh")
 				gaps++
 				assert.Equal(t, f.producer, rec.ProducerID)
 			}
@@ -103,6 +104,65 @@ func (f missingHistory) checkPages(t *testing.T, req ReadRequest) {
 	assert.Empty(t, again.Records)
 	assert.False(t, again.Complete)
 	assert.False(t, again.HasMore)
+}
+
+func TestReadRecoversActiveTailOnNextPoll(t *testing.T) {
+	s, _ := newTestStore(t)
+	run := newRun(t, s, uidA)
+	first, second := newProducer(t, s, run), newProducer(t, s, run)
+	seq := newSeq(run, first)
+	mustAppend(t, s, seq.invocation(NewID(), hookCreate, InvocationFailed), seq.terminal(true))
+	dir, err := s.producerDir(run, first)
+	require.NoError(t, err)
+	require.NoError(t, os.Rename(dir, dir+".offline"))
+	page, err := s.Read(ReadRequest{RunID: run})
+	require.NoError(t, err)
+	require.True(t, page.Active)
+	require.Empty(t, page.Records)
+
+	require.NoError(t, os.Rename(dir+".offline", dir))
+	mustAppend(t, s, newSeq(run, second).terminal(true))
+	final, err := s.Read(ReadRequest{RunID: run, After: page.NextCursor})
+	require.NoError(t, err)
+	require.True(t, final.Complete)
+	require.Len(t, final.Records, 3)
+	assert.Equal(t, InvocationFailed, final.Records[0].State)
+}
+
+func TestReadParentClosedChildWithoutRecords(t *testing.T) {
+	s, _ := newTestStore(t)
+	run := newRun(t, s, uidA)
+	parent := newSeq(run, newProducer(t, s, run))
+	child := parent.rec(Record{
+		Kind: KindProducer, ProducerState: ProducerTerminal, ChildProducerID: NewID(),
+	})
+	mustAppend(t, s, child, parent.terminal(true))
+	page, err := s.Read(ReadRequest{RunID: run})
+	require.NoError(t, err)
+	assert.True(t, page.Complete)
+	assert.Len(t, page.Records, 2)
+}
+
+func TestReadMissingLegacyTerminalProducer(t *testing.T) {
+	s, _ := newTestStore(t)
+	run := newRun(t, s, uidA)
+	pid := newProducer(t, s, run)
+	mustAppend(t, s, newSeq(run, pid).terminal(true))
+	require.NoError(t, s.SetCommandState(run, CommandSucceeded))
+	m, err := s.Manifest(run)
+	require.NoError(t, err)
+	m.Producers[0].AppliedSeq = 0
+	dir, err := s.runDir(run)
+	require.NoError(t, err)
+	require.NoError(t, s.writeManifest(dir, m))
+	before, err := s.Verdict(t.Context(), run)
+	require.NoError(t, err)
+	require.True(t, before.Passed)
+	require.NoError(t, os.Rename(filepath.Join(dir, producersDir), filepath.Join(dir, "offline")))
+	after, err := s.Verdict(t.Context(), run)
+	require.NoError(t, err)
+	assert.False(t, after.Passed)
+	assert.False(t, after.Complete)
 }
 
 func TestReadEmptyAndLegacyProducerHistory(t *testing.T) {

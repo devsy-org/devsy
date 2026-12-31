@@ -65,7 +65,7 @@ func (s *Store) Read(req ReadRequest) (*ReadResponse, error) {
 	pg := newPage(limit, maxBytes-envelopeReserve, plan.cur.Pos)
 	pg.gaps = plan.cur.Gaps
 	for _, p := range plan.m.Producers {
-		if err := s.readProducer(plan.m.RunID, p, plan.f, pg); err != nil {
+		if err := s.readProducer(plan.m.RunID, p.ProducerID, plan.f, pg); err != nil {
 			return nil, err
 		}
 		if pg.full {
@@ -73,6 +73,9 @@ func (s *Store) Read(req ReadRequest) (*ReadResponse, error) {
 		}
 	}
 
+	if !pg.full && !plan.m.Active() {
+		pg.recordMissingTails(plan.m)
+	}
 	return s.response(plan.m, plan.f, pg)
 }
 
@@ -298,17 +301,10 @@ func scanFrom(path string, first, from uint64, fn func(*Record) bool) (bool, err
 	return stopped, err
 }
 
-func (s *Store) readProducer(runID string, producer ProducerRef, f *filter, pg *page) error {
-	id := producer.ProducerID
-	err := s.eachRecord(runID, id, pg.pos[id]+1, func(rec *Record) bool {
-		return pg.consume(runID, id, rec, f)
+func (s *Store) readProducer(runID, producerID string, f *filter, pg *page) error {
+	return s.eachRecord(runID, producerID, pg.pos[producerID]+1, func(rec *Record) bool {
+		return pg.consume(runID, producerID, rec, f)
 	})
-	if err != nil || pg.full || pg.pos[id] >= producer.AppliedSeq {
-		return err
-	}
-	pg.recordGap(runID, id, producer.AppliedSeq)
-
-	return nil
 }
 
 // page accumulates records for one response.
@@ -341,6 +337,21 @@ func (p *page) add(rec *Record) bool {
 	p.records = append(p.records, *rec)
 
 	return true
+}
+
+func (p *page) recordMissingTails(m *RunManifest) {
+	for _, producer := range m.Producers {
+		through := producer.AppliedSeq
+		if producer.Sealed {
+			through = max(through, 1)
+		}
+		if p.pos[producer.ProducerID] < through {
+			p.recordGap(m.RunID, producer.ProducerID, through)
+			if p.full {
+				return
+			}
+		}
+	}
 }
 
 func (p *page) recordGap(runID, producerID string, through uint64) {
