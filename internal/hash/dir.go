@@ -37,9 +37,8 @@ func DirectoryHash(srcPath string, excludePatterns, includeFiles []string) (stri
 }
 
 func hashEntries(srcPath string, files []string) (string, error) {
-	modes := sha256.New()
+	metadata := sha256.New()
 	var encoded [4]byte
-	hasRegularFile := false
 	contents, err := dirhash.Hash1(files, func(name string) (io.ReadCloser, error) {
 		entry := filepath.Join(srcPath, filepath.FromSlash(name))
 		info, err := os.Lstat(entry)
@@ -47,28 +46,34 @@ func hashEntries(srcPath string, files []string) (string, error) {
 			return nil, err
 		}
 		mode := info.Mode()
-		var permissions uint32
+		kind := mode.Type()
 		if mode.IsRegular() {
-			hasRegularFile = true
-			permissions = 1 + uint32(mode.Perm())
+			kind = 1 + mode.Perm()
 		}
-		binary.BigEndian.PutUint32(encoded[:], permissions)
-		_, _ = modes.Write(encoded[:])
-		return openEntry(srcPath, entry, mode)
+		binary.BigEndian.PutUint32(encoded[:], uint32(kind))
+		_, _ = metadata.Write(encoded[:])
+		return openEntry(srcPath, entry, mode, metadata)
 	})
-	if err != nil || !hasRegularFile {
+	if err != nil || len(files) == 0 {
 		return contents, err
 	}
-	return fmt.Sprintf("%s:perm1:%x", contents, modes.Sum(nil)), nil
+	return fmt.Sprintf("%s:tree1:%x", contents, metadata.Sum(nil)), nil
 }
 
-func openEntry(srcPath, entry string, mode os.FileMode) (io.ReadCloser, error) {
-	if mode&os.ModeSymlink != 0 && !isRegularFileInside(srcPath, entry) {
+func openEntry(srcPath, entry string, mode os.FileMode, metadata io.Writer) (io.ReadCloser, error) {
+	if mode.IsDir() {
+		return io.NopCloser(strings.NewReader("")), nil
+	}
+	if mode&os.ModeSymlink != 0 {
 		target, err := os.Readlink(entry)
 		if err != nil {
 			return nil, err
 		}
-		return io.NopCloser(strings.NewReader("symlink:" + filepath.ToSlash(target))), nil
+		_, _ = io.WriteString(metadata, target)
+		_, _ = metadata.Write([]byte{0})
+		if !isRegularFileInside(srcPath, entry) {
+			return io.NopCloser(strings.NewReader("")), nil
+		}
 	}
 	// #nosec G304 - file path is constructed from validated srcPath and filtered file list
 	return os.Open(entry)
@@ -232,7 +237,14 @@ func (w *fileWalker) shouldIncludeFile(relFilePath string) bool {
 }
 
 func (w *fileWalker) visitDirectory(dir string) error {
-	if dir == "." || w.shouldIncludeFile(dir) || w.couldIncludeDescendant(dir) {
+	if dir == "." {
+		return nil
+	}
+	if w.shouldIncludeFile(dir) {
+		*w.retFiles = append(*w.retFiles, dir)
+		return nil
+	}
+	if w.couldIncludeDescendant(dir) {
 		return nil
 	}
 	return filepath.SkipDir
@@ -291,6 +303,9 @@ func (w *fileWalker) handleDirectorySkip(relFilePath string) error {
 	if !w.pm.Exclusions() {
 		return filepath.SkipDir
 	}
+	if !w.shouldIncludeFile(relFilePath) && !w.couldIncludeDescendant(relFilePath) {
+		return filepath.SkipDir
+	}
 
 	dirSlash := relFilePath + "/"
 	for _, pat := range w.pm.Patterns() {
@@ -298,13 +313,16 @@ func (w *fileWalker) handleDirectorySkip(relFilePath string) error {
 			continue
 		}
 
-		pattern := filepath.ToSlash(pat.String())
-		wildcard := strings.IndexAny(pattern, `*?[\`)
-		if strings.HasPrefix(pattern, dirSlash) ||
-			(wildcard >= 0 && strings.HasPrefix(dirSlash, pattern[:wildcard])) {
-			return w.visitDirectory(relFilePath)
+		if couldRestoreBelow(filepath.ToSlash(pat.String()), dirSlash) {
+			return nil
 		}
 	}
 
 	return filepath.SkipDir
+}
+
+func couldRestoreBelow(pattern, dirSlash string) bool {
+	wildcard := strings.IndexAny(pattern, `*?[\`)
+	return strings.HasPrefix(pattern, dirSlash) ||
+		(wildcard >= 0 && strings.HasPrefix(dirSlash, pattern[:wildcard]))
 }

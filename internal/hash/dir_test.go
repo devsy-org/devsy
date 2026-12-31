@@ -303,18 +303,21 @@ func (s *HashTestSuite) TestDirectoryHash_PrunesUnreadableUnselectedDirectories(
 		name     string
 		include  string
 		selected string
+		changed  string
 		excludes []string
 	}{
 		{
 			name:     "root manifest with negated ignore",
 			include:  includeFilePackageJSON,
 			selected: includeFilePackageJSON,
+			changed:  includeFilePackageJSON,
 			excludes: []string{excludeDirNodeModules, "!" + keepFile},
 		},
 		{
 			name:     "nested bracket glob",
+			changed:  nestedFile,
 			include:  includeNestedBracket,
-			selected: nestedFile,
+			selected: "apps/api/src",
 		},
 	}
 	for _, tc := range cases {
@@ -325,7 +328,7 @@ func (s *HashTestSuite) TestDirectoryHash_PrunesUnreadableUnselectedDirectories(
 			s.Require().NoError(err)
 			s.Equal(want, got)
 
-			s.createFile(tc.selected, "changed")
+			s.createFile(tc.changed, "changed")
 			changed, err := DirectoryHash(s.tempDir, tc.excludes, []string{tc.include})
 			s.Require().NoError(err)
 			s.NotEqual(got, changed)
@@ -406,7 +409,7 @@ func (s *HashTestSuite) TestDirectoryHash_IncludeClassesAndEscapesAcrossSeparato
 	const selected = "apps/a/pi/src/main.go"
 	s.createFile(selected, "selected")
 	s.createFile("apps/api/src/main.go", "not selected")
-	want, err := DirectoryHash(s.tempDir, nil, []string{selected})
+	want, err := DirectoryHash(s.tempDir, nil, []string{"apps/a/pi/src"})
 	s.Require().NoError(err)
 
 	patterns := []string{"apps/a[/]pi/src", "*/a[/]pi/src"}

@@ -252,6 +252,73 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"should rebuild image when a copied symlink is retargeted or an empty directory is added",
+			func(ctx context.Context) {
+				if runtime.GOOS != osLinux {
+					ginkgo.Skip("requires Linux Docker")
+				}
+
+				tempDir, err := setupWorkspace(
+					"tests/up/testdata/docker-dockerfile-buildcontext",
+					initialDir,
+					f,
+				)
+				framework.ExpectNoError(err)
+
+				scriptsDir := filepath.Join(tempDir, "scripts")
+				const firstTarget, secondTarget = "first", "second"
+				contents := []byte("same contents\n")
+				for _, target := range []string{firstTarget, secondTarget} {
+					file := filepath.Join(scriptsDir, target)
+					framework.ExpectNoError(os.WriteFile(file, contents, 0o600))
+				}
+				link := filepath.Join(scriptsDir, "current")
+				framework.ExpectNoError(os.Symlink(firstTarget, link))
+				framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+
+				workspace, err := f.FindWorkspace(ctx, tempDir)
+				framework.ExpectNoError(err)
+				labels := []string{
+					fmt.Sprintf("%s=%s", pkgconfig.DevcontainerIDLabel, workspace.UID),
+				}
+				checkScripts := func(wantTarget, directoryCheck string) {
+					ginkgo.GinkgoHelper()
+					container, err := dockerHelper.FindDevContainer(ctx, labels)
+					framework.ExpectNoError(err)
+					var stderr bytes.Buffer
+					err = dockerHelper.Run(ctx, []string{
+						compatibilityExecCommand, container.ID, "sh", "-xc",
+						`test "$(readlink /scripts/current)" = "$1" && ` + directoryCheck,
+						"check-scripts", wantTarget,
+					}, docker.Streams{Stderr: &stderr})
+					framework.ExpectNoError(err, "checking /scripts: %s", stderr.String())
+				}
+
+				const directoryAbsent = "test ! -e /scripts/empty"
+				checkScripts(firstTarget, directoryAbsent)
+
+				ginkgo.By("Retargeting the copied symlink to an equal file")
+				framework.ExpectNoError(os.Remove(link))
+				framework.ExpectNoError(os.Symlink(secondTarget, link))
+				framework.ExpectNoError(
+					f.DevsyUp(ctx, tempDir, debugFlag, names.Flag(names.Recreate)),
+				)
+				checkScripts(secondTarget, directoryAbsent)
+
+				ginkgo.By("Adding an empty directory without changing the symlink")
+				framework.ExpectNoError(os.Mkdir(filepath.Join(scriptsDir, "empty"), 0o750))
+				framework.ExpectNoError(
+					f.DevsyUp(ctx, tempDir, debugFlag, names.Flag(names.Recreate)),
+				)
+				checkScripts(
+					secondTarget,
+					`test "$(find /scripts/empty -type d -empty)" = /scripts/empty`,
+				)
+			},
+			ginkgo.SpecTimeout(framework.TimeoutShort()),
+		)
+
+		ginkgo.It(
 			"should not rebuild image for changes in files mentioned in .dockerignore",
 			func(ctx context.Context) {
 				tempDir, err := setupWorkspace(
