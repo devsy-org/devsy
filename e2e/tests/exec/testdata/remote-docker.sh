@@ -15,9 +15,21 @@ if [ -e "$trace" ]; then
     state=$NEXT_STATE
 fi
 
-if [ "$1" = inspect ] && [ "$(cat "$trace")" = ps ]; then
-    state=running
-fi
+case "$state" in
+    before-injection)
+        state=running
+        if [ "$(grep -c '^inspect$' "$trace")" -ge 2 ]; then state=exited; fi
+        ;;
+    after-injection)
+        state=running
+        if grep -q '^exec$' "$trace"; then state=exited; fi
+        ;;
+    *)
+        if [ "$1" = inspect ] && [ "$(cat "$trace")" = ps ]; then
+            state=running
+        fi
+        ;;
+esac
 printf '%s\n' "$1" >>"$trace"
 
 case "$1" in
