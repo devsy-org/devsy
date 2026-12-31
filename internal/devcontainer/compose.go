@@ -305,20 +305,40 @@ func (r *runner) findComposeContainerForUp(
 	ctx context.Context,
 	params *composeContainerParams,
 ) (*config.ContainerDetails, error) {
-	project := params.project.Name
-	helper := params.composeHelper.Docker
-	ids, err := helper.FindContainer(ctx, []string{pkgconfig.ComposeProjectLabel + "=" + project})
+	containers, err := composeProjectContainers(
+		ctx,
+		params.composeHelper.Docker,
+		params.project.Name,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("find compose project containers: %w", err)
-	}
-	var containers []config.ContainerDetails
-	if len(ids) != 0 {
-		containers, err = helper.InspectContainers(ctx, ids)
-		if err != nil {
-			return nil, fmt.Errorf("inspect compose project containers: %w", err)
-		}
+		return nil, err
 	}
 	return r.selectComposeContainer(containers, params)
+}
+
+func composeProjectContainers(
+	ctx context.Context,
+	helper *docker.DockerHelper,
+	project string,
+) ([]config.ContainerDetails, error) {
+	filter := "label=" + pkgconfig.ComposeProjectLabel + "=" + project
+	args := []string{"ps", "-q", "-a", "--no-trunc", "--filter", filter}
+	var out strings.Builder
+	if err := helper.Run(ctx, args, docker.Streams{Stdout: &out}); err != nil {
+		return nil, fmt.Errorf("find compose project containers: %w", err)
+	}
+	ids := strings.Fields(out.String())
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	containers, err := helper.InspectContainers(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("inspect compose project containers: %w", err)
+	}
+	if len(containers) != len(ids) {
+		return nil, fmt.Errorf("incomplete compose project inspection for %s", project)
+	}
+	return containers, nil
 }
 
 // prepareComposeOptions rejects a reuse the container cannot honor and returns

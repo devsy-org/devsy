@@ -12,6 +12,7 @@ import (
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/docker/docker/api/types/container"
 	"github.com/onsi/ginkgo/v2"
@@ -30,6 +31,11 @@ func writeComposeCollisionWorkspace(project, service string) string {
 	framework.ExpectNoError(
 		os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(devcontainer), 0o600),
 	)
+	writeComposeCollisionFile(dir, "compose.yaml", project)
+	return dir
+}
+
+func writeComposeCollisionFile(dir, filename, project string) {
 	composeFile := fmt.Sprintf(`name: %s
 services:
   app:
@@ -46,9 +52,8 @@ services:
     command: sleep infinity
 `, project)
 	framework.ExpectNoError(
-		os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(composeFile), 0o600),
+		os.WriteFile(filepath.Join(dir, filename), []byte(composeFile), 0o600),
 	)
-	return dir
 }
 
 func (tc *testContext) verifyMixedComposeProject(ctx context.Context) {
@@ -67,9 +72,19 @@ func (tc *testContext) verifyMixedComposeProject(ctx context.Context) {
 	peer := tc.addComposePeer(ctx, dir, foreign)
 	gomega.Expect(peer.Config.Labels[pkgconfig.ComposeProjectLabel]).To(gomega.Equal(project))
 
+	const replacementFile = "replacement.yaml"
+	writeComposeCollisionFile(dir, replacementFile, project+"-replacement")
+	overlayPath := filepath.Join(dir, "recreate.json")
+	overlay := fmt.Sprintf(`{"dockerComposeFile":[%q]}`, replacementFile)
+	framework.ExpectNoError(os.WriteFile(overlayPath, []byte(overlay), 0o600))
+
 	for _, args := range [][]string{
 		{cmdWorkspace, "stop", ownerID},
 		{cmdWorkspace, "delete", ownerID, "--remove-volumes"},
+		{
+			cmdWorkspace, "up", "--trust", flagIDE, ideNone, dir, names.Flag(names.ID), ownerID,
+			names.Flag(names.Recreate), names.Flag(names.DevContainerOverlay), overlayPath,
+		},
 	} {
 		out, stderr, err := tc.f.ExecCommandCapture(ctx, args)
 		gomega.Expect(err).To(gomega.HaveOccurred())

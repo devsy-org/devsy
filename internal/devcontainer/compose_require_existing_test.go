@@ -34,6 +34,54 @@ esac`)
 	return &docker.DockerHelper{DockerCommand: script.Command}
 }
 
+func TestFindComposeContainerForUpRequiresCompleteInventory(t *testing.T) {
+	inspected := marshalConfigValue(t, []config.ContainerDetails{{
+		ID: requireExistingContainerID,
+	}})
+	for _, tc := range []struct {
+		name   string
+		script string
+	}{
+		{
+			name: "filtered listing failure",
+			script: `case " $* " in
+  *" --filter label="*) exit 48 ;;
+  *" ps "*) exit 0 ;;
+  *) exit 48 ;;
+esac`,
+		},
+		{
+			name: "inspection failure",
+			script: `case " $* " in
+  *" --filter label="*) printf '%s\n' '` + requireExistingContainerID + `' ;;
+  *" inspect "*) exit 48 ;;
+  *) exit 48 ;;
+esac`,
+		},
+		{
+			name: "incomplete inspection",
+			script: `case " $* " in
+  *" --filter label="*) printf '%s\n' 'first-container' 'second-container' ;;
+  *" inspect "*) printf '%s' '` + inspected + `' ;;
+  *) exit 48 ;;
+esac`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newTestRunner(&mockDriver{})
+			dockerScript := composeScript(t, tc.script)
+			helper := &compose.ComposeHelper{
+				Docker: &docker.DockerHelper{DockerCommand: dockerScript.Command},
+			}
+			params := composeLookupParams(helper, UpOptions{})
+
+			_, err := r.findComposeContainerForUp(t.Context(), params)
+
+			require.Error(t, err)
+		})
+	}
+}
+
 func ensureComposeWithFixture(
 	t *testing.T,
 	status config.ContainerStatus,

@@ -113,22 +113,36 @@ func (r *runner) selectComposeContainer(
 	containers []config.ContainerDetails,
 	params *composeContainerParams,
 ) (*config.ContainerDetails, error) {
+	if err := r.verifyComposeUpMembers(containers, params.runParams.options); err != nil {
+		return nil, err
+	}
+	service := params.runParams.parsedConfig.Config.Service
 	var selected *config.ContainerDetails
+	for i := range containers {
+		details := &containers[i]
+		if details.State.Status != config.ContainerStatusRemoving &&
+			details.Config.Labels[pkgconfig.ComposeServiceLabel] == service {
+			selected = details
+			break
+		}
+	}
+	return selected, nil
+}
+
+func (r *runner) verifyComposeUpMembers(
+	containers []config.ContainerDetails,
+	options UpOptions,
+) error {
 	for i := range containers {
 		details := &containers[i]
 		if details.State.Status == config.ContainerStatusRemoving {
 			continue
 		}
-		labels := details.Config.Labels
-		if err := r.verifyExistingComposeOwner(labels, params.runParams.options); err != nil {
-			return nil, err
-		}
-		service := labels[pkgconfig.ComposeServiceLabel]
-		if selected == nil && service == params.runParams.parsedConfig.Config.Service {
-			selected = details
+		if err := r.verifyExistingComposeOwner(details.Config.Labels, options); err != nil {
+			return err
 		}
 	}
-	return selected, nil
+	return nil
 }
 
 func (r *runner) verifyExistingComposeOwner(labels map[string]string, options UpOptions) error {

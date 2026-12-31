@@ -64,7 +64,7 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
-			"protects an existing mixed Compose project during stop, delete and SSH restart",
+			"protects an existing mixed Compose project during stop, delete, recreation and SSH restart",
 			func(ctx context.Context) { tc.verifyMixedComposeProject(ctx) },
 			ginkgo.SpecTimeout(framework.TimeoutLong()),
 		)
