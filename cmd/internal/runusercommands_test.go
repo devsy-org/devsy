@@ -1,6 +1,8 @@
 package cmdinternal
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -89,6 +91,39 @@ func TestNewRunUserCommandsCmd_DockerPathFlag(t *testing.T) {
 	f := cmd.Flags().Lookup(names.DockerPath)
 	require.NotNil(t, f)
 	assert.Equal(t, "", f.DefValue)
+}
+
+func TestRunUserCommandsCmd_ReplayConfig(t *testing.T) {
+	workspaceDir := t.TempDir()
+	profiles := t.TempDir()
+	absolute := filepath.Join(profiles, "my profile.json")
+	write := func(path, content string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	write(filepath.Join(profiles, "base.json"), `{"remoteUser":"inherited"}`)
+	write(absolute, `{"extends":"./base.json"}`)
+	write(filepath.Join(workspaceDir, "custom.json"), `{"remoteUser":"relative"}`)
+	write(filepath.Join(workspaceDir, ".devcontainer.json"), `{"remoteUser":"discovered"}`)
+
+	for _, tc := range []struct{ folder, config, user string }{
+		{"", absolute, "inherited"},
+		{workspaceDir, absolute, "inherited"},
+		{workspaceDir, "custom.json", "relative"},
+		{workspaceDir, "", "discovered"},
+	} {
+		cmd := RunUserCommandsCmd{WorkspaceFolder: tc.folder, Config: tc.config}
+		result, err := cmd.loadContainerIDConfig(t.Context(), nil)
+		require.NoError(t, err)
+		assert.Equal(t, tc.user, result.MergedConfig.RemoteUser)
+	}
+
+	cmd := RunUserCommandsCmd{
+		WorkspaceFolder: workspaceDir,
+		Config:          filepath.Join(profiles, "missing.json"),
+	}
+	_, err := cmd.loadContainerIDConfig(t.Context(), nil)
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestNewRunUserCommandsCmd_ConfigFlag(t *testing.T) {

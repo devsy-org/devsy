@@ -155,6 +155,8 @@ A `postStartCommand` that asks for input needs an attached terminal. Add `--inte
 
 If your script replays setup with `devsy internal run-user-commands --skip-non-blocking-commands`, `"waitFor": "initializeCommand"` stops it before any container hooks. Initialization runs on the host and is not repeated. Remove the flag to replay the container hooks.
 
+To replay setup in an existing container, use `devsy internal run-user-commands --container-id ID --config /path/to/devcontainer.json`. This path is on the machine running the CLI. A relative path starts in `--workspace-folder` if supplied, or in the current directory otherwise.
+
 ## When a lifecycle command fails
 
 With Devsy 1.33.0 or later, `onCreateCommand`, `updateContentCommand`, `postCreateCommand`, and `postStartCommand` count as done only after they succeed. If one fails or is interrupted, the next `devsy workspace up` runs it again, so write these commands to be safe to run twice. An interrupted command that is still running in the container is waited for first.
