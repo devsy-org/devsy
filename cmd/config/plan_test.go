@@ -84,6 +84,61 @@ func TestStartupPlanTextBoundaries(t *testing.T) {
 	}
 }
 
+func TestStartupPlanAttachBoundary(t *testing.T) {
+	const attach = `{"waitFor":"postAttachCommand","postStartCommand":"start","postAttachCommand":"attach"}`
+	for _, tc := range []struct{ name, root, parent string }{
+		{"direct", attach, ""},
+		{"inherited", `{"extends":"./base.json"}`, attach},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(
+				t,
+				os.WriteFile(filepath.Join(dir, ".devcontainer.json"), []byte(tc.root), 0o600),
+			)
+			if tc.parent != "" {
+				require.NoError(
+					t,
+					os.WriteFile(filepath.Join(dir, "base.json"), []byte(tc.parent), 0o600),
+				)
+			}
+
+			text := renderAttachPlan(t, dir, "text")
+			require.Contains(t, string(text), "waitFor: postStartCommand\n"+
+				"Before connection: postStartCommand (container)\n"+
+				"After connection: postAttachCommand (container)\n")
+
+			var plan StartupPlan
+			require.NoError(t, json.Unmarshal(renderAttachPlan(t, dir, "json"), &plan))
+			require.Equal(t, "postStartCommand", plan.WaitFor)
+			require.Subset(t, plan.Lifecycle, []planStep{
+				{
+					Name:             "postStartCommand",
+					Location:         "container",
+					Declared:         true,
+					BeforeConnection: true,
+				},
+				{
+					Name:             "postAttachCommand",
+					Location:         "container",
+					Declared:         true,
+					BeforeConnection: false,
+				},
+			})
+		})
+	}
+}
+
+func renderAttachPlan(t *testing.T, dir, format string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	c := newPlanCmd(&flags.GlobalFlags{ResultFormat: format})
+	c.SetOut(&out)
+	c.SetArgs([]string{dir})
+	require.NoError(t, c.Execute())
+	return out.Bytes()
+}
+
 func TestPlanFolderInputs(t *testing.T) {
 	const missing = "missing"
 	const emptyFolder = "nonempty folder"
@@ -118,9 +173,14 @@ func TestStartupPlanAllCapabilitiesAndHostBoundary(t *testing.T) {
 	require.False(t, plan.Lifecycle[1].BeforeConnection)
 }
 
+func TestStartupPlanRejectsUnknownBoundary(t *testing.T) {
+	_, err := loadStartupPlan(t, `{"waitFor":"unknownCommand"}`)
+	require.EqualError(t, err, "invalid waitFor")
+}
+
 func TestStartupPlanRejectsUnsafeInputs(t *testing.T) {
 	for _, input := range []string{
-		`{"extends":"ghcr.io/a/b"}`, `{"extends":"${localEnv:SECRET}"}`, `{"waitFor":"secret"}`,
+		`{"extends":"ghcr.io/a/b"}`, `{"extends":"${localEnv:SECRET}"}`,
 		`{"hostRequirements":{"memory":"private"}}`, `{ invalid }`,
 	} {
 		_, err := loadStartupPlan(t, input)

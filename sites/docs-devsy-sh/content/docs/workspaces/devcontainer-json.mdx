@@ -61,7 +61,9 @@ Run `devsy config plan ./my-project` to preview the declared source, host requir
 
 The plan reads the selected configuration and any local files it inherits through `extends`. Each path is relative to the file that declares it and must stay inside the workspace, including through symlinks. Parents are merged left to right, then the child overrides them using Devsy's usual inheritance rules. The plan rejects remote references, absolute paths, variable references in `extends`, and cycles. It reads at most 32 configuration files, including the selected file.
 
-The text preview groups declared hooks before or after connection according to the exact `waitFor` boundary and identifies host and container hooks. An empty group means no hooks were declared there, not that setup ran successfully. Requirements that were not declared are omitted.
+The preview groups declared hooks before or after connection and identifies host and container hooks. An empty group means no hooks were declared there, not that setup ran successfully. Requirements that were not declared are omitted.
+
+`postAttachCommand` runs in the background. If a configuration sets `waitFor` to `postAttachCommand`, the preview reports `postStartCommand` as the last phase that blocks connection. Put required work in `postStartCommand` and set `"waitFor": "postStartCommand"` to wait for it.
 
 The plan does not run hooks, fetch images, contact providers, resolve variables or read secrets. It omits command and environment values and mount paths. Features, image metadata, Compose files, runtime arguments and provider behavior can add requirements or access that the plan cannot describe. The plan flags some of these as other access, but is not a complete security assessment.
 

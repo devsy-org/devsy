@@ -18,6 +18,7 @@ const (
 	includeMergedConfiguration = "--include-merged-configuration"
 	configFlag                 = "--config"
 	jsonFormat                 = "json"
+	textFormat                 = "text"
 	planCmd                    = "plan"
 	resultFormat               = "--result-format"
 )
@@ -44,7 +45,7 @@ var _ = ginkgo.Describe("config plan command", ginkgo.Label("config-read"), func
 		)
 		framework.ExpectNoError(err)
 		framework.ExpectNoError(os.WriteFile(filepath.Join(dir, "custom.json"), content, 0o600))
-		for _, format := range []string{jsonFormat, "text"} {
+		for _, format := range []string{jsonFormat, textFormat} {
 			positional, positionalErr, err := f.ExecCommandCapture(
 				ctx,
 				[]string{
@@ -109,7 +110,7 @@ var _ = ginkgo.Describe("config plan command", ginkgo.Label("config-read"), func
 			)
 			stdout, stderr, err := f.ExecCommandCapture(
 				ctx,
-				[]string{cmdConfig, planCmd, dir, resultFormat, "text"},
+				[]string{cmdConfig, planCmd, dir, resultFormat, textFormat},
 			)
 			framework.ExpectNoError(err)
 			gomega.Expect(stdout).To(gomega.ContainSubstring("Host requirements: CPUs: 2"))
