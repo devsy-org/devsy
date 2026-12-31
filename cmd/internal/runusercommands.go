@@ -324,6 +324,19 @@ func (cmd *RunUserCommandsCmd) runWithContainerID(ctx context.Context) error {
 	return nil
 }
 
+func (cmd *RunUserCommandsCmd) parseReplayConfig(
+	ctx context.Context,
+) (*devcconfig.DevContainerConfig, error) {
+	if filepath.IsAbs(cmd.Config) {
+		return devcconfig.ParseDevContainerJSONFile(ctx, cmd.Config)
+	}
+	folder := cmd.WorkspaceFolder
+	if folder == "" {
+		folder = "."
+	}
+	return devcconfig.ParseDevContainerJSON(ctx, folder, cmd.Config)
+}
+
 func (cmd *RunUserCommandsCmd) resolveDockerPath() string {
 	if cmd.DockerPath != "" {
 		return cmd.DockerPath
@@ -354,19 +367,6 @@ func (cmd *RunUserCommandsCmd) inspectRunningContainer(
 		return nil, errors.New(errMsg)
 	}
 	return containerDetails, nil
-}
-
-func (cmd *RunUserCommandsCmd) parseReplayConfig(
-	ctx context.Context,
-) (*devcconfig.DevContainerConfig, error) {
-	if filepath.IsAbs(cmd.Config) {
-		return devcconfig.ParseDevContainerJSONFile(ctx, cmd.Config)
-	}
-	folder := cmd.WorkspaceFolder
-	if folder == "" {
-		folder = "."
-	}
-	return devcconfig.ParseDevContainerJSON(ctx, folder, cmd.Config)
 }
 
 func (cmd *RunUserCommandsCmd) loadContainerIDConfig(

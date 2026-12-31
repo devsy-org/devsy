@@ -113,16 +113,17 @@ func TestRunUserCommandsCmd_ReplayConfig(t *testing.T) {
 		{workspaceDir, "", "discovered"},
 	} {
 		cmd := RunUserCommandsCmd{WorkspaceFolder: tc.folder, Config: tc.config}
-		result, err := cmd.loadContainerIDConfig(t.Context(), nil)
+		result, err := cmd.parseReplayConfig(t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, tc.user, result.MergedConfig.RemoteUser)
+		require.NotNil(t, result)
+		assert.Equal(t, tc.user, result.RemoteUser)
 	}
 
 	cmd := RunUserCommandsCmd{
 		WorkspaceFolder: workspaceDir,
 		Config:          filepath.Join(profiles, "missing.json"),
 	}
-	_, err := cmd.loadContainerIDConfig(t.Context(), nil)
+	_, err := cmd.parseReplayConfig(t.Context())
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
