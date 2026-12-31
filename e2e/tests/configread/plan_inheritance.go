@@ -76,6 +76,36 @@ var _ = ginkgo.Describe(
 			short,
 		)
 
+		ginkgo.It(
+			"previews an inherited post-attach hook after connection",
+			func(ctx context.Context) {
+				writePlanFixture(dir, planRootFile, `{"extends":"./base.json"}`)
+				writePlanFixture(dir, planBaseFile, `{
+			"waitFor": "postAttachCommand",
+			"postStartCommand": "`+planMarker+`",
+			"postAttachCommand": "`+planMarker+`"
+		}`)
+
+				plan, err := f.ExecCommandJSON(ctx, startupPlanArgs(dir))
+				framework.ExpectNoError(err)
+				gomega.Expect(plan).To(gomega.HaveKeyWithValue("waitFor", "postStartCommand"))
+				gomega.Expect(plan["lifecycle"]).To(gomega.ContainElements(
+					declaredPlanHook("postStartCommand", true),
+					declaredPlanHook("postAttachCommand", false),
+				))
+
+				stdout, _, err := f.ExecCommandCapture(
+					ctx,
+					[]string{cmdConfig, planCmd, dir, resultFormat, textFormat},
+				)
+				framework.ExpectNoError(err)
+				gomega.Expect(stdout).To(gomega.ContainSubstring("waitFor: postStartCommand\n" +
+					"Before connection: postStartCommand (container)\n" +
+					"After connection: postAttachCommand (container)\n"))
+			},
+			short,
+		)
+
 		ginkgo.It("applies a shared local base once in plan and read", func(ctx context.Context) {
 			writePlanFixture(dir, planRootFile, `{"extends":["one.json","two.json"]}`)
 			writePlanFixture(dir, planBaseFile, `{"privileged":true,"image":"example"}`)

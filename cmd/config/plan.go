@@ -286,6 +286,9 @@ func planLifecycle(p *StartupPlan, cfg *devcconfig.DevContainerConfig) error {
 	if cfg.WaitFor != "" {
 		p.WaitFor = cfg.WaitFor
 	}
+	if p.WaitFor == string(setup.PhasePostAttach) {
+		p.WaitFor = string(setup.PhasePostStart)
+	}
 	phases := []setup.LifecyclePhase{
 		setup.PhaseInitializeCommand, setup.PhaseOnCreate, setup.PhaseUpdateContent,
 		setup.PhasePostCreate, setup.PhasePostStart, setup.PhasePostAttach,
