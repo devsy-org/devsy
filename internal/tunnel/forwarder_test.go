@@ -19,7 +19,7 @@ func TestNewPortAttributeResolver_ExactPort(t *testing.T) {
 	}
 	resolver := NewPortAttributeResolver(attrs, nil)
 
-	got := resolver("3000")
+	got := resolver("3000", "")
 	assert.Equal(t, "Web UI", got.Label)
 	assert.Equal(t, config2.ProtocolHTTPS, got.Protocol)
 }
@@ -30,7 +30,7 @@ func TestNewPortAttributeResolver_RangePort(t *testing.T) {
 	}
 	resolver := NewPortAttributeResolver(attrs, nil)
 
-	got := resolver("8085")
+	got := resolver("8085", "")
 	assert.Equal(t, "Dev servers", got.Label)
 }
 
@@ -38,7 +38,7 @@ func TestNewPortAttributeResolver_FallbackToOther(t *testing.T) {
 	fallback := &config2.PortAttribute{OnAutoForward: config2.AutoForwardIgnore}
 	resolver := NewPortAttributeResolver(nil, fallback)
 
-	got := resolver("9999")
+	got := resolver("9999", "")
 	assert.Equal(t, config2.AutoForwardIgnore, got.OnAutoForward)
 	assert.False(t, got.ShouldAutoForward())
 }
@@ -49,22 +49,43 @@ func TestNewPortAttributeResolver_InvalidPort(t *testing.T) {
 	}
 	resolver := NewPortAttributeResolver(attrs, nil)
 
-	got := resolver("notaport")
+	got := resolver("notaport", "")
 	assert.Equal(t, config2.PortAttribute{}, got)
 }
 
+func TestDiscoveredPortRulePrecedence(t *testing.T) {
+	const pattern = `/api[.]js$`
+	const service = "db:5432"
+	resolve := NewPortAttributeResolver(map[string]config2.PortAttribute{
+		"3000":      {Label: "exact"},
+		"3100-3199": {Label: "range"},
+		`^32..$`:    {Label: "numeric"},
+		"[":         {Label: "invalid"},
+		service:     {Label: "explicit service"},
+		pattern:     {Label: "api", Protocol: config2.ProtocolHTTPS},
+	}, &config2.PortAttribute{OnAutoForward: config2.AutoForwardIgnore})
+	assert.Equal(t, "exact", resolve("3000", pattern).Label)
+	assert.Equal(t, "range", resolve("3123", pattern).Label)
+	assert.Equal(t, "numeric", resolve("3210", pattern).Label)
+	assert.Equal(t, "api", resolve("4000", pattern).Label)
+	assert.Equal(t, config2.ProtocolHTTPS, resolve("4000", pattern).Protocol)
+	for _, key := range []string{"", "unknown", "3000", "3100-3199", "[", service} {
+		assert.False(t, resolve("4000", key).ShouldAutoForward(), key)
+	}
+}
+
 func TestForwarder_SkipsIgnoredPort(t *testing.T) {
-	resolver := func(_ string) config2.PortAttribute {
+	resolver := func(string, string) config2.PortAttribute {
 		return config2.PortAttribute{OnAutoForward: config2.AutoForwardIgnore}
 	}
 	f := &forwarder{resolver: resolver}
-	attr := f.resolveAttr("3000")
+	attr := f.resolveAttr("3000", "")
 	assert.False(t, attr.ShouldAutoForward())
 }
 
 func TestForwarder_ResolveAttr_NilResolver(t *testing.T) {
 	f := &forwarder{}
-	attr := f.resolveAttr("3000")
+	attr := f.resolveAttr("3000", "")
 	assert.Equal(t, config2.PortAttribute{}, attr)
 	assert.True(t, attr.ShouldAutoForward())
 }
@@ -74,7 +95,7 @@ func TestForwarder_RequireLocalPort_Available(t *testing.T) {
 		"3000": {RequireLocalPort: true, Label: "App"},
 	}
 	resolver := NewPortAttributeResolver(attrs, nil)
-	got := resolver("3000")
+	got := resolver("3000", "")
 	assert.True(t, got.RequireLocalPort)
 	assert.Equal(t, "App", got.Label)
 }
@@ -84,7 +105,7 @@ func TestForwarder_Protocol_HTTPS(t *testing.T) {
 		"443": {Protocol: config2.ProtocolHTTPS},
 	}
 	resolver := NewPortAttributeResolver(attrs, nil)
-	got := resolver("443")
+	got := resolver("443", "")
 	assert.Equal(t, config2.ProtocolHTTPS, got.Protocol)
 }
 
@@ -92,7 +113,7 @@ func TestForwarderRetriesOccupiedPortBeforeOpeningBrowser(t *testing.T) {
 	opened := withFakeOpener(t)
 	blocker := holdForwardPort(t)
 	port := loopbackPort(blocker)
-	f := newForwarder(nil, nil, func(string) config2.PortAttribute {
+	f := newForwarder(nil, nil, func(string, string) config2.PortAttribute {
 		return config2.PortAttribute{OnAutoForward: config2.AutoForwardOpenBrowserOnce}
 	})
 	t.Cleanup(f.close)
@@ -119,7 +140,7 @@ func TestForwarderRetriesOccupiedPortBeforeOpeningBrowser(t *testing.T) {
 
 func TestForwarder_Forward_NotifyAction_DoesNotTriggerOpen(t *testing.T) {
 	opened := withFakeOpener(t)
-	resolver := func(_ string) config2.PortAttribute {
+	resolver := func(string, string) config2.PortAttribute {
 		return config2.PortAttribute{OnAutoForward: config2.AutoForwardNotify}
 	}
 	f := newForwarder(nil, nil, resolver)

@@ -203,6 +203,14 @@ With the SSH provider, the variable in `${localEnv:NAME}` must reach the remote 
 
 For each `portsAttributes` key, the last declaration replaces the entire object. For example, setting a `label` for `8080` replaces the image's protocol for `8080` too. Include `protocol` in your entry to retain it. Other port keys stay unchanged. `otherPortsAttributes` is also replaced as one object. Workspace overlays take precedence over project and image declarations.
 
+## Match a service that chooses its own port
+
+For a TCP listener discovered in a Linux workspace, a `portsAttributes` regular expression can match the command that owns the socket. For example, `"/server[.]js( |$)": {"label": "API", "onAutoForward": "silent"}` matches `node /work/server.js --port 3000`. Use Go regular expressions. Devsy joins the arguments with spaces inside the workspace and sends only the matching rule key to the client.
+
+Exact ports, ranges and expressions matching the decimal port number take precedence, in that order. If several command patterns match, the first key in alphabetical order wins. If Devsy cannot read the command or no pattern matches, it uses `otherPortsAttributes`. This does not change explicit `forwardPorts` entries.
+
+Update both the CLI and workspace helper for process matching. Review existing expressions before reconnecting: a rule that previously did nothing can now hide a service or open a browser. Use a port number or range when working with older versions.
+
 ## Reserved labels
 
 Devsy owns the following labels in the explicit label maps it sends to drivers and external providers:

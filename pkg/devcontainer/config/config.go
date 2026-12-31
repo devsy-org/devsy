@@ -489,27 +489,16 @@ const (
 	ProtocolHTTPS              = "https"
 )
 
-// ResolvePortAttribute checks portsAttributes in spec precedence order.
-// It tries the exact port key first, then a range key such as "8080-8090",
-// then any other key treated as a regex tested against the port number's
-// decimal string, and finally falls back to fallback. When multiple range or
-// regex keys match the same port, the lexicographically smallest key
-// wins.
 func ResolvePortAttribute(
 	port int,
 	portsAttrs map[string]PortAttribute,
 	fallback *PortAttribute,
 ) PortAttribute {
-	if portsAttrs != nil {
-		portStr := strconv.Itoa(port)
-		if attr, ok := portsAttrs[portStr]; ok {
+	if len(portsAttrs) != 0 {
+		if attr, ok := portsAttrs[strconv.Itoa(port)]; ok {
 			return attr
 		}
-		keys := sortedPortAttrKeys(portsAttrs)
-		if attr, ok := findPortRangeMatch(keys, portsAttrs, port); ok {
-			return attr
-		}
-		if attr, ok := findPortRegexMatch(keys, portsAttrs, portStr); ok {
+		if attr, ok := NewPortRules(portsAttrs, fallback).Number(port); ok {
 			return attr
 		}
 	}
@@ -541,22 +530,6 @@ func findPortRangeMatch(
 	return PortAttribute{}, false
 }
 
-func findPortRegexMatch(
-	keys []string,
-	portsAttrs map[string]PortAttribute,
-	portStr string,
-) (PortAttribute, bool) {
-	for _, key := range keys {
-		if exactOrRangeKeyPattern.MatchString(key) {
-			continue
-		}
-		if matchPortRegex(key, portStr) {
-			return portsAttrs[key], true
-		}
-	}
-	return PortAttribute{}, false
-}
-
 // ShouldAutoForward returns true if the port attribute allows auto-forwarding.
 func (p PortAttribute) ShouldAutoForward() bool {
 	return p.OnAutoForward != AutoForwardIgnore
@@ -578,9 +551,6 @@ func (p PortAttribute) IsOpenOnceAction() bool {
 	return p.OnAutoForward == AutoForwardOpenBrowserOnce
 }
 
-// exactOrRangeKeyPattern matches portsAttributes keys that are an exact
-// port number or a "lo-hi" range per the dev container spec's
-// patternProperties grammar.
 var exactOrRangeKeyPattern = regexp.MustCompile(`^\d+(-\d+)?$`)
 
 func matchPortRange(key string, port int) bool {
@@ -597,14 +567,6 @@ func matchPortRange(key string, port int) bool {
 		return false
 	}
 	return port >= lo && port <= hi
-}
-
-func matchPortRegex(key, portStr string) bool {
-	re, err := regexp.Compile(key)
-	if err != nil {
-		return false
-	}
-	return re.MatchString(portStr)
 }
 
 type DevsyCustomizations struct {

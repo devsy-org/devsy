@@ -16,6 +16,8 @@ import (
 	"github.com/onsi/gomega/gbytes"
 )
 
+const cmdWorkspaceExec = "exec"
+
 func expectPortRespondsPong(port int, msg string) {
 	address := net.JoinHostPort("localhost", strconv.Itoa(port))
 	gomega.Eventually(func() string {
@@ -186,6 +188,78 @@ var _ = ginkgo.Describe("devsy portsAttributes e2e",
 					notifyPort,
 					"Port 9502 (otherPortsAttributes onAutoForward=notify) should be forwarded",
 				)
+			},
+		)
+
+		ginkgo.It(
+			"matches discovered listeners against command patterns",
+			ginkgo.SpecTimeout(framework.TimeoutShort()),
+			func(ctx context.Context) {
+				framework.SkipOnWindows("skipping on windows")
+
+				tempDir := framework.CopyTestdata("tests/ssh/testdata/ports-attributes", initialDir)
+				f := framework.NewDefaultFramework(initialDir + "/bin")
+				_ = f.DevsyProviderAdd(ctx, "docker")
+				framework.ExpectNoError(f.DevsyProviderUse(ctx, "docker"))
+				ginkgo.DeferCleanup(func(cleanupCtx context.Context) {
+					_ = f.DevsyWorkspaceDelete(cleanupCtx, tempDir)
+				})
+				framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+
+				allowedPort := 9504
+				ignoredPort := 9505
+				serverCtx, serverCancel := context.WithCancel(ctx)
+				defer serverCancel()
+				var wg sync.WaitGroup
+				for _, server := range []struct {
+					port   int
+					marker string
+				}{{allowedPort, "allowed-command-marker"}, {ignoredPort, "ignored-command-marker"}} {
+					args := []string{
+						cmdWorkspace, cmdWorkspaceExec, tempDir, "--", "go", "run", "server.go",
+						strconv.Itoa(server.port), server.marker,
+					}
+					wg.Go(func() { _ = f.ExecCommandStdout(serverCtx, args) })
+				}
+				ginkgo.DeferCleanup(func() {
+					serverCancel()
+					wg.Wait()
+				})
+
+				for _, port := range []int{allowedPort, ignoredPort} {
+					probe := "cat </dev/tcp/localhost/" + strconv.Itoa(port)
+					gomega.Eventually(func() (string, error) {
+						return f.ExecCommandOutput(ctx, []string{
+							cmdWorkspace, cmdWorkspaceExec, tempDir, "--", "bash", "-c", probe,
+						})
+					}, 60*time.Second, time.Second).Should(gomega.Equal("PONG\n"))
+				}
+
+				// #nosec G204 -- test command with controlled arguments
+				tunnelCmd := exec.CommandContext(
+					serverCtx,
+					f.DevsyBinDir+"/"+f.DevsyBinName,
+					"internal", "browser-tunnel", "--workspace", tempDir,
+					"--forward-ports", "--user", "vscode", "--log-level=info",
+				)
+				tunnelOutput := gbytes.NewBuffer()
+				tunnelCmd.Stdout, tunnelCmd.Stderr = tunnelOutput, tunnelOutput
+				framework.ExpectNoError(tunnelCmd.Start())
+				wg.Go(func() { _ = tunnelCmd.Wait() })
+
+				gomega.Eventually(tunnelOutput, 30*time.Second, 100*time.Millisecond).
+					Should(gbytes.Say("Start port-forwarding on port 9504 .*AllowedMarkerService"))
+				expectPortRespondsPong(allowedPort, "command-matched listener should be forwarded")
+
+				ignoredAddr := net.JoinHostPort("localhost", strconv.Itoa(ignoredPort))
+				gomega.Consistently(func() bool {
+					conn, err := net.DialTimeout("tcp", ignoredAddr, time.Second)
+					if err != nil {
+						return false
+					}
+					_ = conn.Close()
+					return true
+				}, 5*time.Second, time.Second).Should(gomega.BeFalse())
 			},
 		)
 
