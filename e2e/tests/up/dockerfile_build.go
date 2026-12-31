@@ -211,6 +211,51 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.DescribeTable(
+			"refreshes copied Git metadata",
+			func(ctx context.Context, recipe string) {
+				dir, err := setupWorkspace(
+					"tests/up/testdata/docker-dockerfile-buildcontext", initialDir, f,
+				)
+				framework.ExpectNoError(err)
+				content := "FROM ghcr.io/devsy-org/test-images/base:ubuntu\n" + recipe + "\n"
+				framework.ExpectNoError(
+					os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(content), 0o600),
+				)
+				gitDir := filepath.Join(dir, ".git")
+				framework.ExpectNoError(os.Mkdir(gitDir, 0o750))
+				for _, branch := range []string{"first", "second"} {
+					head := "ref: refs/heads/" + branch + "\n"
+					framework.ExpectNoError(
+						os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte(head), 0o600),
+					)
+					framework.ExpectNoError(f.DevsyUpRecreate(ctx, dir))
+					workspace, err := f.FindWorkspace(ctx, dir)
+					framework.ExpectNoError(err)
+					labels := []string{pkgconfig.DevcontainerIDLabel + "=" + workspace.UID}
+					container, err := dockerHelper.FindDevContainer(ctx, labels)
+					framework.ExpectNoError(err)
+					var out bytes.Buffer
+					args := []string{
+						compatibilityExecCommand, container.ID, imageCat, "/app/.git/HEAD",
+					}
+					streams := docker.Streams{Stdout: &out, Stderr: ginkgo.GinkgoWriter}
+					framework.ExpectNoError(dockerHelper.Run(ctx, args, streams))
+					gomega.Expect(out.String()).To(gomega.Equal(head))
+				}
+			},
+			ginkgo.Entry(
+				"Git metadata from the context",
+				"COPY . /app/",
+				ginkgo.SpecTimeout(framework.TimeoutLong()),
+			),
+			ginkgo.Entry(
+				"Git metadata through an argument",
+				"ARG SRC=.git/HEAD\nCOPY $SRC /app/.git/HEAD",
+				ginkgo.SpecTimeout(framework.TimeoutLong()),
+			),
+		)
+
+		ginkgo.DescribeTable(
 			"rebuilds after edits to local COPY and ADD sources",
 			func(ctx context.Context, inputs localBuildInputs) {
 				manifest, metadata := inputs.manifest, inputs.metadata
