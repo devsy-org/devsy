@@ -231,14 +231,21 @@ func (w *fileWalker) visitDirectory(dir string) error {
 }
 
 func (w *fileWalker) couldIncludeDescendant(dir string) bool {
-	for _, pattern := range w.includeFiles {
-		if strings.ContainsAny(pattern, `[\`) {
+	return slices.ContainsFunc(w.includeFiles, func(pattern string) bool {
+		return couldMatchBelow(pattern, dir)
+	})
+}
+
+func couldMatchBelow(pattern, dir string) bool {
+	if i := strings.IndexAny(pattern, `[\`); i >= 0 {
+		pattern = path.Dir(pattern[:i])
+		if matchesPathOrParent(pattern, dir) {
 			return true
 		}
-		for prefix := path.Dir(pattern); prefix != "." && prefix != "/"; prefix = path.Dir(prefix) {
-			if matched, _ := path.Match(prefix, dir); matched || prefix == dir {
-				return true
-			}
+	}
+	for prefix := path.Dir(pattern); prefix != "." && prefix != "/"; prefix = path.Dir(prefix) {
+		if matched, _ := path.Match(prefix, dir); matched || prefix == dir {
+			return true
 		}
 	}
 	return false
@@ -285,7 +292,7 @@ func (w *fileWalker) handleDirectorySkip(relFilePath string) error {
 		}
 
 		if strings.HasPrefix(pat.String()+"/", dirSlash) {
-			return nil
+			return w.visitDirectory(relFilePath)
 		}
 	}
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,6 +21,7 @@ const (
 	includeDirSrc             = "src"
 	includeFilePackageJSON    = "package.json"
 	includeNameTest           = "test"
+	includeNestedBracket      = "apps/[aw]pi/src"
 	excludeFileScriptsInstall = "scripts/install.sh"
 )
 
@@ -289,13 +291,88 @@ func (s *HashTestSuite) TestDirectoryHash_IncludePatterns() {
 	}
 }
 
+func (s *HashTestSuite) TestDirectoryHash_PrunesUnreadableUnselectedDirectories() {
+	const nestedFile = "apps/api/src/main.go"
+	const keepFile = excludeDirNodeModules + "/keep.txt"
+	s.createFile(includeFilePackageJSON, "manifest")
+	s.createFile(nestedFile, "nested")
+	s.createFile(keepFile, "dependency")
+	s.makeDirectoryUnreadable(excludeDirNodeModules)
+
+	cases := []struct {
+		name     string
+		include  string
+		selected string
+		excludes []string
+	}{
+		{
+			name:     "root manifest with negated ignore",
+			include:  includeFilePackageJSON,
+			selected: includeFilePackageJSON,
+			excludes: []string{excludeDirNodeModules, "!" + keepFile},
+		},
+		{
+			name:     "nested bracket glob",
+			include:  includeNestedBracket,
+			selected: nestedFile,
+		},
+	}
+	for _, tc := range cases {
+		s.Run(tc.name, func() {
+			want, err := DirectoryHash(s.tempDir, nil, []string{tc.selected})
+			s.Require().NoError(err)
+			got, err := DirectoryHash(s.tempDir, tc.excludes, []string{tc.include})
+			s.Require().NoError(err)
+			s.Equal(want, got)
+
+			s.createFile(tc.selected, "changed")
+			changed, err := DirectoryHash(s.tempDir, tc.excludes, []string{tc.include})
+			s.Require().NoError(err)
+			s.NotEqual(got, changed)
+		})
+	}
+}
+
+func (s *HashTestSuite) TestDirectoryHash_NegatedIgnoreKeepsSelectedDescendants() {
+	const keepFile = "apps/api/src/keep.txt"
+	s.createFile(keepFile, "selected")
+	s.createFile("apps/api/src/drop.txt", "ignored")
+	s.createFile("apps/wpi/src/other.txt", "ignored")
+	want, err := DirectoryHash(s.tempDir, nil, []string{keepFile})
+	s.Require().NoError(err)
+
+	for _, includes := range [][]string{nil, {"."}, {includeNestedBracket}} {
+		got, err := DirectoryHash(s.tempDir, []string{"apps", "!" + keepFile}, includes)
+		s.Require().NoError(err)
+		s.Equal(want, got, includes)
+	}
+}
+
+func (s *HashTestSuite) TestDirectoryHash_IncludeClassesAndEscapesAcrossSeparators() {
+	const selected = "apps/a/pi/src/main.go"
+	s.createFile(selected, "selected")
+	s.createFile("apps/api/src/main.go", "not selected")
+	want, err := DirectoryHash(s.tempDir, nil, []string{selected})
+	s.Require().NoError(err)
+
+	patterns := []string{"apps/a[/]pi/src", "*/a[/]pi/src"}
+	if runtime.GOOS != "windows" {
+		patterns = append(patterns, `apps/a\/pi/src`)
+	}
+	for _, pattern := range patterns {
+		got, err := DirectoryHash(s.tempDir, nil, []string{pattern})
+		s.Require().NoError(err)
+		s.Equal(want, got, pattern)
+	}
+}
+
 func (s *HashTestSuite) TestDirectoryHash_NestedIncludesKeepSelectedSubtrees() {
 	s.createFile("apps/api/src/main.go", "initial")
 	s.createFile("apps/api/src/vendor/dependency.go", "vendored")
 	s.createFile("apps/web/main.go", "other")
 	s.createSymlink("shared", "apps/api/src")
 	excludes := []string{"**/vendor"}
-	for _, include := range []string{"apps/*/src", "a?ps/api/src/*.go", "apps/[aw]pi/src", "shared"} {
+	for _, include := range []string{"apps/*/src", "a?ps/api/src/*.go", includeNestedBracket, "shared"} {
 		before, err := DirectoryHash(s.tempDir, excludes, []string{include})
 		s.Require().NoError(err)
 		s.createFile("apps/api/src/main.go", "selected by "+include)
@@ -495,6 +572,21 @@ func (s *HashTestSuite) TestDirectoryHash_RealWorldScenario_GoProject() {
 	hash3, err := DirectoryHash(s.tempDir, []string{excludeDirVendor, excludePatternTest}, nil)
 	require.NoError(s.T(), err)
 	assert.NotEqual(s.T(), hash1, hash3)
+}
+
+func (s *HashTestSuite) makeDirectoryUnreadable(relPath string) {
+	t := s.T()
+	t.Helper()
+	dir := filepath.Join(s.tempDir, relPath)
+	info, err := os.Stat(dir)
+	require.NoError(t, err)
+	require.NoError(t, os.Chmod(dir, 0))
+	t.Cleanup(func() { require.NoError(t, os.Chmod(dir, info.Mode().Perm())) })
+	_, err = os.ReadDir(dir)
+	if err == nil {
+		t.Skip("directory remains readable after chmod")
+	}
+	require.ErrorIs(t, err, os.ErrPermission)
 }
 
 func (s *HashTestSuite) createFile(relPath, content string) {
