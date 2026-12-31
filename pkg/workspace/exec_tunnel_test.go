@@ -81,14 +81,25 @@ func (s *tunnelExecSuite) TestRoutesAgentRuntimesWithoutLocalExecutable() {
 			s.ErrorContains(err, "cannot override")
 		})
 	}
-	for _, local := range []types.StrBool{"", types.StrBool(config.BoolTrue)} {
+	c := &tunnelWorkspaceClient{
+		workspace: &provider.Workspace{},
+		info:      provider.ProviderAgentConfig{Local: types.StrBool(config.BoolTrue)},
+	}
+	resolved, err := NewWorkspaceRuntime(&config.Config{}, c, "")
+	s.Require().NoError(err)
+	s.IsType(&DockerRuntime{}, resolved)
+}
+
+func (s *tunnelExecSuite) TestRoutesRemoteDockerHostsThroughTheAgent() {
+	for _, driver := range []string{"", provider.DockerDriver} {
 		c := &tunnelWorkspaceClient{
-			workspace: &provider.Workspace{},
-			info:      provider.ProviderAgentConfig{Local: local},
+			workspace: &provider.Workspace{ID: "remote-host"},
+			info:      provider.ProviderAgentConfig{Driver: driver},
 		}
 		resolved, err := NewWorkspaceRuntime(&config.Config{}, c, "")
 		s.Require().NoError(err)
-		s.IsType(&DockerRuntime{}, resolved)
+		s.Require().IsType(&tunnelRuntime{}, resolved)
+		s.False(resolved.(*tunnelRuntime).requireExisting)
 	}
 }
 
