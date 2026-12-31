@@ -188,6 +188,15 @@ describe("private evidence bundle", () => {
     ])
   })
 
+  it("identifies a shallow clone without forwarding the CLI diagnostic", async () => {
+    const { verify, bundle, runStreaming } = setup(JSON.stringify(record), 0)
+    await verify(exactRequest)
+    runStreaming.mockImplementationOnce(async (_args, _onLine, onExit) => {
+      onExit(1, { code: "bundle_shallow_clone", message: "private detail" })
+    })
+    await expect(bundle()).resolves.toEqual({ status: "shallow" })
+  })
+
   it("does not start the CLI after canceling or replacing the verification during the dialog", async () => {
     const { verify, bundle, runStreaming } = setup(JSON.stringify(record), 0)
     await verify(exactRequest)

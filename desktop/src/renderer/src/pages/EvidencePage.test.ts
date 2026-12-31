@@ -105,6 +105,52 @@ describe("evidence page", () => {
     expect(screen.queryByText("Evidence matches · Delivered")).toBeNull()
   })
 
+  it("only suggests fetching history for a shallow repository", async () => {
+    mocks.pick.mockResolvedValue("/repo")
+    mocks.discover.mockResolvedValue({ goalIds: [] })
+    mocks.verify.mockResolvedValue({
+      status: "delivered",
+      outcome: "delivered",
+      problems: [],
+    })
+    mocks.bundle
+      .mockResolvedValueOnce({ status: "shallow" })
+      .mockRejectedValueOnce(new Error("file exists"))
+      .mockResolvedValueOnce({ status: "canceled" })
+    render(EvidencePage)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Choose repository" }),
+    )
+    await screen.findByText("/repo")
+    await fireEvent.input(screen.getByLabelText("Goal ID"), {
+      target: { value: "goal" },
+    })
+    await fireEvent.input(
+      screen.getByLabelText("Required full commit (optional)"),
+      {
+        target: { value: "a".repeat(40) },
+      },
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Verify evidence" }),
+    )
+    const save = await screen.findByRole("button", {
+      name: "Save private bundle",
+    })
+    await fireEvent.click(save)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "git fetch --unshallow",
+    )
+    await fireEvent.click(save)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "choose a new file",
+    )
+    expect(screen.queryByText(/unshallow/)).toBeNull()
+    await fireEvent.click(save)
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   it("does not show a late save result after editing and re-verifying", async () => {
     mocks.pick.mockResolvedValue("/repo")
     mocks.discover.mockResolvedValue({ goalIds: [] })

@@ -3,6 +3,7 @@ import { devNull } from "node:os"
 import { dirname, isAbsolute, normalize } from "node:path"
 import { promisify } from "node:util"
 import { dialog, ipcMain, type WebFrameMain } from "electron"
+import type { CLIError } from "../../shared/cli-error.js"
 import {
   type EvidenceBundleResult,
   type EvidenceDiscovery,
@@ -83,7 +84,7 @@ interface Verification {
 function runEvidenceCommand<T>(
   cli: IpcDependencies["cli"],
   args: string[],
-  parse: (stdout: string, code: number) => T,
+  parse: (stdout: string, code: number, error?: CLIError) => T,
 ): Promise<T> {
   const { promise, resolve, reject } = Promise.withResolvers<T>()
   const lines: string[] = []
@@ -93,9 +94,9 @@ function runEvidenceCommand<T>(
       (line, stream) => {
         if (stream === "stdout") lines.push(line)
       },
-      (code) => {
+      (code, error) => {
         try {
-          resolve(parse(lines.join("\n"), code))
+          resolve(parse(lines.join("\n"), code, error))
         } catch (error) {
           reject(error)
         }
@@ -142,7 +143,9 @@ function bundleEvidence(
       request.repository,
       request.goalId,
     ],
-    (stdout, code) => {
+    (stdout, code, error) => {
+      if (code !== 0 && error?.code === "bundle_shallow_clone")
+        return { status: "shallow" }
       if (code !== 0) throw new Error("Bundle command failed")
       const reply = JSON.parse(stdout) as Record<string, unknown> | null
       if (

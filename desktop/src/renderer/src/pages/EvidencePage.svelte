@@ -27,7 +27,7 @@ let pickerError = $state(false)
 let discovery = $state<Discovery>({ status: "idle" })
 let saving = $state(false)
 let bundlePath = $state("")
-let bundleError = $state(false)
+let bundleError = $state<"failed" | "shallow">()
 let canSave = $derived(
   result?.status === "delivered" && isFullEvidenceCommit(commit),
 )
@@ -50,7 +50,7 @@ function clear() {
   error = false
   loading = false
   bundlePath = ""
-  bundleError = false
+  bundleError = undefined
 }
 
 async function saveBundle() {
@@ -58,17 +58,18 @@ async function saveBundle() {
   const current = generation
   saving = true
   bundlePath = ""
-  bundleError = false
+  bundleError = undefined
   try {
     const reply = await invoke<EvidenceBundleResult>("evidence_bundle", {
       repository,
       goalId,
       commit,
     })
-    if (generation === current && reply.status === "saved")
-      bundlePath = reply.path
+    if (generation !== current) return
+    if (reply.status === "saved") bundlePath = reply.path
+    if (reply.status === "shallow") bundleError = "shallow"
   } catch {
-    if (generation === current) bundleError = true
+    if (generation === current) bundleError = "failed"
   } finally {
     saving = false
   }
@@ -177,7 +178,11 @@ async function verify(event: SubmitEvent) {
             <p id="bundle-privacy" class="text-muted-foreground">Git history, logs and images may be private. Check the bundle before sharing it.</p>
             <Button type="button" variant="outline" aria-describedby="bundle-privacy" disabled={saving || picking} onclick={saveBundle}>{saving ? "Saving…" : "Save private bundle"}</Button>
             {#if bundlePath}<p role="status" class="break-all">Saved private bundle to {bundlePath}</p>{/if}
-            {#if bundleError}<p role="alert" class="text-destructive">Could not save the bundle. Verify the delivery again and choose a new file. A shallow clone needs git fetch --unshallow first.</p>{/if}
+            {#if bundleError === "shallow"}
+              <p role="alert" class="text-destructive">This shallow clone lacks the history needed for a bundle. Run <code>git fetch --unshallow</code> in the repository, then try again.</p>
+            {:else if bundleError}
+              <p role="alert" class="text-destructive">Could not save the bundle. Verify the delivery again and choose a new file.</p>
+            {/if}
           {/if}
         </div>
       {/if}
