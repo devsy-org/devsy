@@ -11,8 +11,10 @@ import (
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
-var errLifecycleIdentity = errors.New("resolve workspace container identity")
-var ErrAttachmentStop = errors.New("could not stop the attached Docker container")
+var (
+	errLifecycleIdentity = errors.New("resolve workspace container identity")
+	ErrAttachmentStop    = errors.New("could not stop the attached Docker container")
+)
 
 func localAttachment(ws *provider.Workspace, cfg provider.ProviderAgentConfig) bool {
 	return ws != nil && ws.Source.Container != "" &&
