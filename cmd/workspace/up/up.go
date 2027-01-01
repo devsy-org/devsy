@@ -163,9 +163,6 @@ func RunHeadless(
 		Out:                io.Discard,
 	}
 	cmd.IDE = string(config.IDENone)
-	mountGitRootDefault := true
-	cmd.MountWorkspaceGitRoot = &mountGitRootDefault
-
 	if err := cmd.validate(); err != nil {
 		return nil, err
 	}
@@ -256,9 +253,6 @@ func buildUpCmd(g *flags.GlobalFlags, opts Options) *UpCmd {
 	if opts.Name != "" {
 		cmd.ID = opts.Name
 	}
-	// *bool flags lose their CLI default when the cobra registration is skipped.
-	mountGitRootDefault := true
-	cmd.MountWorkspaceGitRoot = &mountGitRootDefault
 	return cmd
 }
 

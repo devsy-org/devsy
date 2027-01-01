@@ -71,6 +71,10 @@ type ManagedLifecycleDriver interface {
 	SetLifecycleShutdownAction(shutdownAction string)
 }
 
+type HostFileMountDriver interface {
+	SupportsHostFileMounts() bool
+}
+
 type IdleStopDriver interface {
 	StopsWithMainProcess() bool
 }

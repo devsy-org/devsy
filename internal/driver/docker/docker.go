@@ -487,3 +487,5 @@ func (d *dockerDriver) lifecycleContainerAbsent(ctx context.Context) bool {
 }
 
 func (d *dockerDriver) StopsWithMainProcess() bool { return true }
+
+func (d *dockerDriver) SupportsHostFileMounts() bool { return true }

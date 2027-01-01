@@ -35,7 +35,7 @@ var wireNames = []struct {
 	{names.GPUAvailability, "gpu-availability"},
 	{names.UpdateRemoteUserUID, "update-remote-user-uid"},
 	{names.ContainerDataFolder, "container-data-folder"},
-	{names.MountWorkspaceGitRoot, "mount-workspace-git-root"},
+	{names.GitWorktreeAccess, "git-worktree-access"},
 	{names.ContainerUser, "container-user"},
 	{names.RemoteUser, "remote-user"},
 	{names.SSHConfigure, "ssh-configure"},

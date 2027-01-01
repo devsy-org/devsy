@@ -1315,6 +1315,30 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 		)
 
 		ginkgo.It(
+			"commits in a linked Git worktree without opening the main repository to attack",
+			ginkgo.Label(envEqualsIsolatedHomeLabel),
+			func(ctx context.Context) {
+				if runtime.GOOS != osLinux {
+					ginkgo.Skip("requires local Linux Docker")
+				}
+				checkAutomaticWorktree(ctx, dtc.f)
+			},
+			ginkgo.SpecTimeout(framework.TimeoutModerate()),
+		)
+
+		ginkgo.It(
+			"deletes branches in a linked Git worktree with full access",
+			ginkgo.Label(envEqualsIsolatedHomeLabel),
+			func(ctx context.Context) {
+				if runtime.GOOS != osLinux {
+					ginkgo.Skip("requires local Linux Docker")
+				}
+				checkFullAccessWorktree(ctx, dtc.f)
+			},
+			ginkgo.SpecTimeout(framework.TimeoutModerate()),
+		)
+
+		ginkgo.It(
 			"git safe.directory configured for non-root bind-mounted workspace",
 			func(ctx context.Context) {
 				tempDir, err := setupWorkspace(

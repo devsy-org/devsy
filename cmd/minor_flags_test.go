@@ -27,20 +27,11 @@ func TestUpCmd_ContainerDataFolderFlagParsesValue(t *testing.T) {
 	assert.Equal(t, "/tmp/data", val)
 }
 
-func TestUpCmd_MountWorkspaceGitRootFlag(t *testing.T) {
+func TestUpCmd_GitWorktreeAccessFlag(t *testing.T) {
 	upCmd := up.NewUpCmd(&flags.GlobalFlags{})
-	flag := upCmd.Flags().Lookup(names.MountWorkspaceGitRoot)
-	require.NotNil(t, flag)
-	assert.Equal(t, "true", flag.DefValue)
-}
-
-func TestUpCmd_MountWorkspaceGitRootFlagParsesValue(t *testing.T) {
-	upCmd := up.NewUpCmd(&flags.GlobalFlags{})
-	err := upCmd.ParseFlags([]string{"--mount-workspace-git-root=false"})
-	require.NoError(t, err)
-	val, err := upCmd.Flags().GetBool(names.MountWorkspaceGitRoot)
-	require.NoError(t, err)
-	assert.False(t, val)
+	require.NoError(t, upCmd.ParseFlags([]string{"--git-worktree-access=full"}))
+	assert.Equal(t, "full", upCmd.Flags().Lookup(names.GitWorktreeAccess).Value.String())
+	assert.Error(t, upCmd.ParseFlags([]string{"--git-worktree-access=all"}))
 }
 
 func TestUpCmd_TerminalColumnsFlag(t *testing.T) {
