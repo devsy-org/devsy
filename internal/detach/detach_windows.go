@@ -1,6 +1,6 @@
 //go:build windows
 
-package opener
+package detach
 
 import (
 	"os/exec"
@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func setDetachedProcAttrs(cmd *exec.Cmd) {
+func Configure(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
 	}
