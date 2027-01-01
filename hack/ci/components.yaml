@@ -48,6 +48,10 @@ components:
     jobs: [pool-docker]
     paths: [main.go]
     packages: [./internal/pool/provider/docker, ./internal/pool/imagebuild]
+  pool_kubernetes:
+    jobs: [pool-kubernetes]
+    paths: [main.go, charts/devsy-pool/**]
+    packages: [./cmd/pool, ./cmd/egressproxy, ./internal/pool/provider/kube]
   gh_credentials:
     jobs: [github-credential-host-tests]
     paths: [e2e/cmd/ghfixture/**]

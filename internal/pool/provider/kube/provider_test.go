@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/pool/egress/sidecar"
+	"github.com/devsy-org/devsy/internal/pool/poolconfig"
 	"github.com/devsy-org/devsy/internal/pool/probe"
 	"github.com/devsy-org/devsy/internal/pool/provider"
 	"github.com/devsy-org/devsy/internal/pool/provider/kube"
@@ -186,7 +188,7 @@ func (s *ProviderSuite) report(internet string) []byte {
 }
 
 func (s *ProviderSuite) spec() provider.Spec {
-	return liveSpec(testPool, s.id)
+	return testSpec(testPool, s.id)
 }
 
 func (s *ProviderSuite) start() (provider.PolicyVerdict, error) {
@@ -209,4 +211,19 @@ func (s *ProviderSuite) kinds() []string {
 		out = append(out, r.Kind)
 	}
 	return out
+}
+
+func testSpec(pool, id string) provider.Spec {
+	return provider.Spec{
+		Pool: pool, Session: id, Image: "docker.io/library/job:test",
+		Egress: &provider.EgressSpec{
+			Image: "docker.io/library/proxy:test",
+			Config: sidecar.Config{
+				Version: sidecar.ConfigVersion,
+				Egress: poolconfig.Egress{Default: "deny", Allow: []poolconfig.AllowRule{
+					{Host: "example.com", Ports: []int{443}},
+				}},
+			},
+		},
+	}
 }
