@@ -21,17 +21,20 @@ import (
 )
 
 const (
-	maxRunLine    = 64 << 10
-	runConnect    = 5 * time.Second
-	interruptCode = 130
-	poolExitFrame = "exit"
+	maxRunLine     = 64 << 10
+	runConnect     = 5 * time.Second
+	interruptCode  = 130
+	poolExitFrame  = "exit"
+	poolErrorFrame = "error"
 )
 
 type runOptions struct {
 	file, agent, key, ref, prompt, patch string
+	detach                               bool
+	format                               string
 }
 
-func newRunCmd() *cobra.Command {
+func newRunCmd(resultFormat *string) *cobra.Command {
 	var opts runOptions
 	cmd := &cobra.Command{
 		Use:          "run <pool>",
@@ -41,6 +44,7 @@ func newRunCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
+			opts.format = *resultFormat
 			return opts.run(ctx, args[0], newRunOutput(cmd))
 		},
 	}
@@ -51,6 +55,9 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.prompt, "prompt-file", "", "Read agent stdin from this file")
 	cmd.Flags().StringVar(&opts.patch, "patch", "",
 		"Write the agent's file changes to this file, for use with git apply")
+	cmd.Flags().BoolVar(&opts.detach, detachFlag, false,
+		"Start the job and leave it running; read it later with pool logs")
+	cmd.MarkFlagsMutuallyExclusive(detachFlag, "patch")
 	return cmd
 }
 
@@ -66,6 +73,9 @@ func (o runOptions) run(ctx context.Context, name string, out runOutput) error {
 	req, err := o.request(name)
 	if err != nil {
 		return err
+	}
+	if o.detach {
+		return startDetached(ctx, layout.SocketPath(), req, detachedOutput{o.format, out.stdout})
 	}
 	out.patch = &patchFile{path: o.patch}
 	err = submitRun(ctx, layout.SocketPath(), req, out)
@@ -135,6 +145,7 @@ type runRequest struct {
 	Ref       string   `json:"ref,omitempty"`
 	Prompt    string   `json:"prompt_file,omitempty"`
 	Patch     bool     `json:"patch,omitempty"`
+	Detach    bool     `json:"detach,omitempty"`
 	AgentName string   `json:"agent_name,omitempty"`
 	Agent     runAgent `json:"agent"`
 }
@@ -165,8 +176,8 @@ func (o runOptions) request(name string) (runRequest, error) {
 	}
 	return runRequest{
 		Version: 1, Op: "run", RequestID: o.key, Ref: o.ref, Prompt: prompt, Patch: o.patch != "",
-		AgentName: o.agent,
-		Agent:     runAgent{Argv: agent.Command, Env: agent.Env},
+		AgentName: o.agent, Detach: o.detach,
+		Agent: runAgent{Argv: agent.Command, Env: agent.Env},
 	}, nil
 }
 
@@ -187,21 +198,33 @@ func submitRun(ctx context.Context, socket string, req runRequest, out runOutput
 	if len(line) > maxRunLine {
 		return errors.New("pool run request exceeds 64 KiB")
 	}
+	conn, closeConn, err := sendRequest(ctx, socket, line)
+	if err != nil {
+		return err
+	}
+	defer closeConn()
+	return out.readFrames(conn)
+}
+
+func sendRequest(ctx context.Context, socket string, line []byte) (net.Conn, func(), error) {
 	conn, err := (&net.Dialer{Timeout: runConnect}).DialContext(ctx, "unix", socket)
 	if err != nil {
-		return fmt.Errorf("connect to local pool: %w", err)
+		return nil, nil, fmt.Errorf("connect to local pool: %w", err)
 	}
-	defer func() { _ = conn.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-	if err := conn.SetWriteDeadline(time.Now().Add(runConnect)); err != nil {
-		return err
+	closeConn := func() {
+		stop()
+		_ = conn.Close()
 	}
-	if _, err := conn.Write(append(line, '\n')); err != nil {
-		return err
+	err = conn.SetWriteDeadline(time.Now().Add(runConnect))
+	if err == nil {
+		_, err = conn.Write(append(line, '\n'))
 	}
-	// The daemon treats a write-side EOF as an interruption.
-	return out.readFrames(conn)
+	if err != nil {
+		closeConn()
+		return nil, nil, err
+	}
+	return conn, closeConn, nil
 }
 
 type runFrame struct {
@@ -243,7 +266,7 @@ func (o runOutput) writeFrame(f runFrame) error {
 	case "stderr":
 		_, err := o.stderr.Write(f.Data)
 		return err
-	case "error":
+	case poolErrorFrame:
 		var code string
 		if err := json.Unmarshal(f.Code, &code); err != nil || code == "" {
 			return errors.New("invalid pool run error frame")

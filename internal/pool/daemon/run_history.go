@@ -24,6 +24,7 @@ type history struct {
 	cancel    context.CancelFunc
 	liveBytes int
 	liveFrom  int
+	detached  bool
 }
 
 func (f frame) terminal() bool { return f.Type == frameExit || f.Type == frameError }

@@ -179,7 +179,7 @@ func exchangeSessionRequest(
 }
 
 func (r sessionReply) result(command string, req sessionRequest) (sessionResult, error) {
-	if r.Type == "error" {
+	if r.Type == poolErrorFrame {
 		return nil, r.requestError(command)
 	}
 	expected := req.Op
