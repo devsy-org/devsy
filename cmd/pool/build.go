@@ -26,7 +26,7 @@ func newBuildCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "build",
 		Short: "Build a pool's images and push them for a Kubernetes pool",
-		Long: "Build the workspace and egress proxy images of a pool with the local Docker daemon,\n" +
+		Long: "Build the workspace, egress proxy and controller images of a pool with the local Docker daemon,\n" +
 			"push them to a registry and print the spec.provider block that uses them.\n\n" +
 			"The workspace image holds the checkout, so push it to a private registry.",
 		Args:         cobra.NoArgs,
@@ -48,15 +48,8 @@ func buildAndPush(ctx context.Context, opts buildOptions, out, log io.Writer) er
 	if opts.push == "" || strings.HasPrefix(opts.push, "-") || strings.Contains(opts.push, "@") {
 		return errors.New("--push must be an image repository without a tag or digest")
 	}
-	pool, err := loadPool(opts.file)
+	pool, root, err := buildPool(opts.file)
 	if err != nil {
-		return err
-	}
-	root, err := poolRoot()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(root, 0o700); err != nil {
 		return err
 	}
 	opts.local.docker = imagebuild.CLI{Log: log}
@@ -64,13 +57,55 @@ func buildAndPush(ctx context.Context, opts buildOptions, out, log io.Writer) er
 	if err != nil {
 		return err
 	}
+	controller, err := controllerImage(
+		ctx,
+		opts.local.docker,
+		prepareRequest{pool: pool, root: root},
+	)
+	if err != nil {
+		return err
+	}
 	images := publisher{docker: opts.local.docker, repository: opts.push}
-	return images.publish(ctx, builtPool{built, commit}, out)
+	return images.publish(ctx, builtPool{built, commit, controller}, out)
+}
+
+func buildPool(file string) (*poolconfig.Pool, string, error) {
+	pool, err := loadPool(file)
+	if err != nil {
+		return nil, "", err
+	}
+	root, err := poolRoot()
+	if err != nil {
+		return nil, "", err
+	}
+	return pool, root, os.MkdirAll(root, 0o700)
+}
+
+func controllerImage(
+	ctx context.Context, docker imagebuild.Docker, req prepareRequest,
+) (string, error) {
+	dir, err := buildDir(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	binary, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	builder := imagebuild.Builder{Docker: docker, Pool: req.pool.Metadata.Name, Dir: dir}
+	return builder.Controller(ctx, binary)
+}
+
+type publisher struct {
+	docker     imagebuild.Docker
+	repository string
 }
 
 type builtPool struct {
-	built  specbuild.Built
-	commit string
+	built      specbuild.Built
+	commit     string
+	controller string
 }
 
 func (images publisher) publish(ctx context.Context, pool builtPool, out io.Writer) error {
@@ -83,8 +118,13 @@ func (images publisher) publish(ctx context.Context, pool builtPool, out io.Writ
 	if err != nil {
 		return err
 	}
+	controller, err := images.push(ctx, pool.controller, "controller")
+	if err != nil {
+		return err
+	}
 	return writeProvider(out, map[string]string{
-		optionImage: workspace, optionSidecar: proxy,
+		optionController: controller,
+		optionImage:      workspace, optionSidecar: proxy,
 		optionFolder: pool.built.WorkspaceFolder(), optionCommit: pool.commit,
 	})
 }
@@ -98,11 +138,6 @@ func writeProvider(out io.Writer, options map[string]string) error {
 	}
 	_, err = out.Write(data)
 	return err
-}
-
-type publisher struct {
-	docker     imagebuild.Docker
-	repository string
 }
 
 func (images publisher) push(ctx context.Context, id, role string) (string, error) {

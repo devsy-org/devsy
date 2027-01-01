@@ -26,6 +26,7 @@ const (
 
 	optionImage      = "image"
 	optionSidecar    = "sidecarImage"
+	optionController = "controllerImage"
 	optionFolder     = "workspaceFolder"
 	optionCommit     = "commit"
 	optionNamespace  = "namespace"

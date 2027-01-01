@@ -45,6 +45,14 @@ func newRunCmd(resultFormat *string) *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
 			opts.format = *resultFormat
+			if opts.prompt == stdinPrompt {
+				path, remove, err := spoolPrompt(cmd.InOrStdin())
+				if err != nil {
+					return err
+				}
+				defer remove()
+				opts.prompt = path
+			}
 			return opts.run(ctx, args[0], newRunOutput(cmd))
 		},
 	}
@@ -52,7 +60,8 @@ func newRunCmd(resultFormat *string) *cobra.Command {
 	cmd.Flags().StringVar(&opts.agent, "agent", "", "Agent name from the pool file")
 	cmd.Flags().StringVar(&opts.key, requestIDFlag, "", "Request ID for replay and status lookup")
 	cmd.Flags().StringVar(&opts.ref, "ref", "", "Pinned commit of the local checkout")
-	cmd.Flags().StringVar(&opts.prompt, "prompt-file", "", "Read agent stdin from this file")
+	cmd.Flags().
+		StringVar(&opts.prompt, "prompt-file", "", "Read agent stdin from this file, or - for stdin")
 	cmd.Flags().StringVar(&opts.patch, "patch", "",
 		"Write the agent's file changes to this file, for use with git apply")
 	cmd.Flags().BoolVar(&opts.detach, detachFlag, false,

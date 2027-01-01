@@ -16,6 +16,7 @@ const (
 
 	connected  = byte(1)
 	retryPause = time.Second
+	closeGrace = 2 * time.Second
 )
 
 func Serve(ctx context.Context, socket string, in io.Reader, out io.Writer) error {
@@ -62,22 +63,30 @@ func Bridge(ctx context.Context, hubSocket string, remote Dialer) {
 }
 
 func bridgeOnce(ctx context.Context, hubSocket string, remote Dialer) {
-	ctx, cancel := context.WithCancel(ctx)
+	remoteCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	fromRemote, remoteOut := io.Pipe()
 	remoteIn, toRemote := io.Pipe()
+	defer context.AfterFunc(ctx, func() {
+		_ = toRemote.Close()
+		time.AfterFunc(closeGrace, cancel)
+	})()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		err := remote(ctx, remoteIn, remoteOut)
+		err := remote(remoteCtx, remoteIn, remoteOut)
 		remoteOut.CloseWithError(err)
 		_ = remoteIn.Close()
 	}()
 	defer func() {
 		_ = fromRemote.Close()
 		_ = toRemote.Close()
-		cancel()
-		<-done
+		select {
+		case <-done:
+		case <-time.After(closeGrace):
+			cancel()
+			<-done
+		}
 	}()
 	var first [1]byte
 	if _, err := io.ReadFull(fromRemote, first[:]); err != nil || first[0] != connected {

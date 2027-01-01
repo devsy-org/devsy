@@ -131,3 +131,34 @@ func copyBinary(from, to string) (string, error) {
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
+
+const controllerDockerfile = "FROM alpine/git:v2.49.1\nCOPY devsy /devsy\nENTRYPOINT [\"/devsy\"]\n"
+
+func (b Builder) Controller(ctx context.Context, binary string) (string, error) {
+	if err := checkStatic(binary); err != nil {
+		return "", err
+	}
+	contextDir := filepath.Join(b.Dir, "controller")
+	if err := os.MkdirAll(contextDir, 0o750); err != nil {
+		return "", err
+	}
+	digest, err := copyBinary(binary, filepath.Join(contextDir, "devsy"))
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(digest + controllerDockerfile))
+	tag := "devsy-pool-controller:" + hex.EncodeToString(sum[:])[:12]
+	dockerfile := filepath.Join(contextDir, "Dockerfile")
+	if err := os.WriteFile(dockerfile, []byte(controllerDockerfile), 0o600); err != nil {
+		return "", err
+	}
+	err = b.Docker.Stream(ctx, "build", "--tag", tag, "--file", dockerfile, contextDir)
+	if err != nil {
+		return "", fmt.Errorf("build pool controller image: %w", err)
+	}
+	details, err := b.inspect(ctx, tag)
+	if err != nil {
+		return "", err
+	}
+	return details.ID, nil
+}
