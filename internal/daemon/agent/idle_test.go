@@ -64,6 +64,25 @@ func TestIdleStopCountsFromDaemonStartAndHonorsTheMinimum(t *testing.T) {
 	assert.True(t, expired)
 }
 
+func TestIdleStopAllowsABootGraceUntilActivity(t *testing.T) {
+	idle := testIdleStop(t)
+	idle.BootGrace = 5 * time.Minute
+	require.NoError(t, idle.SetPolicy("1m"))
+	started := time.Now().Add(time.Hour)
+
+	expired, err := idle.expired(started, started.Add(4*time.Minute))
+	require.NoError(t, err)
+	assert.False(t, expired, "nothing has connected since the restart")
+	expired, err = idle.expired(started, started.Add(5*time.Minute))
+	require.NoError(t, err)
+	assert.True(t, expired)
+
+	require.NoError(t, TouchActivity(idle.ActivityPath, started.Add(time.Second)))
+	expired, err = idle.expired(started, started.Add(time.Second+time.Minute))
+	require.NoError(t, err)
+	assert.True(t, expired)
+}
+
 func TestIdleStopWatch(t *testing.T) {
 	idle := testIdleStop(t)
 	idle.MinTimeout = 20 * time.Millisecond

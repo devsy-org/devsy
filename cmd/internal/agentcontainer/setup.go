@@ -125,6 +125,14 @@ func (cmd *SetupContainerCmd) Run(ctx context.Context) error {
 		defer state.lifecycle.close()
 	}
 
+	err = cmd.reportAwake(ctx, state)
+	if state.lifecycle != nil {
+		return state.lifecycle.finish(err)
+	}
+	return err
+}
+
+func (cmd *SetupContainerCmd) reportAwake(ctx context.Context, state *containerState) error {
 	ctx, release, err := holdAwake(ctx, state.workspaceInfo)
 	if err != nil {
 		return err
@@ -133,14 +141,11 @@ func (cmd *SetupContainerCmd) Run(ctx context.Context) error {
 
 	_, err = tunnelserver.ReportResult(
 		ctx,
-		tunnelClient,
+		state.tunnelClient,
 		func(reportCtx context.Context) (*config.Result, error) {
 			return cmd.reportSetup(reportCtx, state)
 		},
 	)
-	if state.lifecycle != nil {
-		return state.lifecycle.finish(err)
-	}
 	return err
 }
 

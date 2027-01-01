@@ -42,8 +42,7 @@ func applyIdleStop(idle agentd.IdleStop, timeout string) {
 		}
 		log.Warnf(
 			"the inactivity timeout is not active in this container yet; " +
-				"run devsy workspace stop, then devsy workspace up. " +
-				`It does not apply when "overrideCommand" is false`,
+				"run devsy workspace stop, then devsy workspace up",
 		)
 		return
 	}

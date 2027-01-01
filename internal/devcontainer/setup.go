@@ -379,6 +379,17 @@ func (r *runner) compressResult(result *config.Result) (string, error) {
 	return compressed, nil
 }
 
+func idleShutdownAction(merged *config.MergedDevContainerConfig) string {
+	if len(merged.DockerComposeFile) > 0 && merged.ShutdownAction != config.ShutdownActionNone {
+		return ""
+	}
+	return merged.ShutdownAction
+}
+
+func keepsImageCommand(merged *config.MergedDevContainerConfig) bool {
+	return merged.OverrideCommand != nil && !*merged.OverrideCommand
+}
+
 func idleStopUnsupported(compose, dockerless, imageEntrypoint bool) string {
 	switch {
 	case compose:
@@ -401,15 +412,13 @@ func (r *runner) applyIdleStop(
 		return nil
 	}
 	compose := len(mergedConfig.DockerComposeFile) > 0
-	shutdownAction := mergedConfig.ShutdownAction
-	if compose && shutdownAction != config.ShutdownActionNone {
-		shutdownAction = ""
-	}
-	timeout, err := r.effectiveContainerTimeout(shutdownAction)
+	timeout, err := r.effectiveContainerTimeout(idleShutdownAction(mergedConfig))
 	if err != nil {
 		return err
 	}
-	unsupported := idleStopUnsupported(compose, dockerless, imageEntrypoint)
+	unsupported := idleStopUnsupported(
+		compose, dockerless, imageEntrypoint || keepsImageCommand(mergedConfig),
+	)
 	if unsupported != "" {
 		if timeout > 0 {
 			log.Warnf(

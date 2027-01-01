@@ -55,7 +55,7 @@ The daemon checks idle time about once a second. A managed Kubernetes pod ends a
 
 On Kubernetes, SSH sessions and hooks register with the daemon before they do work and stay active while their connection lasts. If the daemon connection is lost, Devsy cancels the protected work. Failed activity-file writes or a full disk cannot hide live work.
 
-Docker, Podman, Apple, and Microsandbox containers record activity as timestamps on a file in the container. If the daemon cannot read the file, it logs an error and the timeout stays inactive until the file is readable.
+Docker, Podman, Apple, and Microsandbox containers record activity as timestamps on a file in the container. If the daemon cannot read the file, it logs an error and the timeout stays inactive until the file is readable. If the file is missing, Docker, Podman, and Apple containers count the idle time from the container start.
 
 Managed clients read the daemon configuration mounted at `/var/run/secrets/devsy/daemon_config`. If a managed workspace cannot find it, Devsy returns an error and does not fall back to file heartbeats. Linux process-start identity must stay readable through `/proc`, or registration fails and Devsy cancels the protected connection.
 
@@ -63,7 +63,7 @@ Any Unix user in the same container can block idle stop through a live activity 
 
 ## Docker, Podman, and Apple
 
-The timeout is off when it is empty or `0`, when `shutdownAction` is `none`, or when `devsy workspace up` runs with `--disable-daemon`. The shortest timeout is 30 seconds, and Devsy uses 30 seconds for a smaller value. A new value applies from the next `devsy workspace up`. The timeout stays in effect when the container restarts without `up`.
+The timeout is off when it is empty or `0`, when `shutdownAction` is `none`, or when `devsy workspace up` runs with `--disable-daemon`. The shortest timeout is 30 seconds, and Devsy uses 30 seconds for a smaller value. A new value applies from the next `devsy workspace up`. The timeout stays in effect when the container restarts without `up`. After a restart, the container stays up for at least 5 minutes unless something connects and disconnects first.
 
 The timeout does not apply in these cases, and Devsy warns you during `up`:
 

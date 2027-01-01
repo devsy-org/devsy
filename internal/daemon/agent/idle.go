@@ -16,6 +16,7 @@ import (
 
 const (
 	MinIdleStopTimeout = 3 * DefaultActivityInterval
+	idleStopBootGrace  = 5 * time.Minute
 
 	idleStopPolicyName  = "idle-stop.json"
 	idleStopWatcherPath = "/tmp/" + config.BinaryName + ".idle-watcher"
@@ -36,6 +37,7 @@ type IdleStop struct {
 	WatcherPath  string
 	Interval     time.Duration
 	MinTimeout   time.Duration
+	BootGrace    time.Duration
 }
 
 func DefaultIdleStop() IdleStop {
@@ -45,6 +47,7 @@ func DefaultIdleStop() IdleStop {
 		WatcherPath:  idleStopWatcherPath,
 		Interval:     time.Second,
 		MinTimeout:   MinIdleStopTimeout,
+		BootGrace:    idleStopBootGrace,
 	}
 }
 
@@ -139,6 +142,9 @@ func (s IdleStop) expired(started, now time.Time) (bool, error) {
 		return false, err
 	case info.ModTime().After(last):
 		last = info.ModTime()
+	}
+	if last.Equal(started) {
+		timeout = max(timeout, s.BootGrace)
 	}
 	return now.Sub(last) >= timeout, nil
 }
