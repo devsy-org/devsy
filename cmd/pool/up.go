@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -121,17 +122,17 @@ func (w shutdownWatchdog) arm(signals context.Context, restore, cancel context.C
 }
 
 func runPool(ctx context.Context, opts upOptions) error {
-	if pool, err := loadPool(opts.file); err == nil && pool.Spec.Provider.Name == kubernetesName {
+	pool, loadErr := loadPool(opts.file)
+	if loadErr == nil && pool.Spec.Provider.Name == kubernetesName {
 		return runClusterPool(ctx, opts, pool)
 	}
 	check, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if !hostSupportsEnforcement(check, opts.goos, opts.query) {
-		return errors.New("a native Linux Docker daemon is required")
+		return cmp.Or(loadErr, errors.New("a native Linux Docker daemon is required"))
 	}
-	pool, err := loadPool(opts.file)
-	if err != nil {
-		return err
+	if loadErr != nil {
+		return loadErr
 	}
 	root, err := poolRoot()
 	if err != nil {
