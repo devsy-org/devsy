@@ -8,7 +8,7 @@ Each job gets a fresh workspace built from your repository's dev container. You
 can restrict network access and save the job's changes as a patch.
 
 <Callout type="warn" title="Experimental">
-Pools are experimental and run on one Linux host. Commands and the pool file format can change between releases. There is no support for several hosts or Kubernetes.
+Pools are experimental. Commands and the pool file format can change between releases. This page covers a pool on one Linux host; you can also [run a pool on Kubernetes](./agent-pools-kubernetes.mdx). There is no support for several hosts without Kubernetes.
 </Callout>
 
 ## Requirements
@@ -95,7 +95,7 @@ devsy pool run my-agents -f pool.yaml --agent test
 
 The command prints the job's output while the job runs, and exits with its exit code. If you stop the pool while a job runs, the job is interrupted: `pool run` says that the pool shut down, and exits with code 130. Unless you [detach it](#leave-a-job-running), a job also ends when its `pool run` command is stopped or loses its connection to the pool. If the pool refuses a job, the error carries a code such as `pool_full`, which `--log-format json` reports in the `code` field of the error it writes to stderr.
 
-- `--prompt-file task.txt` sends a file to the agent on standard input.
+- `--prompt-file task.txt` sends a file to the agent on standard input. Use `-` to read it from the command's own standard input.
 - `--patch changes.patch` writes the agent's file changes to a file. Apply it with `git apply changes.patch`. New files that `.gitignore` excludes are left out, and a patch is limited to 16 MiB. Review a patch before you apply it, as you would any change from someone you do not trust.
 
 ## Leave a job running
