@@ -11,6 +11,8 @@ import (
 const (
 	database = "db:5432"
 	onlyApp  = "localhost:3000"
+	ignore   = "ignore"
+	webLabel = "Web"
 )
 
 func mergedPorts(
@@ -23,6 +25,25 @@ func mergedPorts(
 	return NewPortConfig(merged)
 }
 
+func ignoringOtherPorts(attributes map[string]devcontainer.PortAttribute) PortConfig {
+	merged := &devcontainer.MergedDevContainerConfig{}
+	merged.PortsAttributes = attributes
+	merged.OtherPortsAttributes = &devcontainer.PortAttribute{OnAutoForward: ignore}
+	return NewPortConfig(merged)
+}
+
+func TestHostsSharingAPortAndLabelResolveTheSameWayEveryTime(t *testing.T) {
+	attributes := map[string]devcontainer.PortAttribute{
+		"app:3000":   {Label: webLabel},
+		"admin:3000": {Label: webLabel},
+	}
+	for range 100 {
+		target, found := mergedPorts(nil, attributes).Named("web")
+		assert.True(t, found)
+		assert.Equal(t, "admin:3000", target.Address())
+	}
+}
+
 func TestFirstForwardPortIsTheDefault(t *testing.T) {
 	target, found := mergedPorts([]string{database, "3000"}, nil).Declared()
 	assert.True(t, found)
@@ -31,10 +52,11 @@ func TestFirstForwardPortIsTheDefault(t *testing.T) {
 
 func TestDetectedDefault(t *testing.T) {
 	labelled := map[string]devcontainer.PortAttribute{"5173": {Label: "Web App"}}
-	ignored := map[string]devcontainer.PortAttribute{"9229": {OnAutoForward: "ignore"}}
+	ignored := map[string]devcontainer.PortAttribute{"9229": {OnAutoForward: ignore}}
 	mutedLabel := map[string]devcontainer.PortAttribute{
-		"5173": {Label: "Web", OnAutoForward: "ignore"},
+		"5173": {Label: webLabel, OnAutoForward: ignore},
 	}
+	ranged := map[string]devcontainer.PortAttribute{"3000-3010": {Label: webLabel}}
 	for name, test := range map[string]struct {
 		ports     PortConfig
 		listening []int
@@ -46,7 +68,13 @@ func TestDetectedDefault(t *testing.T) {
 		"labelled port wins":   {mergedPorts(nil, labelled), []int{3000, 5173}, "localhost:5173"},
 		"ignored label loses":  {mergedPorts(nil, mutedLabel), []int{3000, 5173}, onlyApp},
 		"several unlabelled":   {mergedPorts(nil, nil), []int{3000, 4000}, ""},
-		"nothing listening":    {mergedPorts(nil, nil), nil, ""},
+		"labelled range wins":  {mergedPorts(nil, ranged), []int{3000, 4000}, onlyApp},
+		"other ports ignored": {
+			ignoringOtherPorts(map[string]devcontainer.PortAttribute{"4000": {}}),
+			[]int{3000, 4000},
+			"localhost:4000",
+		},
+		"nothing listening": {mergedPorts(nil, nil), nil, ""},
 	} {
 		target, found := test.ports.Detected(test.listening)
 		assert.Equal(t, test.want != "", found, name)
@@ -78,7 +106,7 @@ func TestNumericAndRepeatedLabelsAreNotNames(t *testing.T) {
 	ports := mergedPorts(nil, map[string]devcontainer.PortAttribute{
 		"5173": {Label: "8080"},
 		"3000": {Label: "web"},
-		"4000": {Label: "Web"},
+		"4000": {Label: webLabel},
 	})
 	address := Describe(Record{Name: testWorkspace}, DefaultPort, ports)
 	web := NamedPort{Name: "web", URL: "http://web.api.localhost:15080"}

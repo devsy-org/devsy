@@ -1,6 +1,7 @@
 package workspaceaddress
 
 import (
+	"cmp"
 	"net"
 	"slices"
 	"strconv"
@@ -60,7 +61,10 @@ func NewPortConfig(merged *devcontainer.MergedDevContainerConfig) PortConfig {
 		}
 	}
 	slices.SortFunc(ports.labelled, func(a, b namedTarget) int {
-		return a.target.Port - b.target.Port
+		return cmp.Or(
+			cmp.Compare(a.target.Port, b.target.Port),
+			cmp.Compare(a.target.Host, b.target.Host),
+		)
 	})
 	return ports
 }
@@ -111,10 +115,8 @@ func (p PortConfig) Declared() (Target, bool) {
 
 func (p PortConfig) Detected(listening []int) (Target, bool) {
 	candidates := p.Applications(listening)
-	for _, entry := range p.labelled {
-		if entry.target.Host == localhost && slices.Contains(candidates, entry.target.Port) {
-			return entry.target, true
-		}
+	if labelled := slices.IndexFunc(candidates, p.isLabelled); labelled >= 0 {
+		return Target{Host: localhost, Port: candidates[labelled]}, true
 	}
 	if len(candidates) != 1 {
 		return Target{}, false
@@ -125,9 +127,20 @@ func (p PortConfig) Detected(listening []int) (Target, bool) {
 func (p PortConfig) Applications(listening []int) []int {
 	return slices.DeleteFunc(slices.Clone(listening), func(port int) bool {
 		attribute, ok := p.rules.Number(port)
+		if !ok {
+			attribute = p.rules.FromPattern("")
+		}
 		return port == openvscode.DefaultVSCodePort ||
 			port == codeserver.DefaultCodeServerPort ||
-			ok && !attribute.ShouldAutoForward()
+			!attribute.ShouldAutoForward()
+	})
+}
+
+func (p PortConfig) isLabelled(port int) bool {
+	attribute, _ := p.rules.Number(port)
+	local := Target{Host: localhost, Port: port}
+	return attribute.Label != "" || slices.ContainsFunc(p.labelled, func(entry namedTarget) bool {
+		return entry.target == local
 	})
 }
 
