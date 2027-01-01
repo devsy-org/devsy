@@ -84,7 +84,8 @@ func (r *Router) Run(ctx context.Context) error {
 	}
 	defer r.shutdown(server)
 	state := routerState{Port: r.port, Version: r.version, Token: r.token}
-	if err := writeJSON(statePath, state); err != nil {
+	publish := func() error { return writeJSON(statePath, state) }
+	if err := r.registry.locked(publish); err != nil {
 		return err
 	}
 	defer func() {
@@ -152,7 +153,7 @@ func (r *Router) serveWorkspace(
 		http.Error(w, "this request comes from another website", http.StatusForbidden)
 		return
 	}
-	r.endpoints.get(record, r.connect).serve(w, request, selector)
+	r.endpoints.get(record, r.connect).serve(w, request, selector, r.port)
 }
 
 type liveRouter struct {
@@ -287,7 +288,8 @@ func (r *Router) openFallback(ctx context.Context, record Record) {
 		ReadHeaderTimeout: readHeaderTimeout,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 			current, ok := r.registry.Lookup(record.Name)
-			if !ok || !loopbackHost(request.Host, record.FallbackPort) {
+			if !ok || !current.belongsTo(record.Context, record.Workspace) ||
+				!loopbackHost(request.Host, record.FallbackPort) {
 				refuse(w)
 				return
 			}

@@ -180,15 +180,17 @@ func lastLine(path string) string {
 }
 
 func (r Registry) askToRetire(seen routerState) error {
-	var state routerState
-	err := readJSON(r.statePath(), &state)
-	if err == nil && state.Token != seen.Token {
+	return r.locked(func() error {
+		var state routerState
+		err := readJSON(r.statePath(), &state)
+		if err == nil && state.Token != seen.Token {
+			return nil
+		}
+		if err := os.Remove(r.statePath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("replace the older address router: %w", err)
+		}
 		return nil
-	}
-	if err := os.Remove(r.statePath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("replace the older address router: %w", err)
-	}
-	return nil
+	})
 }
 
 func olderVersion(running, current string) bool {

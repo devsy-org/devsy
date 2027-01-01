@@ -46,6 +46,13 @@ func (c *fakeConn) Close() error {
 	return nil
 }
 
+type twoPortConn struct{ fakeConn }
+
+func (c *twoPortConn) Output(string) ([]byte, error) {
+	return []byte("  0: 0100007F:0BB8 00000000:0000 0A 0:0 0:0 0 0 0 1 1 0\n" +
+		"  1: 0100007F:0FA0 00000000:0000 0A 0:0 0:0 0 0 0 1 1 0\n"), nil
+}
+
 type stuckConn struct {
 	fakeConn
 	scanning atomic.Bool
@@ -259,6 +266,33 @@ func (s *RouterSuite) TestFallbackAcceptsLoopbackHostsOnly() {
 	s.False(loopbackHost("evil.example:"+strconv.Itoa(port), port))
 }
 
+func (s *RouterSuite) TestAFallbackPortNeverServesAnotherWorkspaceThatTookTheName() {
+	ctx := context.Background()
+	records, err := s.router.registry.List()
+	s.Require().NoError(err)
+	port := s.router.sync(ctx, records)[s.record.Name]
+	s.T().Cleanup(func() { s.router.sync(ctx, nil) })
+	s.Require().NoError(s.router.registry.Remove("default", "api"))
+	replacement, err := s.router.registry.Register(ctx, "work", "api")
+	s.Require().NoError(err)
+	s.Require().Equal(s.record.Name, replacement.Name)
+	response, err := http.Get("http://127.0.0.1:" + strconv.Itoa(port))
+	s.Require().NoError(err)
+	defer func() { _ = response.Body.Close() }()
+	s.Equal(http.StatusMisdirectedRequest, response.StatusCode)
+}
+
+func (s *RouterSuite) TestPortLinksOnTheFallbackPointAtTheRouter() {
+	s.router.endpoints.get(s.record, func(context.Context, Record, Purpose) (Conn, error) {
+		return &twoPortConn{fakeConn{done: make(chan struct{})}}, nil
+	})
+	request := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+	request.Host = "127.0.0.1:" + strconv.Itoa(s.record.FallbackPort)
+	response := httptest.NewRecorder()
+	s.router.serveWorkspace(response, request, s.record, "")
+	s.Contains(response.Body.String(), "http://4000.api.localhost:15080\n")
+}
+
 func (s *RouterSuite) connect(_ context.Context, _ Record, purpose Purpose) (Conn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -296,6 +330,21 @@ func TestActivityHoldLastsUntilTheLingerAfterTheLastRequest(t *testing.T) {
 	held.end()
 	require.True(t, alive(conn), "released without a linger")
 	require.Eventually(t, func() bool { return !alive(conn) }, time.Second, time.Millisecond)
+}
+
+func TestAnExpiredLingerDoesNotEndALaterOne(t *testing.T) {
+	conn := &fakeConn{done: make(chan struct{})}
+	held := &activityHold{linger: time.Hour, open: func() (hold, error) { return conn, nil }}
+	t.Cleanup(held.close)
+	require.NoError(t, held.begin())
+	held.end()
+	expired := held.period
+	require.NoError(t, held.begin())
+	held.end()
+	held.release(expired)
+	require.True(t, alive(conn))
+	held.release(held.period)
+	require.False(t, alive(conn))
 }
 
 func TestAReplacementHoldOpenedAfterTheLastRequestIsStillReleased(t *testing.T) {

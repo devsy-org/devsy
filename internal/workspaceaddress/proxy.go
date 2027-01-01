@@ -43,7 +43,12 @@ func loopbackHost(host string, port int) bool {
 	})
 }
 
-func (e *endpoint) serve(w http.ResponseWriter, r *http.Request, selector string) {
+func (e *endpoint) serve(
+	w http.ResponseWriter,
+	r *http.Request,
+	selector string,
+	routerPort int,
+) {
 	ports := SavedPorts(e.record)
 	target, found := ports.Named(selector)
 	if selector == "" {
@@ -55,14 +60,18 @@ func (e *endpoint) serve(w http.ResponseWriter, r *http.Request, selector string
 	}
 	if !found {
 		var ok bool
-		if target, ok = e.detect(w, r, ports); !ok {
+		if target, ok = e.detect(w, ports, routerPort); !ok {
 			return
 		}
 	}
 	e.forward(w, r, target)
 }
 
-func (e *endpoint) detect(w http.ResponseWriter, r *http.Request, ports PortConfig) (Target, bool) {
+func (e *endpoint) detect(
+	w http.ResponseWriter,
+	ports PortConfig,
+	routerPort int,
+) (Target, bool) {
 	listening, err := e.listeningPorts()
 	if err != nil {
 		e.unreachable(w, err)
@@ -71,11 +80,11 @@ func (e *endpoint) detect(w http.ResponseWriter, r *http.Request, ports PortConf
 	if target, ok := ports.Detected(listening); ok {
 		return target, true
 	}
-	_, port, _ := net.SplitHostPort(r.Host)
 	var message strings.Builder
 	fmt.Fprintf(&message, "No default port for workspace %s. Listening ports:\n", e.record.Name)
 	for _, number := range ports.Applications(listening) {
-		fmt.Fprintf(&message, "  http://%d.%s%s:%s\n", number, e.record.Name, hostSuffix, port)
+		selected := strconv.Itoa(number) + "." + e.record.Name
+		fmt.Fprintf(&message, "  %s\n", URL(selected, routerPort))
 	}
 	http.Error(w, message.String(), http.StatusNotFound)
 	return Target{}, false

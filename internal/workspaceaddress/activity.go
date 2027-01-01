@@ -25,6 +25,7 @@ type activityHold struct {
 	closed   bool
 	held     hold
 	idle     *time.Timer
+	period   int
 	failed   error
 	failedAt time.Time
 }
@@ -130,13 +131,15 @@ func (h *activityHold) armLocked() {
 	if h.idle != nil {
 		h.idle.Stop()
 	}
-	h.idle = time.AfterFunc(h.linger, h.release)
+	h.period++
+	period := h.period
+	h.idle = time.AfterFunc(h.linger, func() { h.release(period) })
 }
 
-func (h *activityHold) release() {
+func (h *activityHold) release(period int) {
 	h.mu.Lock()
 	var held hold
-	if h.active == 0 {
+	if h.active == 0 && period == h.period {
 		held, h.held = h.held, nil
 	}
 	h.mu.Unlock()
