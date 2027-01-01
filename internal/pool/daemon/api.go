@@ -65,7 +65,7 @@ func (s socketAPI) handle(ctx context.Context, conn net.Conn, _ *engine.Engine) 
 		return
 	}
 	if conn.SetReadDeadline(time.Time{}) == nil {
-		if req.Op == opRun {
+		if req.Op == opRun || req.Op == opLogs {
 			stop()
 		}
 		s.respond(ctx, req, wirePeer{input, send})
@@ -79,7 +79,7 @@ func (s socketAPI) respond(ctx context.Context, req request, peer wirePeer) {
 			_ = peer.send(
 				frame{
 					Type:    frameError,
-					Code:    "unavailable",
+					Code:    codeUnavailable,
 					Message: "runs are not enabled in this build",
 				},
 			)
@@ -87,7 +87,7 @@ func (s socketAPI) respond(ctx context.Context, req request, peer wirePeer) {
 		}
 		s.runs.serve(ctx, req, peer)
 		return
-	case opEnd:
+	case opEnd, opLogs:
 		if s.runs != nil {
 			s.runs.serve(ctx, req, peer)
 			return

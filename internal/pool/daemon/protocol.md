@@ -25,6 +25,16 @@ session in `ready` or `idle` can end sooner with reason `idle`.
 If the end transition fails after the outcome is recorded, replay still returns
 that outcome. A sweep finishes ending the session once the run owner is gone.
 
+A `run` request with `"detach": true` answers with one `accepted` frame, or an
+`error` frame, and closes. The job does not depend on the connection. It always
+records a patch when the workspace can be exported, and its frames are saved to
+`outputs/<session>.jsonl` in the pool directory until the session record is
+removed. A detached run cannot join a running job that is not detached.
+
+A `logs` request names a `session` or a `request_id`. For a running job it
+follows the run like a duplicate `run`, so closing it does not cancel the job.
+For an ended detached job it replays the saved frames.
+
 | Frame | Fields and meaning |
 | --- | --- |
 | `accepted` | Session ID, request ID, state at acceptance, and whether the key already exists. |

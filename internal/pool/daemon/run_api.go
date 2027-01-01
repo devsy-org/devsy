@@ -100,6 +100,10 @@ func (r engineRunner) execWithPatch(
 		return r.exec(ctx, id, req)
 	}
 	job, err := r.startPatch(ctx, id, folder)
+	if err != nil && req.Detach {
+		req.patchDone(nil, fmt.Errorf("record the starting workspace: %w", err))
+		return r.exec(ctx, id, req)
+	}
 	if err != nil {
 		return provider.ExecResult{}, fmt.Errorf("record the starting workspace: %w", err)
 	}
@@ -139,12 +143,14 @@ type runService struct {
 	store     *session.Store
 	interrupt func(context.Context, string) (session.Session, error)
 	audit     string
+	outputs   outputStore
 }
 
 func (cfg runtimeConfig) runService(eng *engine.Engine, backend Backend) *runService {
 	service := &runService{
 		store:     cfg.store,
 		interrupt: eng.Interrupt,
+		outputs:   outputStore{dir: filepath.Join(cfg.lock.Dir(), outputsName)},
 		audit:     cmp.Or(cfg.Pool.Spec.Audit.Dir, filepath.Join(cfg.lock.Dir(), "audit")),
 	}
 	if cfg.PrepareRun != nil || cfg.SpawnSpec != nil {
@@ -178,14 +184,21 @@ type wirePeer struct {
 }
 
 func (s *runService) serve(ctx context.Context, req request, peer wirePeer) {
+	if req.Op == opRun && req.Detach {
+		s.serveDetached(ctx, req, peer.send)
+		return
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go watchDisconnect(peer.input, cancel)
-	if req.Op == opEnd {
+	switch req.Op {
+	case opEnd:
 		s.end(ctx, req, peer.send)
-		return
+	case opLogs:
+		s.logs(ctx, req, peer.send)
+	default:
+		s.serveRun(ctx, req, peer.send)
 	}
-	s.serveRun(ctx, req, peer.send)
 }
 
 func watchDisconnect(input io.Reader, cancel context.CancelFunc) {
@@ -235,10 +248,13 @@ func (s *runService) execute(ctx context.Context, req request, h *history) {
 	terminal := internalFrame()
 	defer func() {
 		_ = recover()
-		s.active.Delete(req.RequestID)
 		if terminal.Type != "" {
 			h.add(terminal)
 		}
+		if req.Detach {
+			s.outputs.save(ctx, h)
+		}
+		s.active.Delete(req.RequestID)
 	}()
 	terminal = s.runRequest(ctx, req, h)
 }
@@ -265,6 +281,7 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	if err := provider.CheckExec(execRequest(req)); err != nil {
 		return invalidFrame("invalid agent command")
 	}
+	req.Patch = req.Patch || req.Detach
 	sendPatch := collectPatch(&req, h)
 	live := &liveOutput{history: h}
 	req.output = live.write
@@ -282,7 +299,7 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 		return runError(err)
 	}
 	if !hasEnded(adm.Session) {
-		return frame{Type: frameError, Code: "unavailable", Message: "session has not ended"}
+		return frame{Type: frameError, Code: codeUnavailable, Message: "session has not ended"}
 	}
 	live.finish(output)
 	sendPatch()

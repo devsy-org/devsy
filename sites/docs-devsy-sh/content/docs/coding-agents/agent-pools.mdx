@@ -93,10 +93,27 @@ In a second terminal, as the same user:
 devsy pool run my-agents -f pool.yaml --agent test
 ```
 
-The command prints the job's output while the job runs, and exits with its exit code. If you stop the pool while a job runs, the job is interrupted: `pool run` says that the pool shut down, and exits with code 130. A job also ends when its `pool run` command is stopped or loses its connection to the pool. If the pool refuses a job, the error carries a code such as `pool_full`, which `--log-format json` reports in the `code` field of the error it writes to stderr.
+The command prints the job's output while the job runs, and exits with its exit code. If you stop the pool while a job runs, the job is interrupted: `pool run` says that the pool shut down, and exits with code 130. Unless you [detach it](#leave-a-job-running), a job also ends when its `pool run` command is stopped or loses its connection to the pool. If the pool refuses a job, the error carries a code such as `pool_full`, which `--log-format json` reports in the `code` field of the error it writes to stderr.
 
 - `--prompt-file task.txt` sends a file to the agent on standard input.
 - `--patch changes.patch` writes the agent's file changes to a file. Apply it with `git apply changes.patch`. New files that `.gitignore` excludes are left out, and a patch is limited to 16 MiB. Review a patch before you apply it, as you would any change from someone you do not trust.
+
+## Leave a job running
+
+Add `--detach` to start a job and return at once:
+
+```sh
+id=$(devsy pool run my-agents -f pool.yaml --agent test --detach --result-format text)
+devsy pool logs my-agents "$id"
+```
+
+`pool run --detach` prints the session ID once the pool has accepted the job. These features need Devsy 1.46.0 or later. With `--result-format json` it prints `session` and `request_id`.
+
+`pool logs` shows the output of a running job as it arrives, then exits with the job's exit code. Pressing Ctrl+C stops reading and leaves the job running. It accepts `--request-id` in place of a session ID.
+
+The pool saves a detached job's output, so you can read it after the job has ended. It keeps the newest 2 MiB, for as long as it keeps the session's record. To get the job's file changes, use `devsy pool logs my-agents <session-id> --patch changes.patch`.
+
+A detached job still needs `pool up`. If you stop the pool, the job is interrupted.
 
 ## List, inspect, and cancel sessions
 
