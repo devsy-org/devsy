@@ -25,6 +25,7 @@ type history struct {
 	liveBytes int
 	liveFrom  int
 	detached  bool
+	replay    bool
 }
 
 func (f frame) terminal() bool { return f.Type == frameExit || f.Type == frameError }
@@ -36,6 +37,18 @@ func (h *history) session() string {
 		return ""
 	}
 	return h.frames[0].Session
+}
+
+func (h *history) markReplay() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.replay = true
+}
+
+func (h *history) replayOnly() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.replay
 }
 
 func (h *history) add(f frame) {

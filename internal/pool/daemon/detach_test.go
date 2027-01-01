@@ -20,6 +20,8 @@ const detachedFrame = `{"v":1,"op":"run","detach":true,"request_id":"work","agen
 
 const logsFrame = `{"v":1,"op":"logs","request_id":"work"}`
 
+const forgottenSession = "p-a-aaaaaaaaaa"
+
 func TestDetachedJobOutlivesItsClientAndKeepsOutput(t *testing.T) {
 	f := newFixture(t)
 	f.b.QueueExec(provider.ExecResult{ExitCode: 3, Stdout: []byte("done")}, nil)
@@ -78,7 +80,7 @@ func TestAttachedJobKeepsNoOutput(t *testing.T) {
 
 func TestPruneRemovesOutputOfForgottenSessions(t *testing.T) {
 	store := outputStore{dir: t.TempDir()}
-	gone := "p-a-aaaaaaaaaa"
+	gone := forgottenSession
 	require.NoError(t, store.write(gone, []frame{{Type: frameExit}}))
 	store.prune(t.Context(), missingSessions{})
 	_, err := os.Stat(store.path(gone))
@@ -103,4 +105,32 @@ func readOutput(t *testing.T, dec *json.Decoder) (string, frame) {
 			return out.String(), f
 		}
 	}
+}
+
+func TestReplayHistoryNeitherSavesNorHidesOutput(t *testing.T) {
+	store := outputStore{dir: t.TempDir()}
+	id := forgottenSession
+	existing := true
+	h := &history{changed: make(chan struct{})}
+	h.add(frame{Type: frameAccepted, Session: id, Existing: &existing})
+	h.add(frame{Type: frameExit, Session: id})
+	store.save(t.Context(), h)
+	_, err := store.load(id)
+	require.NoError(t, err, "a recovered job that ran is saved")
+
+	require.NoError(t, os.Remove(store.path(id)))
+	h.markReplay()
+	store.save(t.Context(), h)
+	require.NoFileExists(t, store.path(id))
+}
+
+func TestRemoveTemporaryKeepsSavedOutput(t *testing.T) {
+	store := outputStore{dir: t.TempDir()}
+	id := forgottenSession
+	require.NoError(t, store.write(id, []frame{{Type: frameExit}}))
+	left := filepath.Join(store.dir, tempPrefix+"123")
+	require.NoError(t, os.WriteFile(left, []byte("output"), 0o600))
+	store.removeTemporary(t.Context())
+	require.NoFileExists(t, left)
+	require.FileExists(t, store.path(id))
 }

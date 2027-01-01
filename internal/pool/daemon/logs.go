@@ -30,7 +30,7 @@ func (s *runService) logs(ctx context.Context, req request, send func(frame) err
 		_ = send(internalFrame())
 		return
 	}
-	if active := s.findActive(id); active != nil {
+	if active := s.findActive(id); active != nil && !active.replayOnly() {
 		s.followDuplicate(ctx, active, send)
 		return
 	}
