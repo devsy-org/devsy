@@ -158,3 +158,5 @@ func (d *appleDriver) RequiresMountStreaming() bool { return false }
 func (d *appleDriver) RecreateMode() driver.RecreateMode { return driver.RecreateDelete }
 
 func (d *appleDriver) RequiresWorkspaceChown() bool { return false }
+
+func (d *appleDriver) StopsWithMainProcess() bool { return true }

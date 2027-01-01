@@ -71,6 +71,10 @@ type ManagedLifecycleDriver interface {
 	SetLifecycleShutdownAction(shutdownAction string)
 }
 
+type IdleStopDriver interface {
+	StopsWithMainProcess() bool
+}
+
 // ReprovisioningDriver is a capability interface for drivers that can reprovision
 // an existing devcontainer in place. Reprovisioning re-runs the container, so it
 // embeds RunOptionsDriver.

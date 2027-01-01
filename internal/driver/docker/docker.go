@@ -485,3 +485,5 @@ func (d *dockerDriver) lifecycleContainerAbsent(ctx context.Context) bool {
 	err := d.Docker.Run(ctx, args, docker.Streams{Stdout: &ids})
 	return err == nil && ids.Len() == 0
 }
+
+func (d *dockerDriver) StopsWithMainProcess() bool { return true }

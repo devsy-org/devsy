@@ -379,6 +379,53 @@ func (r *runner) compressResult(result *config.Result) (string, error) {
 	return compressed, nil
 }
 
+func idleStopUnsupported(compose, dockerless, imageEntrypoint bool) string {
+	switch {
+	case compose:
+		return "Docker Compose workspaces"
+	case dockerless:
+		return "dockerless builds"
+	case imageEntrypoint:
+		return `"overrideCommand": false`
+	}
+	return ""
+}
+
+func (r *runner) applyIdleStop(
+	info *provider2.ContainerWorkspaceInfo,
+	mergedConfig *config.MergedDevContainerConfig,
+	dockerless, imageEntrypoint bool,
+) error {
+	d, ok := r.driver.(driver.IdleStopDriver)
+	if !ok || !d.StopsWithMainProcess() {
+		return nil
+	}
+	compose := len(mergedConfig.DockerComposeFile) > 0
+	shutdownAction := mergedConfig.ShutdownAction
+	if compose && shutdownAction != config.ShutdownActionNone {
+		shutdownAction = ""
+	}
+	timeout, err := r.effectiveContainerTimeout(shutdownAction)
+	if err != nil {
+		return err
+	}
+	unsupported := idleStopUnsupported(compose, dockerless, imageEntrypoint)
+	if unsupported != "" {
+		if timeout > 0 {
+			log.Warnf(
+				"the inactivity timeout does not apply to %s; "+
+					"stop this workspace with: devsy workspace stop",
+				unsupported,
+			)
+		}
+		info.ContainerTimeout = ""
+		return nil
+	}
+	info.StopOnIdle = true
+	info.ContainerTimeout = agentd.FormatTimeout(timeout)
+	return nil
+}
+
 func (r *runner) compressWorkspaceConfig(
 	mergedConfig *config.MergedDevContainerConfig,
 	dockerless, imageEntrypoint bool,
@@ -399,6 +446,14 @@ func (r *runner) compressWorkspaceConfig(
 	}
 	if r.managedLifecycle() {
 		workspaceConfig.ContainerTimeout = agentd.FormatTimeout(lifecycle.Timeout)
+	}
+	if err := r.applyIdleStop(
+		workspaceConfig,
+		mergedConfig,
+		dockerless,
+		imageEntrypoint,
+	); err != nil {
+		return "", err
 	}
 	if lifecycle.Managed {
 		workspaceConfig.LifecycleOwner = provider2.ContainerLifecycleOwnerManagedDaemon

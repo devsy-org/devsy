@@ -67,7 +67,7 @@ If the Podman machine is stopped, Devsy starts it. To get an error instead, pass
 | `PODMAN_PATH` | `podman` | Path to the `podman` binary, if it is not on `PATH`. |
 | `PODMAN_HOST` | unset | Podman API endpoint. On Windows, use the machine named pipe in `npipe:////./pipe/<pipe-name>` form, not a Unix socket inside WSL. On Linux and macOS, use `unix://` followed by the socket path. |
 | `PODMAN_ELEVATION` | `none` | Run `podman` through `pkexec`, `sudo` or `doas` to reach a rootful socket the current user cannot access. Leave it as `none` for rootless Podman. `pkexec` needs a desktop session with a polkit agent, so use `sudo` or `doas` on headless hosts. |
-| `INACTIVITY_TIMEOUT` | unset | Inactivity period, for example `10m` or `1h`. This option does not stop the container on this provider yet. |
+| `INACTIVITY_TIMEOUT` | unset | Inactivity period, for example `10m` or `1h`. Stops the container after it has been idle this long. See [Idle timeouts](../workspaces/inactivity-timeout.mdx). |
 
 To update an existing provider:
 

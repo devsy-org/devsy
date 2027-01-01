@@ -128,6 +128,13 @@ func (cmd *DaemonCmd) startDaemonTasks(
 		})
 	}
 
+	if cmd.Config.Timeout == "" && !cmd.Config.Lifecycle.Managed() {
+		g.Go(func() error {
+			return agentd.DefaultIdleStop().Watch(ctx)
+		})
+		return nil
+	}
+
 	loop, err := cmd.newLifecycleLoop(timeoutDuration)
 	if err != nil {
 		return err

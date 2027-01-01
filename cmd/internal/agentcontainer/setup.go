@@ -20,6 +20,7 @@ import (
 	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
 	"github.com/devsy-org/devsy/internal/compress"
 	"github.com/devsy-org/devsy/internal/credentials"
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/devsy-org/devsy/internal/devcontainer/setup"
 	"github.com/devsy-org/devsy/internal/dockercredentials"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
@@ -123,6 +124,12 @@ func (cmd *SetupContainerCmd) Run(ctx context.Context) error {
 		ctx = state.lifecycle.ctx
 		defer state.lifecycle.close()
 	}
+
+	ctx, release, err := holdAwake(ctx, state.workspaceInfo)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	_, err = tunnelserver.ReportResult(
 		ctx,
@@ -489,6 +496,10 @@ func reportDeferredHooks(state *containerState, deferred setup.DeferredHooks) {
 
 func (cmd *SetupContainerCmd) startDaemonUnlessLeased(state *containerState) error {
 	if state.lifecycle != nil {
+		return nil
+	}
+	if state.workspaceInfo.StopOnIdle {
+		applyIdleStop(agentd.DefaultIdleStop(), state.workspaceInfo.ContainerTimeout)
 		return nil
 	}
 	shutdownAction := state.setupInfo.MergedConfig.ShutdownAction
