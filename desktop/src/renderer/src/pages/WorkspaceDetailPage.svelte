@@ -1332,7 +1332,7 @@ async function savePresentation() {
       <Tabs.Content value="logs" class="min-h-0 flex-1 overflow-hidden">
         <div class="mt-4 flex min-h-0 flex-1 flex-col h-full overflow-y-auto">
           <div class="mb-3">
-            <h3 class="mb-2 text-sm font-medium">Setup and build history</h3>
+            <h3 class="sr-only">Setup and build history</h3>
             {#if activeTab === "logs"}
             <WorkspaceRunLogs
               context={logContext}
