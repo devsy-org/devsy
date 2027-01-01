@@ -1374,6 +1374,7 @@ describe("WorkspaceWizard", () => {
     await flushAsync()
 
     expect(queryByText(/Close workspace creation/i)).not.toBeNull()
+    expect(queryByText("Create workspace")).not.toBeNull()
 
     // Tidy up: resolve the pending promise so the component finishes.
     resolveUp?.("cmd-1")
