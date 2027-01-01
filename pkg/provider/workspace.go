@@ -304,29 +304,28 @@ type CLIOptions struct {
 	GitSSHSigningKey string            `json:"gitSshSigningKey,omitempty"`
 	// SSHAuthSockID is used when looking for SSH_AUTH_SOCK, defaults to a new
 	// random ID if not set (only used for browser IDEs).
-	SSHAuthSockID              string            `json:"sshAuthSockID,omitempty"`
-	DisableSSHAgentForwarding  bool              `json:"disableSshAgentForwarding,omitempty"`
-	StrictHostKeyChecking      bool              `json:"strictHostKeyChecking,omitempty"`
-	AdditionalFeatures         string            `json:"additionalFeatures,omitempty"`
-	ExtraDevContainerPath      string            `json:"extraDevContainerPath,omitempty"`
-	User                       string            `json:"user,omitempty"`
-	DefaultUserEnvProbe        string            `json:"defaultUserEnvProbe,omitempty"`
-	Userns                     string            `json:"userns,omitempty"`
-	UidMap                     []string          `json:"uidMap,omitempty"`
-	GidMap                     []string          `json:"gidMap,omitempty"`
-	IDLabels                   []string          `json:"idLabels,omitempty"`
-	GPUAvailability            string            `json:"gpuAvailability,omitempty"`
-	WorkspaceMountConsistency  string            `json:"workspaceMountConsistency,omitempty"`
-	RunPlatform                string            `json:"runPlatform,omitempty"`
-	Mounts                     []string          `json:"mounts,omitempty"`
-	UpdateRemoteUserUIDDefault string            `json:"updateRemoteUserUIDDefault,omitempty"`
-	ContainerDataFolder        string            `json:"containerDataFolder,omitempty"`
-	GitWorktreeAccess          GitWorktreeAccess `json:"gitWorktreeAccess,omitempty"`
-	TerminalColumns            int               `json:"terminalColumns,omitempty"`
-	TerminalRows               int               `json:"terminalRows,omitempty"`
-	SkipNonBlockingCommands    bool              `json:"skipNonBlockingCommands,omitempty"`
-	ContainerUser              string            `json:"containerUser,omitempty"`
-	RemoteUser                 string            `json:"remoteUser,omitempty"`
+	SSHAuthSockID              string   `json:"sshAuthSockID,omitempty"`
+	DisableSSHAgentForwarding  bool     `json:"disableSshAgentForwarding,omitempty"`
+	StrictHostKeyChecking      bool     `json:"strictHostKeyChecking,omitempty"`
+	AdditionalFeatures         string   `json:"additionalFeatures,omitempty"`
+	ExtraDevContainerPath      string   `json:"extraDevContainerPath,omitempty"`
+	User                       string   `json:"user,omitempty"`
+	DefaultUserEnvProbe        string   `json:"defaultUserEnvProbe,omitempty"`
+	Userns                     string   `json:"userns,omitempty"`
+	UidMap                     []string `json:"uidMap,omitempty"`
+	GidMap                     []string `json:"gidMap,omitempty"`
+	IDLabels                   []string `json:"idLabels,omitempty"`
+	GPUAvailability            string   `json:"gpuAvailability,omitempty"`
+	WorkspaceMountConsistency  string   `json:"workspaceMountConsistency,omitempty"`
+	RunPlatform                string   `json:"runPlatform,omitempty"`
+	Mounts                     []string `json:"mounts,omitempty"`
+	UpdateRemoteUserUIDDefault string   `json:"updateRemoteUserUIDDefault,omitempty"`
+	ContainerDataFolder        string   `json:"containerDataFolder,omitempty"`
+	TerminalColumns            int      `json:"terminalColumns,omitempty"`
+	TerminalRows               int      `json:"terminalRows,omitempty"`
+	SkipNonBlockingCommands    bool     `json:"skipNonBlockingCommands,omitempty"`
+	ContainerUser              string   `json:"containerUser,omitempty"`
+	RemoteUser                 string   `json:"remoteUser,omitempty"`
 	// nil = auto-detect; true/false = force clone-in-container or bind-mount.
 	PullFromInsideContainerOverride *bool `json:"pullFromInsideContainerOverride,omitempty"`
 
@@ -389,6 +388,8 @@ type CLIOptions struct {
 	ForceDockerless bool `json:"forceDockerless,omitempty"`
 	// ForceInternalBuildKit forces the use of internal BuildKit instead of docker buildx.
 	ForceInternalBuildKit bool `json:"forceInternalBuildKit,omitempty"`
+
+	GitWorktreeAccess GitWorktreeAccess `json:"gitWorktreeAccess,omitempty"`
 }
 
 type GitCheckoutOptions struct {
