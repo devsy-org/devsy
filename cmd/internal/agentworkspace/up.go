@@ -243,7 +243,7 @@ func (cmd *UpCmd) devsyUp(
 	defer hop.Close()
 	ctx = tunnelserver.WithSetupLogOptions(run.Context(ctx), hop.Options())
 
-	runner, err := CreateRunner(ctx, workspaceInfo)
+	runner, err := createPinnedRunner(ctx, workspaceInfo)
 	if err != nil {
 		run.Finish(err, false)
 		return nil, err
@@ -285,6 +285,21 @@ func CreateRunner(
 		config.DefaultAgentDownloadURL(),
 		workspaceInfo,
 	)
+}
+
+func createPinnedRunner(
+	ctx context.Context,
+	workspaceInfo *provider.AgentWorkspaceInfo,
+) (devcontainer.Runner, error) {
+	runner, err := CreateRunner(ctx, workspaceInfo)
+	if err != nil {
+		return nil, err
+	}
+	pinned, err := agent.PinAttachment(ctx, workspaceInfo, runner.Find)
+	if err != nil || !pinned {
+		return runner, err
+	}
+	return CreateRunner(ctx, workspaceInfo)
 }
 
 func downloadWorkspaceBinaries(

@@ -54,13 +54,16 @@ func bindManagedContainer(info *provider.AgentWorkspaceInfo, details *devconfig.
 
 func bindAttachment(info *provider.AgentWorkspaceInfo, result *devconfig.Result) error {
 	if result == nil {
-		return agent.ValidateInitialAttachment(info)
+		id, err := agent.ReadInitialAttachment(info)
+		info.AttachedContainerID = id
+		return err
 	}
 	if result.ContainerDetails == nil || result.ContainerDetails.ID == "" {
 		return errors.New("workspace has no saved container result; use a new workspace ID")
 	}
 	info.LastDevContainerConfig = result.DevContainerConfigWithPath
 	info.LifecycleContainerID = result.ContainerDetails.ID
+	info.AttachedContainerID = result.ContainerDetails.ID
 	return nil
 }
 

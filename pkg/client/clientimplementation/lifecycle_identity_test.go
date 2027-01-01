@@ -71,7 +71,8 @@ func TestAttachmentWithoutResult(t *testing.T) {
 	checkAttachmentRequests(t, client, "")
 	saved.LastDevContainerConfig = &devconfig.DevContainerConfigWithPath{}
 	require.NoError(t, agent.PersistAgentWorkspaceInfo(saved))
-	checkAttachmentRequests(t, client, "missing Docker attachment result")
+	checkAttachmentRequests(t, client, "devsy workspace delete attached --force")
+	checkAttachmentResume(t, client, saved)
 	ws.UID = "replacement"
 	checkAttachmentRequests(t, client, "")
 	path := filepath.Join(dir, provider.WorkspaceConfigFile)
@@ -86,6 +87,26 @@ func TestAttachmentWithoutResult(t *testing.T) {
 	require.Empty(t, info.LifecycleContainerID)
 	_, err = client.agentWorkspaceCommand("stop")
 	require.NoError(t, err)
+}
+
+func checkAttachmentResume(
+	t *testing.T,
+	client *workspaceClient,
+	saved *provider.AgentWorkspaceInfo,
+) {
+	t.Helper()
+	saved.AttachedContainerID = "recorded"
+	require.NoError(t, agent.PersistAgentWorkspaceInfo(saved))
+	_, info, err := client.AgentInfo(provider.CLIOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "recorded", info.LifecycleContainerID)
+	require.Equal(t, "recorded", info.AttachedContainerID)
+	for _, operation := range []string{"stop", "status"} {
+		_, err = client.agentWorkspaceCommand(operation)
+		require.ErrorContains(t, err, "no saved container result")
+	}
+	saved.AttachedContainerID = ""
+	require.NoError(t, agent.PersistAgentWorkspaceInfo(saved))
 }
 
 func checkAttachmentRequests(t *testing.T, client *workspaceClient, wantErr string) {

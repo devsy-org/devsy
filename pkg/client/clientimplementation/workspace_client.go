@@ -1,6 +1,7 @@
 package clientimplementation
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -178,6 +179,7 @@ func (s *workspaceClient) AgentInfo(
 	if err := loadContainerIdentity(info, cliOptions.IDLabels); err != nil {
 		return "", nil, err
 	}
+	info.LifecycleContainerID = cmp.Or(info.LifecycleContainerID, info.AttachedContainerID)
 	return compressAgentInfo(info)
 }
 
