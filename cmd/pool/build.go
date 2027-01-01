@@ -46,7 +46,7 @@ func newBuildCmd() *cobra.Command {
 }
 
 func buildAndPush(ctx context.Context, opts buildOptions, out, log io.Writer) error {
-	if opts.push == "" || strings.HasPrefix(opts.push, "-") || strings.Contains(opts.push, "@") {
+	if !isRepository(opts.push) {
 		return errors.New("--push must be an image repository without a tag or digest")
 	}
 	pool, root, err := buildPool(opts.file)
@@ -68,6 +68,11 @@ func buildAndPush(ctx context.Context, opts buildOptions, out, log io.Writer) er
 	}
 	images := publisher{docker: opts.local.docker, repository: opts.push}
 	return images.publish(ctx, builtPool{built, commit, controller}, out)
+}
+
+func isRepository(name string) bool {
+	ref, err := reference.ParseNormalizedNamed(name)
+	return err == nil && reference.IsNameOnly(ref)
 }
 
 func buildPool(file string) (*poolconfig.Pool, string, error) {

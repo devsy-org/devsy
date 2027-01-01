@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -11,8 +12,26 @@ const (
 	maxStdinPrompt = 1 << 20
 )
 
-func spoolPrompt(in io.Reader) (path string, remove func(), err error) {
-	data, err := io.ReadAll(io.LimitReader(in, maxStdinPrompt+1))
+func readPrompt(ctx context.Context, in io.Reader) ([]byte, error) {
+	type result struct {
+		data []byte
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		data, err := io.ReadAll(io.LimitReader(in, maxStdinPrompt+1))
+		done <- result{data, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case read := <-done:
+		return read.data, read.err
+	}
+}
+
+func spoolPrompt(ctx context.Context, in io.Reader) (path string, remove func(), err error) {
+	data, err := readPrompt(ctx, in)
 	if err != nil {
 		return "", nil, err
 	}

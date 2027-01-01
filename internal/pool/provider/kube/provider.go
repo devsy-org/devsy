@@ -28,6 +28,7 @@ const (
 
 	defaultReadyTimeout = 2 * time.Minute
 	removeTimeout       = time.Minute
+	recordTimeout       = 10 * time.Second
 	pollEvery           = 200 * time.Millisecond
 )
 

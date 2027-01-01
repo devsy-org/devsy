@@ -10,7 +10,8 @@ hooks = [
   { id = "end-of-file-fixer" },
   {
     id = "check-yaml",
-    args = ["--allow-multiple-documents"]
+    args = ["--allow-multiple-documents"],
+    exclude = "^charts/devsy-pool/templates/"
   },
   {
     id = "check-added-large-files",

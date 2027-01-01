@@ -147,8 +147,16 @@ func (p *Provider) startJob(
 	if err := p.verify(ctx, s, proxy, record); err != nil {
 		return err
 	}
-	_, err = p.runPod(ctx, p.jobPod(s.pool, s.id, s.spec, proxy), corev1.PodRunning)
-	return err
+	if _, err := p.runPod(
+		ctx,
+		p.jobPod(s.pool, s.id, s.spec, proxy),
+		corev1.PodRunning,
+	); err != nil {
+		failed, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+		defer cancel()
+		return errors.Join(err, record(failed, provider.PolicyVerdict{Result: probe.Failed}))
+	}
+	return nil
 }
 
 func (p *Provider) startProxy(ctx context.Context, s sessionRef) (netip.Addr, error) {

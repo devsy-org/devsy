@@ -46,7 +46,10 @@ func newRunCmd(resultFormat *string) *cobra.Command {
 			defer stop()
 			opts.format = *resultFormat
 			if opts.prompt == stdinPrompt {
-				path, remove, err := spoolPrompt(cmd.InOrStdin())
+				path, remove, err := spoolPrompt(ctx, cmd.InOrStdin())
+				if errors.Is(err, context.Canceled) {
+					return &workspace.CommandExitError{Code: interruptCode}
+				}
 				if err != nil {
 					return err
 				}
