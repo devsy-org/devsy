@@ -251,6 +251,7 @@ const SOURCE_TYPES: {
 ]
 
 const LAUNCH_TIMEOUT_MS = 10 * 60 * 1000
+const CLOSE_ANIMATION_MS = 150
 const LOOKUP_DELAY_MS = 300
 
 let {
@@ -662,8 +663,11 @@ function reset() {
 }
 
 $effect(() => {
-  if (!open) {
-    reset()
+  if (open) return
+  const timer = setTimeout(reset, CLOSE_ANIMATION_MS)
+  return () => {
+    clearTimeout(timer)
+    untrack(reset)
   }
 })
 
@@ -1273,7 +1277,7 @@ function focusSource(event: Event) {
   </div>
 {/snippet}
 
-<Dialog.Root {open} onOpenChange={handleOpenChange}>
+<Dialog.Root bind:open={() => open, handleOpenChange}>
   <Dialog.Content onOpenAutoFocus={focusSource} class="{currentStep === 'launch' ? 'sm:max-w-2xl' : 'sm:max-w-4xl'} max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
     <Dialog.Header class="border-b px-6 pt-5 pb-3 text-left">
       <Dialog.Title class="text-xl font-semibold tracking-tight">Create workspace</Dialog.Title>
