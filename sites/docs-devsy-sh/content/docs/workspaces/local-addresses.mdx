@@ -100,9 +100,11 @@ The addresses listen on the loopback interface only, so other computers cannot
 connect. Other users and programs on the same computer can, like any server on
 `localhost`. Requests with another `Host` header are refused.
 
-Web pages from elsewhere cannot change anything in your app. A `POST`, `PUT`,
-`PATCH`, `DELETE` or WebSocket request from a browser is refused unless it comes
-from a page at the same workspace, including its port addresses. This also
-refuses another workspace, a dev server on your computer such as
+A `POST`, `PUT`, `PATCH`, `DELETE` or WebSocket request from a browser is refused
+unless it comes from a page at the same workspace, including its port addresses.
+This also refuses another workspace, a dev server on your computer such as
 `http://localhost:3000`, and sign-in services that send a form back with `POST`.
-Links and other `GET` requests work, and so do tools that are not browsers.
+Tools that are not browsers work.
+
+`GET`, `HEAD` and `OPTIONS` requests are not checked, so a page from elsewhere can
+send them to your app. Keep them free of changes.
