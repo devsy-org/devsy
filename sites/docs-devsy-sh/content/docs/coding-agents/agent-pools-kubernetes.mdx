@@ -42,7 +42,8 @@ devsy pool build -f pool.yaml --push registry.example.com/team/my-agents
 ```
 
 The command prints a `provider` block. Replace `spec.provider` in your pool file
-with it. Run it again to pick up new commits.
+with it. Run it again to pick up new commits, and then update only the fields it
+prints, so that `pullSecret` or `runtimeClassName` stay in place.
 
 | Option | Meaning |
 |---|---|

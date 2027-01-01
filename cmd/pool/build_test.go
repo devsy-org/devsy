@@ -23,15 +23,26 @@ func (d *pushedDocker) Stream(_ context.Context, args ...string) error {
 }
 
 func TestPublisherReturnsTheDigestOfItsOwnRepository(t *testing.T) {
-	docker := &pushedDocker{digests: "other/p@sha256:1\nreg/p@sha256:2\n"}
-	images := publisher{docker: docker, repository: "reg/p"}
+	one, two := strings.Repeat("1", 64), strings.Repeat("2", 64)
+	docker := &pushedDocker{digests: "other/p@sha256:" + one + "\nreg.io/p@sha256:" + two + "\n"}
+	images := publisher{docker: docker, repository: "reg.io/p"}
 	got, err := images.push(t.Context(), "sha256:0123456789abcdef", "proxy")
 	require.NoError(t, err)
-	require.Equal(t, "reg/p@sha256:2", got)
+	require.Equal(t, "reg.io/p@sha256:"+two, got)
 	require.Equal(t, []string{
-		"tag sha256:0123456789abcdef reg/p:proxy-0123456789ab",
-		"push reg/p:proxy-0123456789ab",
+		"tag sha256:0123456789abcdef reg.io/p:proxy-0123456789ab",
+		"push reg.io/p:proxy-0123456789ab",
 	}, docker.ran)
+}
+
+func TestPublisherMatchesDockerHubShortNames(t *testing.T) {
+	images := publisher{
+		docker:     &pushedDocker{digests: "team/p@sha256:" + strings.Repeat("a", 64) + "\n"},
+		repository: "docker.io/team/p",
+	}
+	got, err := images.push(t.Context(), "sha256:0123456789abcdef", "proxy")
+	require.NoError(t, err)
+	require.Equal(t, "team/p@sha256:"+strings.Repeat("a", 64), got)
 }
 
 func TestBuildAndPushRefusesATaggedDigest(t *testing.T) {

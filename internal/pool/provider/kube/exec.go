@@ -92,7 +92,9 @@ func execArgv(req provider.ExecRequest) ([]string, error) {
 		argv = append(argv, "-u", name)
 	}
 	for _, name := range slices.Sorted(maps.Keys(req.Env)) {
-		argv = append(argv, name+"="+req.Env[name])
+		if !slices.Contains(req.Unset, name) {
+			argv = append(argv, name+"="+req.Env[name])
+		}
 	}
 	return append(argv, req.Argv...), nil
 }
@@ -109,11 +111,13 @@ type capture struct {
 func (c *capture) Write(chunk []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	kept := chunk[:min(len(chunk), c.max-len(c.data))]
-	c.truncated = c.truncated || len(kept) < len(chunk)
-	c.data = append(c.data, kept...)
-	if c.emit != nil && len(kept) != 0 {
-		c.emit(c.name, slices.Clone(kept))
+	c.data = append(c.data, chunk...)
+	if over := len(c.data) - c.max; over > 0 {
+		c.truncated = true
+		c.data = append(c.data[:0], c.data[over:]...)
+	}
+	if c.emit != nil && len(chunk) != 0 {
+		c.emit(c.name, slices.Clone(chunk))
 	}
 	return len(chunk), nil
 }

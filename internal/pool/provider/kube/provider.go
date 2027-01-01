@@ -110,16 +110,12 @@ func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource)
 	if r.UID == "" {
 		return provider.ErrUIDRequired
 	}
-	listed, err := p.list(ctx, pool, "")
-	if err != nil {
+	owned, err := p.owns(ctx, pool, r)
+	if err != nil || !owned {
 		return err
 	}
-	owned := slices.ContainsFunc(listed, func(have provider.Resource) bool {
-		return have.Kind == r.Kind && have.Name == r.Name && have.UID == r.UID &&
-			have.Labels[provider.LabelSession] == r.Labels[provider.LabelSession]
-	})
-	if !owned {
-		return nil
+	if err := p.stopPodsFirst(ctx, pool, r); err != nil {
+		return err
 	}
 	return p.remove(ctx, r)
 }
@@ -129,8 +125,33 @@ func (p *Provider) Reclaim(ctx context.Context, pool, id string) error {
 		return err
 	}
 	defer p.lock(id)()
+	return p.tearDown(ctx, pool, id, func(provider.Resource) bool { return true })
+}
+
+func (p *Provider) owns(ctx context.Context, pool string, r provider.Resource) (bool, error) {
+	listed, err := p.list(ctx, pool, "")
+	return slices.ContainsFunc(listed, func(have provider.Resource) bool {
+		return have.Kind == r.Kind && have.Name == r.Name && have.UID == r.UID &&
+			have.Labels[provider.LabelSession] == r.Labels[provider.LabelSession]
+	}), err
+}
+
+func (p *Provider) stopPodsFirst(ctx context.Context, pool string, r provider.Resource) error {
+	id := r.Labels[provider.LabelSession]
+	if r.Kind != kindPolicy || id == "" {
+		return nil
+	}
+	return p.sweep(ctx, pool, id, isPod)
+}
+
+func (p *Provider) tearDown(
+	ctx context.Context, pool, id string, match func(provider.Resource) bool,
+) error {
+	if err := p.sweep(ctx, pool, id, isPod); err != nil {
+		return err
+	}
 	p.stopRelay(id)
-	return p.sweep(ctx, pool, id, func(provider.Resource) bool { return true })
+	return p.sweep(ctx, pool, id, match)
 }
 
 func (p *Provider) sweep(
@@ -225,8 +246,7 @@ func (p *Provider) list(ctx context.Context, pool, id string) ([]provider.Resour
 func (p *Provider) remove(ctx context.Context, r provider.Resource) error {
 	uid := types.UID(r.UID)
 	opts := metav1.DeleteOptions{
-		GracePeriodSeconds: new(int64),
-		Preconditions:      &metav1.Preconditions{UID: &uid},
+		Preconditions: &metav1.Preconditions{UID: &uid},
 	}
 	var err error
 	switch r.Kind {

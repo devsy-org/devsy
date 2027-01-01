@@ -122,9 +122,8 @@ func (p *Provider) startStopped(
 		return err
 	}
 	if err := p.startJob(ctx, s, record); err != nil {
-		p.stopRelay(s.id)
 		cleanup := context.WithoutCancel(ctx)
-		return errors.Join(err, p.sweep(cleanup, s.pool, s.id, isPod))
+		return errors.Join(err, p.tearDown(cleanup, s.pool, s.id, isPod))
 	}
 	return nil
 }

@@ -25,6 +25,7 @@ import (
 )
 
 const (
+	runArg        = "run"
 	testPool      = "team"
 	testNamespace = "pools"
 	policyKind    = "network_policy"
@@ -148,12 +149,12 @@ func (s *ProviderSuite) TestExecBoundsOutputAndPassesEnvironment() {
 	s.Require().NoError(err)
 	s.transport.stdout, s.transport.code = "abcdef", 7
 	result, err := s.p.Exec(s.T().Context(), testPool, s.id, provider.ExecRequest{
-		Argv: []string{"run"}, Env: map[string]string{"B": "2", "A": "1"},
+		Argv: []string{runArg}, Env: map[string]string{"B": "2", "A": "1"},
 		Unset: []string{"C"}, MaxStdout: 3,
 	})
 	s.Require().NoError(err)
 	s.Equal(7, result.ExitCode)
-	s.Equal("abc", string(result.Stdout))
+	s.Equal("def", string(result.Stdout))
 	s.True(result.StdoutTruncated)
 	s.Equal([]string{"env", "-u", "C", "A=1", "B=2", "run"}, s.transport.argv)
 }
@@ -171,6 +172,26 @@ func (s *ProviderSuite) TestDeleteNeedsTheListedUID() {
 	s.Len(s.kinds(), len(listed)-1)
 	stale.UID = ""
 	s.Require().ErrorIs(s.p.Delete(ctx, testPool, stale), provider.ErrUIDRequired)
+}
+
+func (s *ProviderSuite) TestExecStreamsEverythingAndUnsetWinsOverEnv() {
+	s.Require().NoError(s.p.Spawn(s.T().Context(), s.spec()))
+	_, err := s.start()
+	s.Require().NoError(err)
+	s.transport.stdout = "abcdef"
+	var streamed []byte
+	_, err = s.p.Exec(s.T().Context(), testPool, s.id, provider.ExecRequest{
+		Argv: []string{
+			runArg,
+		},
+		Env:       map[string]string{"A": "1"},
+		Unset:     []string{"A"},
+		MaxStdout: 3,
+		Output:    func(_ string, data []byte) { streamed = append(streamed, data...) },
+	})
+	s.Require().NoError(err)
+	s.Equal("abcdef", string(streamed))
+	s.Equal([]string{"env", "-u", "A", runArg}, s.transport.argv)
 }
 
 func (s *ProviderSuite) report(internet string) []byte {

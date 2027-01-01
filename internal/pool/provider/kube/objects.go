@@ -32,6 +32,7 @@ const (
 	configVolume = "config"
 	socketVolume = "events"
 	proxyUser    = 65532
+	stopSeconds  = 5
 )
 
 var privateRanges = []string{
@@ -171,10 +172,11 @@ func (p *Provider) basePod(meta metav1.ObjectMeta, container corev1.Container) *
 	pod := &corev1.Pod{
 		ObjectMeta: meta,
 		Spec: corev1.PodSpec{
-			Containers:                   []corev1.Container{container},
-			RestartPolicy:                corev1.RestartPolicyNever,
-			AutomountServiceAccountToken: new(false),
-			EnableServiceLinks:           new(false),
+			Containers:                    []corev1.Container{container},
+			RestartPolicy:                 corev1.RestartPolicyNever,
+			AutomountServiceAccountToken:  new(false),
+			TerminationGracePeriodSeconds: new(int64(stopSeconds)),
+			EnableServiceLinks:            new(false),
 		},
 	}
 	for _, name := range p.cfg.PullSecrets {

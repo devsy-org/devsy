@@ -12,6 +12,7 @@ import (
 	"github.com/devsy-org/devsy/internal/pool/imagebuild"
 	"github.com/devsy-org/devsy/internal/pool/poolconfig"
 	"github.com/devsy-org/devsy/internal/pool/specbuild"
+	"github.com/distribution/reference"
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/yaml"
 )
@@ -157,10 +158,22 @@ func (images publisher) push(ctx context.Context, id, role string) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("inspect %s image: %w", role, err)
 	}
-	for digest := range strings.FieldsSeq(string(raw)) {
-		if strings.HasPrefix(digest, images.repository+"@") {
-			return digest, nil
-		}
+	if digest, ok := digestFor(images.repository, string(raw)); ok {
+		return digest, nil
 	}
 	return "", fmt.Errorf("the registry reported no digest for the %s image", role)
+}
+
+func digestFor(repository, digests string) (string, bool) {
+	want, err := reference.ParseNormalizedNamed(repository)
+	if err != nil {
+		return "", false
+	}
+	for digest := range strings.FieldsSeq(digests) {
+		got, err := reference.ParseNormalizedNamed(digest)
+		if err == nil && got.Name() == reference.TrimNamed(want).Name() {
+			return digest, true
+		}
+	}
+	return "", false
 }
