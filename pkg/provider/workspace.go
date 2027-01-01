@@ -206,6 +206,7 @@ type AgentWorkspaceInfo struct {
 	// with. CLIOptions is never persisted, so exec reads them from here.
 	ExecIDLabels         []string `json:"execIdLabels,omitempty"`
 	LifecycleContainerID string   `json:"lifecycleContainerId,omitempty"`
+	AttachedContainerID  string   `json:"attachedContainerId,omitempty"`
 
 	// ContentFolder holds the folder where the content is stored
 	ContentFolder string `json:"contentFolder,omitempty"`

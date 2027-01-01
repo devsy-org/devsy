@@ -11,6 +11,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agent"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/tunnel"
 	clientpkg "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -71,6 +72,10 @@ func (cmd *LogsCmd) Run(ctx context.Context, args []string) error {
 	sshServerCmd += log.ForwardFlagString()
 
 	timeout := config.ParseTimeOption(devsyConfig, config.ContextOptionAgentInjectTimeout)
+	containerID, err := logsContainerID(client)
+	if err != nil {
+		return err
+	}
 
 	pb, err := tunnel.NewPipeBridge()
 	if err != nil {
@@ -89,7 +94,7 @@ func (cmd *LogsCmd) Run(ctx context.Context, args []string) error {
 			})
 		},
 		func(ctx context.Context, stdout, stdin *os.File) error {
-			return runLogsSession(stdout, stdin, client)
+			return runLogsSession(stdout, stdin, client, containerID)
 		},
 	)
 }
@@ -172,6 +177,18 @@ func localLogsAgentInfo(
 	return info, nil
 }
 
+func logsContainerID(client clientpkg.WorkspaceClient) (string, error) {
+	_, info, err := client.AgentInfo(provider.CLIOptions{ContainerTunnel: true})
+	if err == nil {
+		return info.LifecycleContainerID, nil
+	}
+	if _, recorded, recordedErr := client.AgentInfo(provider.CLIOptions{}); recordedErr == nil &&
+		recorded.LifecycleContainerID != "" {
+		return recorded.LifecycleContainerID, nil
+	}
+	return "", fmt.Errorf("resolve workspace container for logs: %w", err)
+}
+
 type injectLogsAgentParams struct {
 	client       clientpkg.WorkspaceClient
 	sshServerCmd string
@@ -180,7 +197,11 @@ type injectLogsAgentParams struct {
 	stdout       *os.File
 }
 
-func runLogsSession(stdout, stdin *os.File, client clientpkg.WorkspaceClient) error {
+func runLogsSession(
+	stdout, stdin *os.File,
+	client clientpkg.WorkspaceClient,
+	containerID string,
+) error {
 	info, err := localLogsAgentInfo(client)
 	if err != nil {
 		return err
@@ -204,15 +225,20 @@ func runLogsSession(stdout, stdin *os.File, client clientpkg.WorkspaceClient) er
 		}
 	}
 
-	agentCommand := fmt.Sprintf(
+	session.Stdout = os.Stdout
+	session.Stderr = os.Stderr
+	return session.Run(logsAgentCommand(client, containerID) + log.ForwardFlagString())
+}
+
+func logsAgentCommand(client clientpkg.WorkspaceClient, containerID string) string {
+	command := fmt.Sprintf(
 		"%s internal agent workspace logs --context %s --id %s",
 		shellescape.Quote(client.AgentPath()),
 		shellescape.Quote(client.Context()),
 		shellescape.Quote(client.Workspace()),
 	)
-	agentCommand += log.ForwardFlagString()
-
-	session.Stdout = os.Stdout
-	session.Stderr = os.Stderr
-	return session.Run(agentCommand)
+	if containerID != "" {
+		command += " --" + names.ContainerID + " " + shellescape.Quote(containerID)
+	}
+	return command
 }

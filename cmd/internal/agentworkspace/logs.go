@@ -36,7 +36,8 @@ const (
 type LogsCmd struct {
 	*flags.GlobalFlags
 
-	ID string
+	ID          string
+	ContainerID string
 
 	Source     string
 	RunID      string
@@ -61,6 +62,7 @@ func NewLogsCmd(flags *flags.GlobalFlags) *cobra.Command {
 	}
 	cliflags.Add(c, cliflags.String(&cmd.ID, names.ID, "", "The workspace id"))
 	_ = c.MarkFlagRequired(names.ID)
+	c.Flags().StringVar(&cmd.ContainerID, names.ContainerID, "", "The recorded container ID")
 	c.Flags().StringVar(&cmd.Source, names.Source, sourceContainer, "container or setup")
 	c.Flags().StringVar(&cmd.RunID, "run", "", "The run ID (setup source)")
 	c.Flags().StringVar(&cmd.Hook, "hook", "", "Only this lifecycle hook (setup source)")
@@ -90,6 +92,7 @@ func (cmd *LogsCmd) Run(ctx context.Context) error {
 		return fmt.Errorf("workspace %q not found", cmd.ID)
 	}
 
+	workspaceInfo.LifecycleContainerID = cmd.ContainerID
 	runner, err := devcontainer.NewRunner(
 		ctx,
 		config.ContainerDevsyHelperLocation,
