@@ -154,8 +154,9 @@ func (p *Provider) ExportWorkspace(
 	if err != nil {
 		cancel()
 		_ = archive.CloseWithError(err)
-		<-done
-		return err
 	}
-	return <-done
+	if streamErr := <-done; err == nil {
+		err = streamErr
+	}
+	return err
 }
