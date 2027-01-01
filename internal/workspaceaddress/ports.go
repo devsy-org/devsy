@@ -57,7 +57,7 @@ func NewPortConfig(merged *devcontainer.MergedDevContainerConfig) PortConfig {
 	}
 	for key, attribute := range merged.PortsAttributes {
 		if target, ok := parseTarget(key); ok {
-			ports.add(target, attribute)
+			addPort(&ports, target, attribute)
 		}
 	}
 	slices.SortFunc(ports.labelled, func(a, b namedTarget) int {
@@ -69,7 +69,7 @@ func NewPortConfig(merged *devcontainer.MergedDevContainerConfig) PortConfig {
 	return ports
 }
 
-func (p *PortConfig) add(target Target, attribute devcontainer.PortAttribute) {
+func addPort(p *PortConfig, target Target, attribute devcontainer.PortAttribute) {
 	if target.Host == localhost {
 		p.local[target.Port] = attribute
 	}
