@@ -941,3 +941,11 @@ export async function wslWorkspacesList(): Promise<
 > {
   return invoke<import("$shared/wsl.js").WslSnapshot>("wsl_workspaces_list")
 }
+
+export async function addressesHttpsStatus(): Promise<boolean> {
+  return invoke<boolean>("addresses_https_status")
+}
+
+export async function addressesHttpsSet(enabled: boolean): Promise<void> {
+  return invoke<void>("addresses_https_set", { enabled })
+}

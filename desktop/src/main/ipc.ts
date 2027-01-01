@@ -2,6 +2,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { app, dialog, ipcMain } from "electron"
 import { registerGatewayIpc } from "./gateway-ipc.js"
+import { registerAddressIpc } from "./ipc/addresses.js"
 import { registerAppIpc } from "./ipc/app.js"
 import { registerCompareIpc } from "./ipc/compare.js"
 import type { IpcDependencies } from "./ipc/dependencies.js"
@@ -63,6 +64,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   registerEvidenceIpc(deps)
   registerPoolIpc(deps)
   registerWslIpc(deps)
+  registerAddressIpc(deps)
   const expiry = registerExpiryIpc(deps, workspaces.tunnelProcesses)
 
   return { ...workspaces, ...updates, ...expiry }

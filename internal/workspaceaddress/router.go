@@ -79,8 +79,10 @@ func (r *Router) Run(ctx context.Context) error {
 		return err
 	}
 	server := &http.Server{Handler: r, ReadHeaderTimeout: readHeaderTimeout}
+	config := r.tlsConfig()
 	for _, listener := range listeners {
-		go func() { _ = server.Serve(listener) }()
+		sniffing := newSniffListener(listener, config)
+		go func() { _ = server.Serve(sniffing) }()
 	}
 	defer r.shutdown(server)
 	state := routerState{Port: r.port, Version: r.version, Token: r.token}

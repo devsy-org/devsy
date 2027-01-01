@@ -774,6 +774,8 @@ const COMMANDS: Record<string, Handler> = {
 
   get_app_settings: () => MOCK_APP_SETTINGS,
   wsl_supported: () => false,
+  addresses_https_status: () => false,
+  addresses_https_set: () => undefined,
   wsl_workspaces_list: () => ({ state: "off" }),
   set_app_settings: (args) => {
     const patch = (args?.patch ?? {}) as Partial<

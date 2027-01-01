@@ -23,7 +23,7 @@ func forbiddenOrigin(r *http.Request, record Record, routerPort int) bool {
 
 func ownOrigin(origin string, record Record, routerPort int) bool {
 	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Scheme != "http" {
+	if err != nil || (parsed.Scheme != schemeHTTP && parsed.Scheme != schemeHTTPS) {
 		return false
 	}
 	name, _, ok := parseHost(parsed.Host, routerPort)

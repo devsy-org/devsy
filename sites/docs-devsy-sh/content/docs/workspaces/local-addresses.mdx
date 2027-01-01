@@ -14,6 +14,45 @@ Two workspaces that both listen on port 3000 are reachable side by side, and the
 browser keeps their cookies apart. No certificate, hosts file, or administrator
 access is needed.
 
+## Use HTTPS
+
+Some apps and sign-in setups need `https`. Turn it on once on each computer:
+
+```bash
+devsy workspace addresses trust
+```
+
+Devsy creates a certificate authority, asks your computer to trust it, and from
+then on shows `https://<workspace>.localhost:15080`. In the desktop app, the
+switch is in **Settings**, under **Network**. Restart a browser that was already
+open. HTTP keeps working on the same port, and nothing is redirected.
+
+| System | What happens |
+| --- | --- |
+| macOS | The certificate goes into your login keychain. You confirm with your password. |
+| Windows | The certificate goes into your user's root store. You accept a security warning. |
+| Linux | The certificate goes into the databases of Chrome, Chromium and Firefox in your home directory. It needs `certutil`, from `libnss3-tools`, `nss-tools` or `nss`. |
+
+The certificate authority can only sign `.localhost` names, and its key stays in
+Devsy's state directory on your computer. Each workspace gets its own
+certificate.
+
+Some programs keep their own list of certificate authorities, among them Node,
+Python, and on Linux also `curl`. Use the `http` address with them, or point them
+at the certificate that `trust` prints, for example with `NODE_EXTRA_CA_CERTS`.
+Some sign-in providers refuse `.localhost` addresses with or without HTTPS.
+
+If Devsy runs inside WSL, browsers on Windows do not see what `trust` did inside
+WSL. Import the certificate into Windows to use HTTPS there.
+
+To stop trusting the certificate authority and delete it:
+
+```bash
+devsy workspace addresses untrust
+```
+
+Run `trust` again after installing a new browser on Linux.
+
 ## List the addresses
 
 ```bash
@@ -23,7 +62,7 @@ devsy workspace addresses --result-format json
 ```
 
 The list also shows a fallback such as `http://127.0.0.1:52114` for each
-workspace. Use it with programs that cannot resolve `.localhost` names: Node,
+workspace. The fallback always uses HTTP. Use it with programs that cannot resolve `.localhost` names: Node,
 Python and Go programs on Windows, on older macOS releases, and in Linux
 containers without systemd-resolved, and Safari on older macOS releases. The
 fallback reaches the default port only.
@@ -101,7 +140,8 @@ connect. Other users and programs on the same computer can, like any server on
 `localhost`. Requests with another `Host` header are refused.
 
 A `POST`, `PUT`, `PATCH`, `DELETE` or WebSocket request from a browser is refused
-unless it comes from a page at the same workspace, including its port addresses.
+unless it comes from a page at the same workspace, including its port addresses, over either
+HTTP or HTTPS.
 This also refuses another workspace, a dev server on your computer such as
 `http://localhost:3000`, and sign-in services that send a form back with `POST`.
 Tools that are not browsers work.

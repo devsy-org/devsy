@@ -24,7 +24,7 @@ type addressesCmd struct {
 
 func NewAddressesCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &addressesCmd{GlobalFlags: globalFlags}
-	return &cobra.Command{
+	command := &cobra.Command{
 		Use:   "addresses [workspace-name]",
 		Short: "List the local web addresses of started workspaces",
 		Args:  cobra.MaximumNArgs(1),
@@ -33,6 +33,8 @@ func NewAddressesCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		},
 		ValidArgsFunction: completion.WorkspaceCompleter(cmd.GlobalFlags),
 	}
+	command.AddCommand(newTrustCmd(globalFlags), newUntrustCmd(globalFlags))
+	return command
 }
 
 func (cmd *addressesCmd) run(ctx context.Context, out io.Writer, args []string) error {
@@ -98,7 +100,7 @@ func (cmd *addressesCmd) addresses(ctx context.Context) ([]workspaceaddress.Addr
 	for _, record := range records {
 		ports := workspaceaddress.SavedPorts(record)
 		record.FallbackPort = router.Fallbacks[record.Name]
-		addresses = append(addresses, workspaceaddress.Describe(record, router.Port, ports))
+		addresses = append(addresses, workspaceaddress.Describe(record, router, ports))
 	}
 	return addresses, nil
 }

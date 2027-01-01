@@ -60,7 +60,8 @@ func (e *endpoint) serve(
 	}
 	if !found {
 		var ok bool
-		if target, ok = e.detect(w, ports, routerPort); !ok {
+		scheme := requestScheme(r)
+		if target, ok = e.detect(w, ports, scheme, routerPort); !ok {
 			return
 		}
 	}
@@ -70,6 +71,7 @@ func (e *endpoint) serve(
 func (e *endpoint) detect(
 	w http.ResponseWriter,
 	ports PortConfig,
+	scheme string,
 	routerPort int,
 ) (Target, bool) {
 	listening, err := e.listeningPorts()
@@ -84,7 +86,7 @@ func (e *endpoint) detect(
 	fmt.Fprintf(&message, "No default port for workspace %s. Listening ports:\n", e.record.Name)
 	for _, number := range ports.Applications(listening) {
 		selected := strconv.Itoa(number) + "." + e.record.Name
-		fmt.Fprintf(&message, "  %s\n", URL(selected, routerPort))
+		fmt.Fprintf(&message, "  %s\n", URL(scheme, selected, routerPort))
 	}
 	http.Error(w, message.String(), http.StatusNotFound)
 	return Target{}, false

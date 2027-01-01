@@ -17,7 +17,11 @@ import (
 	"github.com/onsi/gomega"
 )
 
-const formatJSON = "json"
+const (
+	formatJSON       = "json"
+	cmdAddresses     = "addresses"
+	flagResultFormat = "--result-format"
+)
 
 type reply struct {
 	status int
@@ -78,7 +82,7 @@ var _ = ginkgo.Describe("devsy workspace addresses",
 
 func listAddresses(ctx context.Context, f *framework.Framework) []workspaceaddress.Address {
 	out, err := f.ExecCommandOutput(ctx,
-		[]string{cmdWorkspace, "addresses", "--result-format", formatJSON})
+		[]string{cmdWorkspace, cmdAddresses, flagResultFormat, formatJSON})
 	framework.ExpectNoError(err)
 	var addresses []workspaceaddress.Address
 	framework.ExpectNoError(json.Unmarshal([]byte(out), &addresses))
