@@ -14,6 +14,8 @@ import (
 	"github.com/onsi/gomega"
 )
 
+const detachRunVerb = "run"
+
 const detachPoolFile = `apiVersion: devsy.sh/v1alpha1
 kind: Pool
 metadata:
@@ -41,7 +43,7 @@ var _ = ginkgo.Describe("detached pool jobs", ginkgo.Label("tool-contract"), fun
 		command, requests := detachCommand(
 			ctx,
 			[]string{
-				"run",
+				detachRunVerb,
 				sessionPoolName,
 				"--agent",
 				"test",
@@ -84,7 +86,7 @@ func detachCommand(
 	file := filepath.Join(home, "pool.yaml")
 	framework.ExpectNoError(os.WriteFile(file, []byte(detachPoolFile), 0o600))
 	args = append([]string{poolCommand}, args...)
-	if args[1] == "run" {
+	if args[1] == detachRunVerb {
 		args = append(args, "--file", file, "--result-format", "json")
 	}
 	binary := framework.NewDefaultFramework("bin")
