@@ -20,6 +20,7 @@ import (
 const (
 	outputsName = "outputs"
 	outputExt   = ".jsonl"
+	tempPrefix  = ".tmp-"
 )
 
 var errIncompleteOutput = errors.New("saved output has no result")
@@ -32,9 +33,9 @@ func (o outputStore) path(id string) string {
 
 func (o outputStore) save(ctx context.Context, h *history) {
 	h.mu.Lock()
-	frames := slices.Clone(h.frames)
+	frames, replay := slices.Clone(h.frames), h.replay
 	h.mu.Unlock()
-	if len(frames) == 0 || replayed(frames[0]) || !session.ValidID(frames[0].Session) {
+	if replay || len(frames) == 0 || !session.ValidID(frames[0].Session) {
 		return
 	}
 	id := frames[0].Session
@@ -43,15 +44,11 @@ func (o outputStore) save(ctx context.Context, h *history) {
 	}
 }
 
-func replayed(first frame) bool {
-	return first.Existing != nil && *first.Existing
-}
-
 func (o outputStore) write(id string, frames []frame) (err error) {
 	if err := os.MkdirAll(o.dir, 0o700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(o.dir, ".tmp-*")
+	file, err := os.CreateTemp(o.dir, tempPrefix+"*")
 	if err != nil {
 		return err
 	}
@@ -95,6 +92,21 @@ func (o outputStore) load(id string) (frames []frame, err error) {
 			return nil, err
 		}
 		frames = append(frames, f)
+	}
+}
+
+func (o outputStore) removeTemporary(ctx context.Context) {
+	entries, err := os.ReadDir(o.dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), tempPrefix) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(o.dir, entry.Name())); err != nil {
+			slog.WarnContext(ctx, "could not remove unfinished pool output")
+		}
 	}
 }
 

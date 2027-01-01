@@ -75,7 +75,11 @@ func (o runOptions) run(ctx context.Context, name string, out runOutput) error {
 		return err
 	}
 	if o.detach {
-		return startDetached(ctx, layout.SocketPath(), req, detachedOutput{o.format, out.stdout})
+		err = startDetached(ctx, layout.SocketPath(), req, detachedOutput{o.format, out.stdout})
+		if err != nil && ctx.Err() != nil {
+			return &workspace.CommandExitError{Code: interruptCode}
+		}
+		return err
 	}
 	out.patch = &patchFile{path: o.patch}
 	err = submitRun(ctx, layout.SocketPath(), req, out)

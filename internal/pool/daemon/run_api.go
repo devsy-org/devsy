@@ -262,6 +262,7 @@ func (s *runService) execute(ctx context.Context, req request, h *history) {
 func (s *runService) runRequest(ctx context.Context, req request, h *history) frame {
 	cur, err := s.store.LookupKey(req.RequestID)
 	if err == nil && hasEnded(cur) {
+		h.markReplay()
 		progressFrames(req.RequestID, h)(session.Admission{Session: cur, Existing: true}, true)
 		return s.exit(cur)
 	}

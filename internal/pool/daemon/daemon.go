@@ -111,6 +111,7 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 		return err
 	}
 	outputs := outputStore{dir: filepath.Join(cfg.lock.Dir(), outputsName)}
+	outputs.removeTemporary(ctx)
 	sweep := servingSweep{clock: clock, pass: outputs.pruneAfter(eng.Sweep, cfg.store)}
 	next := sweep.runPass(ctx)
 	if err := ctx.Err(); err != nil {
