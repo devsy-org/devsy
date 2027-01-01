@@ -228,6 +228,10 @@ func commands(hooks []types.LifecycleHook, redirect string) string {
 	return b.String()
 }
 
+func RunPrefix() []string {
+	return []string{"/bin/sh", scriptDir + "/" + runScript}
+}
+
 func (b Builder) buildFinal(
 	ctx context.Context,
 	p *buildPlan,
@@ -254,7 +258,7 @@ func (b Builder) buildFinal(
 	}
 	return specbuild.ImageInfo{
 		ID:         details.ID,
-		ExecPrefix: []string{"/bin/sh", scriptDir + "/" + runScript},
+		ExecPrefix: RunPrefix(),
 	}, nil
 }
 

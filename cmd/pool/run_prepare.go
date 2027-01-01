@@ -41,14 +41,24 @@ type prepareRequest struct {
 }
 
 func (o localRunOptions) preparer(ctx context.Context, req prepareRequest) (prepareRun, error) {
-	spec := req.pool.Spec
-	request, err := egressRequest(spec)
+	built, commit, err := o.build(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+	return preparedRun(built, commit), nil
+}
+
+func (o localRunOptions) build(
+	ctx context.Context, req prepareRequest,
+) (built specbuild.Built, commit string, err error) {
+	spec := req.pool.Spec
+	request, err := egressRequest(spec)
+	if err != nil {
+		return built, "", err
+	}
 	dir, err := buildDir(req)
 	if err != nil {
-		return nil, err
+		return built, "", err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	warn := func(message string) { _, _ = fmt.Fprintln(req.log, "warning:", message) }
@@ -60,20 +70,20 @@ func (o localRunOptions) preparer(ctx context.Context, req prepareRequest) (prep
 	}
 	checkout, err := o.clone(ctx, spec, dir, req.log)
 	if err != nil {
-		return nil, err
+		return built, "", err
 	}
 	if request.Egress.Image, err = o.sidecarImage(ctx, builder); err != nil {
-		return nil, err
+		return built, "", err
 	}
 	request.WorkspaceRoot, request.SourceDir = checkout.Dir, checkout.Dir
 	request.Ref, request.Warn = checkout.Commit, warn
-	built, err := specbuild.Prepare(ctx, request, builder)
+	built, err = specbuild.Prepare(ctx, request, builder)
 	if err != nil {
-		return nil, err
+		return built, "", err
 	}
 	_, _ = fmt.Fprintf(req.log, "pool workspace is ready at commit %s (%s)\n",
 		checkout.Commit, o.commitSource(spec))
-	return preparedRun(built, checkout.Commit), nil
+	return built, checkout.Commit, nil
 }
 
 func (o localRunOptions) commitSource(spec poolconfig.Spec) string {

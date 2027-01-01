@@ -41,7 +41,7 @@ func NewUpCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 func newUpCmd(opts upOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "up",
-		Short: "Start a local agent workspace pool",
+		Short: "Start an agent workspace pool",
 		Long: "Start a local agent workspace pool on native Linux Docker.\n\n" +
 			"The pool clones spec.source at spec.source.ref, builds its devcontainer and copies the\n" +
 			"checkout into the workspace image. Image builds and create commands have normal network\n" +
@@ -121,6 +121,9 @@ func (w shutdownWatchdog) arm(signals context.Context, restore, cancel context.C
 }
 
 func runPool(ctx context.Context, opts upOptions) error {
+	if pool, err := loadPool(opts.file); err == nil && pool.Spec.Provider.Name == kubernetesName {
+		return runClusterPool(ctx, opts, pool)
+	}
 	check, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if !hostSupportsEnforcement(check, opts.goos, opts.query) {
