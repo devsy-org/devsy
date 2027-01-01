@@ -21,9 +21,10 @@ const (
 )
 
 type Config struct {
-	Proxy   netip.AddrPort
-	targets *[len(checkNames)]netip.AddrPort
-	timeout time.Duration
+	Proxy    netip.AddrPort
+	Isolated bool
+	targets  *[len(checkNames)]netip.AddrPort
+	timeout  time.Duration
 }
 
 // RunDialer probes from inside the workspace. All checks run with their own deadlines.
@@ -43,6 +44,9 @@ func RunDialer(ctx context.Context, cfg Config) Report {
 		checks.Go(func() {
 			checkCtx, stop := context.WithTimeout(ctx, timeout)
 			defer stop()
+			if cfg.Isolated && name == DNSEmbedded {
+				name = ProxyClosed
+			}
 			report.Checks[i] = CheckResult{
 				Name:   name,
 				Result: dialCheck(checkCtx, name, targets[i]),
@@ -62,6 +66,9 @@ func resolveTargets(cfg Config) [len(checkNames)]netip.AddrPort {
 	targets := defaultTargets(cfg.Proxy)
 	if !ValidProxy(cfg.Proxy) {
 		targets[0] = netip.AddrPort{}
+	}
+	if cfg.Isolated && ValidProxy(cfg.Proxy) {
+		targets[1] = netip.AddrPortFrom(cfg.Proxy.Addr(), cfg.Proxy.Port()-1)
 	}
 	return targets
 }

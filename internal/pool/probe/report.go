@@ -11,6 +11,7 @@ import (
 const (
 	ProxyTCP     = "proxy_tcp"
 	DNSEmbedded  = "dns_embedded"
+	ProxyClosed  = "proxy_closed_port"
 	DirectTCPv4  = "direct_tcp_v4"
 	DirectTCPv6  = "direct_tcp_v6"
 	MetadataTCP  = "metadata_tcp"
@@ -115,11 +116,15 @@ func (r Report) valid() bool {
 		return false
 	}
 	for i, check := range r.Checks {
-		if check.Name != checkNames[i] || !validResult(check.Result) {
+		if !validName(i, check.Name) || !validResult(check.Result) {
 			return false
 		}
 	}
 	return true
+}
+
+func validName(i int, name string) bool {
+	return name == checkNames[i] || checkNames[i] == DNSEmbedded && name == ProxyClosed
 }
 
 func validResult(value string) bool {
