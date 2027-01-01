@@ -74,6 +74,9 @@ type SSHCmd struct {
 	exit                 func(int)
 	resume               *stdioResume
 
+	forwardingOnly bool
+	noActivity     bool
+
 	limited     bool
 	environment map[string]string
 }
@@ -153,6 +156,7 @@ func (cmd *SSHCmd) registerFlags(sshCmd *cobra.Command) {
 	cmd.registerAgentForwardingFlags(sshCmd)
 	cmd.registerServiceFlags(sshCmd)
 	cmd.registerTerminalFlags(sshCmd)
+	cmd.registerRouterFlags(sshCmd)
 }
 
 func (cmd *SSHCmd) registerPortForwardingFlags(sshCmd *cobra.Command) {
@@ -241,6 +245,16 @@ func (cmd *SSHCmd) registerServiceFlags(sshCmd *cobra.Command) {
 	)
 }
 
+func (cmd *SSHCmd) registerRouterFlags(sshCmd *cobra.Command) {
+	cliflags.Add(
+		sshCmd,
+		cliflags.Bool(&cmd.forwardingOnly, names.ForwardingOnly, false,
+			"Plain connection for the address router: no services or host credentials").Hidden(),
+		cliflags.Bool(&cmd.noActivity, names.NoActivity, false,
+			"With --forwarding-only, do not count the connection as workspace activity").Hidden(),
+	)
+}
+
 func (cmd *SSHCmd) registerTerminalFlags(sshCmd *cobra.Command) {
 	cliflags.Add(
 		sshCmd,
@@ -272,17 +286,39 @@ func (cmd *SSHCmd) execute(ctx context.Context, args []string) error {
 	client, err := workspace2.Get(ctx, workspace2.GetOptions{
 		DevsyConfig:    devsyConfig,
 		Args:           args,
-		ChangeLastUsed: true,
+		ChangeLastUsed: !cmd.noActivity,
 		Owner:          cmd.Owner,
 		LocalOnly:      cmd.Stdio,
 	})
 	if err != nil {
 		return err
 	}
+	if err := cmd.applyForwardingOnly(devsyConfig, client); err != nil {
+		return err
+	}
 	if err := cmd.withholdFromLimited(ctx, devsyConfig, client); err != nil {
 		return err
 	}
 	return cmd.Run(ctx, devsyConfig, client)
+}
+
+func (cmd *SSHCmd) applyForwardingOnly(
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+) error {
+	if !cmd.forwardingOnly {
+		if cmd.noActivity {
+			return fmt.Errorf("--no-activity requires --forwarding-only")
+		}
+		return nil
+	}
+	if _, ok := client.(client2.WorkspaceClient); !ok || !cmd.Stdio {
+		return fmt.Errorf("--forwarding-only requires --stdio and a provider that runs workspaces")
+	}
+	restricted.WithholdCredentials(devsyConfig)
+	cmd.StartServices, cmd.AgentForwarding, cmd.GPGAgentForwarding = false, false, false
+	cmd.ReuseSSHAuthSock, cmd.NoStart = "", true
+	return nil
 }
 
 func (cmd *SSHCmd) withholdFromLimited(
@@ -415,6 +451,9 @@ func (cmd *SSHCmd) jumpContainer(
 	if cmd.NoStart {
 		containerTunnel = containerTunnel.RequireRunning()
 	}
+	if cmd.noActivity {
+		containerTunnel = containerTunnel.WithoutConfigRefresh()
+	}
 	return containerTunnel.
 		Run(ctx, func(ctx context.Context, containerClient *ssh.Client) error {
 			// we have a connection to the container, make sure others can connect as well
@@ -448,6 +487,7 @@ func (cmd *SSHCmd) startTunnel(
 		Workdir:          workdir,
 		User:             cmd.User,
 		ReuseSSHAuthSock: cmd.ReuseSSHAuthSock,
+		Untracked:        cmd.noActivity,
 	}
 	command := tunnel.BuildSSHServerCommand(server)
 

@@ -104,6 +104,8 @@ const (
 	TermMode             = "term-mode"
 	InstallTerminfo      = "install-terminfo"
 	TrackActivity        = "track-activity"
+	NoActivity           = "no-activity"
+	ForwardingOnly       = "forwarding-only"
 	RequireUID           = "require-uid"
 	RequireGID           = "require-gid"
 )

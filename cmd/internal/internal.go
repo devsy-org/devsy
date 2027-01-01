@@ -24,6 +24,7 @@ func NewInternalCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd.AddCommand(NewLogsDaemonCmd(globalFlags))
 	cmd.AddCommand(NewRunUserCommandsCmd(globalFlags))
 	cmd.AddCommand(NewRunUserCommandsCmdAlias(globalFlags))
+	cmd.AddCommand(NewAddressRouterCmd())
 
 	// Utility plumbing commands. The agentPreRunE hook is attached per-command
 	// (not on the `internal` parent) so the daemon-local/logs-daemon/

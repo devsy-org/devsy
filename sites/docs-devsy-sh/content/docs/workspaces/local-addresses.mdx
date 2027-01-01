@@ -1,0 +1,110 @@
+---
+title: Local Addresses
+description: Open each workspace's app at its own name, such as http://my-app.localhost:15080.
+---
+
+Every workspace you start with `devsy workspace up` gets a web address on your
+computer:
+
+```text
+http://<workspace>.localhost:15080
+```
+
+Two workspaces that both listen on port 3000 are reachable side by side, and the
+browser keeps their cookies apart. No certificate, hosts file, or administrator
+access is needed.
+
+## List the addresses
+
+```bash
+devsy workspace addresses
+devsy workspace addresses my-app
+devsy workspace addresses --result-format json
+```
+
+The list also shows a fallback such as `http://127.0.0.1:52114` for each
+workspace. Use it with programs that cannot resolve `.localhost` names: Node,
+Python and Go programs on Windows, on older macOS releases, and in Linux
+containers without systemd-resolved, and Safari on older macOS releases. The
+fallback reaches the default port only.
+
+## Which port you get
+
+`<workspace>.localhost` goes to the first of these:
+
+1. The first entry of `forwardPorts` in `devcontainer.json`.
+2. The lowest listening port that has a `label` in `portsAttributes`.
+3. The only listening port.
+
+Rules 2 and 3 look at ports 1024 to 12000 and skip ports with
+`"onAutoForward": "ignore"`. Reach a port outside that range by number or with
+`forwardPorts`. When no rule applies, the page lists the listening ports.
+
+Reach any other port by number or by label:
+
+```text
+http://5173.my-app.localhost:15080
+http://web-app.my-app.localhost:15080    (label "Web App")
+http://db.my-app.localhost:15080         (forwardPorts "db:5432")
+```
+
+A label made only of digits is not a name, because a number always means that
+port. When two ports share a label, the name goes to the lowest one.
+
+A workspace name that is already used by a workspace in another context gets a
+suffix. `devsy workspace addresses` shows the result.
+
+Only HTTP and WebSocket traffic goes through these addresses.
+
+## When an address goes away
+
+`devsy workspace stop` and `devsy workspace delete` remove the address. A
+workspace stopped in another way, for example by the
+[inactivity timeout](./inactivity-timeout), keeps its address, and requests
+return an error until you run `devsy workspace up` again or `devsy workspace stop`
+to remove the address. A request never starts a workspace.
+
+After your computer restarts, run `devsy workspace addresses` or
+`devsy workspace up` to serve the addresses again.
+
+## Inactivity timeout
+
+A workspace counts as active while a request is being served, and for 30 seconds
+afterwards. The connection that stays open between requests does not count.
+
+An open WebSocket or event stream does not count either, even while data moves
+over it. Devsy cannot tell keepalive messages from real use, so this stops a
+forgotten browser tab from keeping a workspace running. If you work only over a
+WebSocket, for example in a web terminal, raise the inactivity timeout.
+
+## Settings
+
+Change the port, or turn addresses off, with context options:
+
+```bash
+devsy context set -o WORKSPACE_ADDRESS_PORT=16080
+devsy context set -o WORKSPACE_ADDRESSES=false
+```
+
+A new port applies after every address is removed, by stopping or deleting the
+workspaces. Turning addresses off applies to the next `up` of each workspace.
+
+A background process serves the addresses. After you upgrade Devsy, the next
+`devsy workspace up` or `devsy workspace addresses` replaces it, which closes
+open connections once. If another program or user already has the port, the
+command says so. Choose another port with `WORKSPACE_ADDRESS_PORT`.
+
+## Who can reach them
+
+The addresses listen on the loopback interface only, so other computers cannot
+connect. Other users and programs on the same computer can, like any server on
+`localhost`. Requests with another `Host` header are refused.
+
+A `POST`, `PUT`, `PATCH`, `DELETE` or WebSocket request from a browser is refused
+unless it comes from a page at the same workspace, including its port addresses.
+This also refuses another workspace, a dev server on your computer such as
+`http://localhost:3000`, and sign-in services that send a form back with `POST`.
+Tools that are not browsers work.
+
+`GET`, `HEAD` and `OPTIONS` requests are not checked, so a page from elsewhere can
+send them to your app. Keep them free of changes.

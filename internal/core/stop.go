@@ -7,6 +7,7 @@ import (
 	"github.com/devsy-org/devsy/internal/ide/opener"
 	"github.com/devsy-org/devsy/internal/platform"
 	"github.com/devsy-org/devsy/internal/status"
+	"github.com/devsy-org/devsy/internal/workspaceaddress"
 	"github.com/devsy-org/devsy/internal/workspacejournal"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -86,6 +87,7 @@ func StopWorkspace(
 	}
 
 	opener.KillBrowserTunnel(s.client.Context(), s.client.Workspace())
+	workspaceaddress.Unpublish(s.client.Context(), s.client.Workspace())
 	return nil
 }
 
@@ -124,6 +126,9 @@ func (s *stopper) checkRunning(ctx context.Context) error {
 	}
 	if state == client.StatusRunning {
 		return nil
+	}
+	if state == client.StatusStopped || state == client.StatusNotFound {
+		workspaceaddress.Unpublish(s.client.Context(), s.client.Workspace())
 	}
 	project, err := workspace.DetectComposeLimit(ctx, s.client)
 	if err != nil || project != "" {

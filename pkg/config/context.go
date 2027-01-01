@@ -29,6 +29,8 @@ const (
 	ContextOptionWSLgEnabled              = "WSLG_ENABLED"
 	ContextOptionWSLgDistro               = "WSLG_DISTRO"
 	ContextOptionWSLgUser                 = "WSLG_USER"
+	ContextOptionWorkspaceAddresses       = "WORKSPACE_ADDRESSES"
+	ContextOptionWorkspaceAddressPort     = "WORKSPACE_ADDRESS_PORT"
 )
 
 var HostCredentialOptions = []string{
@@ -42,6 +44,16 @@ var HostCredentialOptions = []string{
 }
 
 var ContextOptions = []ContextOption{
+	{
+		Name:        ContextOptionWorkspaceAddresses,
+		Description: "Specifies if Devsy serves each started workspace at <workspace>.localhost",
+		Default:     BoolTrue,
+		Enum:        []string{BoolTrue, BoolFalse},
+	},
+	{
+		Name:        ContextOptionWorkspaceAddressPort,
+		Description: "Specifies the loopback port of the <workspace>.localhost addresses (default 15080)",
+	},
 	{
 		Name:        ContextOptionGitHubCLIForwarding,
 		Description: "Specifies if Devsy should forward host GitHub CLI authentication into the workspace",

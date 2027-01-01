@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/detach"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/open"
 	"github.com/devsy-org/devsy/internal/tunnel"
@@ -273,7 +274,7 @@ func spawnTunnelHelper(opts spawnHelperOpts) (int, string, error) {
 
 	//nolint:gosec // execPath is the current binary, arguments are controlled
 	cmd := exec.Command(execPath, args...)
-	setDetachedProcAttrs(cmd)
+	detach.Configure(cmd)
 	cmd.ExtraFiles = setup.Files
 
 	devNull, err := openDevNull()

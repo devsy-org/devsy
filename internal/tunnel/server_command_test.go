@@ -55,3 +55,9 @@ func TestBuildSSHServerCommandCarriesIdentityGuardAndQuotes(t *testing.T) {
 	require.GreaterOrEqual(t, i, 0, inner)
 	require.Equal(t, "/work space/$(touch x)", inner[i+1])
 }
+
+func TestBuildSSHServerCommandUntrackedDoesNotRecordActivity(t *testing.T) {
+	cmd := BuildSSHServerCommand(ServerCommandOptions{Workdir: "/w", Untracked: true})
+	require.Contains(t, cmd, "internal ssh-server --stdio --workdir /w")
+	require.NotContains(t, cmd, "--track-activity")
+}

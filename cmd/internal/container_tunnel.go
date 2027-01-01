@@ -115,7 +115,7 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 		return err
 	}
 
-	requireRunning := cmd.RequireRunning && workspaceInfo.Agent.IsDockerDriver()
+	requireRunning := cmd.RequireRunning && enforcesRequireRunning(workspaceInfo.Agent)
 	return agent.Tunnel(ctx, agent.TunnelOptions{
 		Exec: func(ctx context.Context, req agent.ExecRequest) error {
 			commandErr := runner.Command(ctx, devcontainer.CommandParams{
@@ -142,6 +142,10 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 		RemoteAgentPath:    workspaceInfo.Agent.ContainerInstallPath(),
 		DownloadURL:        workspaceInfo.Agent.DownloadURL,
 	})
+}
+
+func enforcesRequireRunning(agentConfig provider2.ProviderAgentConfig) bool {
+	return agentConfig.IsDockerDriver() || agentConfig.Driver == provider2.AppleDriver
 }
 
 type stoppedExecError struct{ error }
