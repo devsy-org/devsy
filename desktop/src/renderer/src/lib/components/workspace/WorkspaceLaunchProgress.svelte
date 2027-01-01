@@ -1,5 +1,13 @@
 <script lang="ts">
-import { Check, Clock3, Loader2, Minus, Terminal, X } from "@lucide/svelte"
+import {
+  Check,
+  Clock3,
+  ExternalLink,
+  Loader2,
+  Minus,
+  Terminal,
+  X,
+} from "@lucide/svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import ErrorSummary from "$lib/components/ErrorSummary.svelte"
 import type { FriendlyError } from "$shared/friendly-error.js"
@@ -32,6 +40,7 @@ interface Props {
   onToggleLogs: () => void
   /** Set when the run recorded retained output, even for successful hooks. */
   onViewOutput?: () => void
+  latestLine?: string
 }
 
 let {
@@ -54,6 +63,7 @@ let {
   logsOpen,
   onToggleLogs,
   onViewOutput,
+  latestLine,
 }: Props = $props()
 
 const visibleOperations = $derived(topLevelLaunchOperations(timeline))
@@ -107,6 +117,15 @@ const headline = $derived(
           : "Launching workspace",
 )
 
+const busy = $derived(running || confirmationState === "confirming")
+const failedHeadline = $derived(confirmationState === "failed")
+const stepRunning = $derived(
+  operationRows.some(({ operation }) => operation.state === "running"),
+)
+const waiting = $derived(
+  running && !stepRunning && !visibleFailure && operationRows.length > 0,
+)
+
 function duration(value?: number): string | undefined {
   if (value === undefined) return undefined
   return `${(value / 1000).toFixed(1)}s`
@@ -119,24 +138,39 @@ function elapsed(value: number): string {
 }
 </script>
 
-<section class="space-y-5" aria-busy={running || refreshRetrying} aria-label="Workspace launch activity">
-  <header class="space-y-3 pr-8">
-    <h2
-      class="text-xl font-semibold tracking-tight"
-      aria-live={confirmationState === "confirming" ? "polite" : undefined}
+<section class="space-y-4" aria-busy={running || refreshRetrying} aria-label="Workspace launch activity">
+  <header class="flex items-start gap-3 pr-8">
+    <span
+      class="flex size-10 shrink-0 items-center justify-center rounded-full {failedHeadline ? 'bg-destructive/15 text-destructive' : confirmationState === 'confirmed' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-primary/15 text-primary'}"
+      aria-hidden="true"
     >
-      {headline}
-    </h2>
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-      <span class="break-all font-medium">{label ?? workspaceId}</span>
-      {#if label}<span class="break-all font-mono text-xs text-muted-foreground">{workspaceId}</span>{/if}
-      {#if provider || ideLabel}
-        <span class="inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
-          {#if provider}<span class="break-all">{provider}</span>{/if}
-          {#if ideLabel}<span class="break-all">{ideLabel}</span>{/if}
-        </span>
+      {#if failedHeadline}
+        <X class="size-5" />
+      {:else if busy}
+        <Loader2 class="size-5 animate-spin motion-reduce:animate-none" />
+      {:else}
+        <Check class="size-5" />
       {/if}
+    </span>
+    <div class="min-w-0 flex-1 space-y-1">
+      <h2
+        class="text-lg font-semibold leading-6 tracking-tight"
+        aria-live={confirmationState === "confirming" ? "polite" : undefined}
+      >
+        {headline}
+      </h2>
+      <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+        <span class="break-all font-medium">{label ?? workspaceId}</span>
+        {#if label}<span class="break-all font-mono text-xs text-muted-foreground">{workspaceId}</span>{/if}
+        {#if provider}<span class="break-all text-muted-foreground">{provider}</span>{/if}
+        {#if ideLabel}<span class="break-all text-muted-foreground">{ideLabel}</span>{/if}
+      </div>
     </div>
+    <span class="inline-flex items-center gap-1.5 pt-1 text-sm text-muted-foreground">
+      <Clock3 class="size-4" aria-hidden="true" />
+      <span class="sr-only">Elapsed</span>
+      <span class="tabular-nums">{elapsed(elapsedMs)}</span>
+    </span>
   </header>
 
   {#if logError}
@@ -157,20 +191,13 @@ function elapsed(value: number): string {
   {/if}
 
   <div class="space-y-2">
-    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-      <h3 class="font-medium">Launch activity</h3>
-      <span class="inline-flex items-center gap-1.5">
-        <Clock3 class="h-3.5 w-3.5" aria-hidden="true" />
-        Elapsed <span class="tabular-nums">{elapsed(elapsedMs)}</span>
-      </span>
-    </div>
     {#if operationRows.length}
-      <ol class="divide-y divide-border rounded-lg border" aria-label="Workspace lifecycle">
+      <ol class="rounded-lg border py-1" aria-label="Workspace lifecycle">
         {#each operationRows as row (row.operation.key)}
           {@const operation = row.operation}
           {@const presentation = row.presentation}
-          <li class="flex gap-3 px-4 py-3 first:rounded-t-lg last:rounded-b-lg {operation.state === 'running' ? 'bg-primary/5' : ''}">
-            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted" aria-hidden="true">
+          <li class="relative flex gap-3 px-4 py-2 not-last:before:absolute not-last:before:top-8 not-last:before:-bottom-2 not-last:before:left-[1.75rem] not-last:before:w-px not-last:before:bg-border {operation.state === 'running' ? 'bg-primary/5' : ''}">
+            <span class="z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted" aria-hidden="true">
               {#if operation.state === "running"}
                 <Loader2 class="h-4 w-4 animate-spin text-primary motion-reduce:animate-none" />
               {:else if operation.state === "succeeded"}
@@ -195,6 +222,9 @@ function elapsed(value: number): string {
                   <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{duration(operation.durationMs)}</span>
                 {/if}
               </div>
+              {#if operation.state === "running" && latestLine}
+                <p class="truncate font-mono text-xs text-muted-foreground" title={latestLine}>{latestLine}</p>
+              {/if}
               {#if onViewOutput && operation.phase === "running_lifecycle_hook" && operation.state !== "running"}
                 <button
                   type="button"
@@ -230,6 +260,19 @@ function elapsed(value: number): string {
             </div>
           </li>
         {/each}
+        {#if waiting}
+          <li class="flex gap-3 bg-primary/5 px-4 py-2">
+            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted" aria-hidden="true">
+              <Loader2 class="h-4 w-4 animate-spin text-primary motion-reduce:animate-none" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <span class="text-sm font-medium leading-6">Continuing setup…</span>
+              {#if latestLine}
+                <p class="truncate font-mono text-xs text-muted-foreground" title={latestLine}>{latestLine}</p>
+              {/if}
+            </div>
+          </li>
+        {/if}
       </ol>
     {:else if error && !friendly}
       <p class="break-words text-sm text-destructive" aria-live="assertive">{error}</p>
@@ -247,23 +290,22 @@ function elapsed(value: number): string {
     <p class="break-words text-sm">{hint}</p>
   {/if}
 
-  {#if onViewOutput}
-    <Button variant="ghost" size="sm" class="-ml-2 text-muted-foreground" onclick={onViewOutput}>
-      <Terminal class="h-4 w-4" aria-hidden="true" />
-      View setup output
-    </Button>
-  {/if}
-
-  {#if logsAvailable}
-    <Button
-      variant="ghost"
-      size="sm"
-      class="-ml-2 text-muted-foreground"
-      aria-expanded={logsOpen}
-      onclick={onToggleLogs}
-    >
-      <Terminal class="h-4 w-4" aria-hidden="true" />
-      {logsOpen ? "Hide logs" : "View logs"}
-    </Button>
+  {#if logsAvailable || onViewOutput}
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        {#if logsAvailable}
+          <Button variant="outline" size="sm" aria-expanded={logsOpen} onclick={onToggleLogs}>
+            <Terminal class="h-4 w-4" aria-hidden="true" />
+            {logsOpen ? "Hide logs" : "View logs"}
+          </Button>
+        {/if}
+      </div>
+      {#if onViewOutput}
+        <Button variant="ghost" size="sm" class="text-muted-foreground" onclick={onViewOutput}>
+          <ExternalLink class="h-4 w-4" aria-hidden="true" />
+          View setup output
+        </Button>
+      {/if}
+    </div>
   {/if}
 </section>

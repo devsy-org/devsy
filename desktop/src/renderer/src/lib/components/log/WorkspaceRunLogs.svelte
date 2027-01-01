@@ -1,4 +1,14 @@
 <script lang="ts">
+import {
+  Ban,
+  Check,
+  Circle,
+  Copy,
+  Download,
+  Loader2,
+  Minus,
+  X,
+} from "@lucide/svelte"
 import { onDestroy, untrack } from "svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
@@ -263,10 +273,20 @@ function presenceMessage(view: InvocationView): string | undefined {
   return undefined
 }
 
-function stateVariant(state: InvocationView["state"]) {
-  if (state === "failed") return "destructive"
-  if (state === "succeeded") return "default"
-  return "secondary"
+const STATE_ICON: Partial<Record<InvocationView["state"], typeof Check>> = {
+  succeeded: Check,
+  failed: X,
+  running: Loader2,
+  skipped: Minus,
+  canceled: Ban,
+}
+
+function stateTone(state: InvocationView["state"]) {
+  if (state === "failed") return "bg-destructive/15 text-destructive"
+  if (state === "succeeded")
+    return "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+  if (state === "running") return "bg-primary/15 text-primary"
+  return "bg-muted text-muted-foreground"
 }
 
 function runLabel(run: LogRunSummary): string {
@@ -361,10 +381,12 @@ async function exportRun() {
         {/if}
       </select>
       {/if}
-      {#if reader.run}
+      {#if reader.run && reader.run.commandState !== "succeeded"}
         <span class={badgeVariants({ variant: reader.run.commandState === "failed" ? "destructive" : "secondary" })}>
           Command {reader.run.commandState}
         </span>
+      {/if}
+      {#if reader.run && reader.run.captureState !== "complete"}
         <span class={badgeVariants({ variant: "outline" })}>Capture {reader.run.captureState}</span>
       {/if}
       {#if readOnly && reader.run}
@@ -373,8 +395,12 @@ async function exportRun() {
         </span>
       {/if}
       <div class="ml-auto flex gap-1">
-        <Button variant="outline" size="sm" onclick={copy} disabled={transcript.length === 0}>Copy</Button>
-        <Button variant="outline" size="sm" onclick={exportRun} disabled={exporting}>
+        <Button variant="ghost" size="sm" onclick={copy} disabled={transcript.length === 0}>
+          <Copy class="h-4 w-4" aria-hidden="true" />
+          Copy
+        </Button>
+        <Button variant="ghost" size="sm" onclick={exportRun} disabled={exporting}>
+          <Download class="h-4 w-4" aria-hidden="true" />
           {exporting ? "Exporting..." : "Export"}
         </Button>
       </div>
@@ -388,30 +414,39 @@ async function exportRun() {
       <p class="text-xs text-muted-foreground">{note}</p>
     {/each}
 
+    <div class={views.length > 0 ? "grid items-start gap-3 md:grid-cols-[17rem_minmax(0,1fr)]" : ""}>
     {#if views.length > 0}
-      <ul class="divide-y rounded-md border" aria-label="Build and lifecycle steps">
+      <ul class="space-y-0.5 rounded-lg border p-1" aria-label="Build and lifecycle steps">
         {#each views as view (view.id)}
+          {@const Icon = STATE_ICON[view.state] ?? Circle}
           <li>
             <button
               type="button"
-              class="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50 {focus.mode === 'invocation' && focus.id === view.id ? 'bg-muted/60' : ''}"
+              class="flex w-full items-start gap-2.5 rounded-md px-2 py-2 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {focus.mode === 'invocation' && focus.id === view.id ? 'bg-muted' : ''}"
               aria-pressed={focus.mode === "invocation" && focus.id === view.id}
               onclick={() => selectStep(view)}
             >
-              <span class="font-mono text-xs">{invocationTitle(view)}</span>
-              <span class={badgeVariants({ variant: stateVariant(view.state) })}>{invocationStateLabel(view.state)}</span>
-              <span class="text-xs text-muted-foreground">{invocationDetail(view)}</span>
-              {#if outputPresence(view) === "not-captured"}
-                <span class="text-xs text-muted-foreground">output not captured</span>
-              {:else if outputPresence(view) === "empty"}
-                <span class="text-xs text-muted-foreground">no output</span>
-              {/if}
-              <span class="ml-auto text-xs text-primary">View output</span>
+              <span class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full {stateTone(view.state)}" aria-hidden="true">
+                <Icon class="size-3 {view.state === 'running' ? 'animate-spin motion-reduce:animate-none' : ''}" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block break-words font-mono text-xs {view.state === 'skipped' ? 'text-muted-foreground' : 'font-medium'}">{invocationTitle(view)}</span>
+                <span class="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                  <span class={view.state === "failed" ? "text-destructive" : ""}>{invocationStateLabel(view.state)}</span>
+                  {#if invocationDetail(view)}<span>{invocationDetail(view)}</span>{/if}
+                  {#if outputPresence(view) === "not-captured"}
+                    <span>output not captured</span>
+                  {:else if outputPresence(view) === "empty"}
+                    <span>no output</span>
+                  {/if}
+                </span>
+              </span>
             </button>
           </li>
         {/each}
       </ul>
     {/if}
+    <div class="min-w-0 space-y-2">
 
     {#if focus.mode === "failed" && focus.fallback}
       <p class="text-xs text-muted-foreground">
@@ -469,8 +504,10 @@ async function exportRun() {
     {:else if matches.length === 0}
       <p class="rounded-md border p-4 text-sm text-muted-foreground">No output matches these filters.</p>
     {:else}
-      <LogTable lines={[]} transcript={matches} highlight={pattern} follow maxHeightClass="max-h-96" />
+      <LogTable lines={[]} transcript={matches} highlight={pattern} follow maxHeightClass="max-h-[50vh]" class="min-h-40 bg-muted/20" />
     {/if}
+    </div>
+    </div>
     </div>
 
     {#if reader.viewTruncated}

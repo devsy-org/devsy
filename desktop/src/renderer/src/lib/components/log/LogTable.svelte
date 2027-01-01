@@ -12,6 +12,7 @@ let {
   maxHeightClass = "max-h-96",
   follow = false,
   maxLines = 5000,
+  compact = false,
 }: {
   lines: string[]
   /** Typed transcript mode: literal text, parseLogLine is never called. */
@@ -21,7 +22,14 @@ let {
   maxHeightClass?: string
   follow?: boolean
   maxLines?: number
+  compact?: boolean
 } = $props()
+
+const columns = $derived(
+  compact
+    ? "grid-cols-[4.5rem_auto_minmax(0,1fr)]"
+    : "grid-cols-[5rem_5rem_minmax(0,1fr)] border-b",
+)
 
 let total = $derived(transcript ? transcript.length : lines.length)
 
@@ -68,7 +76,9 @@ $effect(() => {
   <div
     role="row"
     aria-rowindex={1}
-    class="sticky top-0 z-10 grid grid-cols-[5rem_5rem_minmax(0,1fr)] gap-2 border-b bg-background px-2 py-1 text-start text-xs font-medium"
+    class={transcript || compact
+      ? "sr-only"
+      : "sticky top-0 z-10 grid grid-cols-[5rem_5rem_minmax(0,1fr)] gap-2 border-b bg-background px-2 py-1 text-start text-xs font-medium"}
   >
     {#if transcript}
       <div role="columnheader">Stream</div>
@@ -88,19 +98,25 @@ $effect(() => {
   {/if}
 
   {#if transcript}
+    <div class="py-1.5">
     {#each visibleTranscript as entry, i (entry.key)}
       {@const match = highlight?.exec(entry.text)}
+      {@const newStep = entry.label !== visibleTranscript[i - 1]?.label}
       <div
         role="row"
         aria-rowindex={hiddenCount + i + 2}
         data-stream={entry.stream}
-        class="grid grid-cols-[5rem_5rem_minmax(0,1fr)] items-start gap-2 border-b px-2 py-1 [contain-intrinsic-size:auto_1.75rem] [content-visibility:auto]"
+        class={cn(
+          "grid grid-cols-[minmax(0,1fr)] items-start border-l-2 border-transparent px-3 py-0.5 [contain-intrinsic-size:auto_1.25rem] [content-visibility:auto]",
+          entry.stream === "stderr" && "border-amber-500/70 bg-amber-500/5",
+        )}
       >
-        <span role="cell" class="truncate font-mono text-xs text-muted-foreground">{entry.stream === "combined" ? "out+err" : entry.stream}</span>
-        <span role="cell" class="truncate font-mono text-xs text-muted-foreground" title={entry.label}>{entry.label}</span>
-        <span role="cell" class="min-w-0 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{#if match}{entry.text.slice(0, match.index)}<mark class="rounded-sm bg-amber-300/60 text-foreground dark:bg-amber-500/40">{match[0]}</mark>{entry.text.slice(match.index + match[0].length)}{:else}{entry.text === "" ? "\u00a0" : entry.text}{/if}</span>
+        <span role="cell" class="sr-only">{entry.stream === "combined" ? "out+err" : entry.stream}</span>
+        <span role="cell" class={newStep ? "pt-1.5 pb-0.5 font-mono text-xs font-medium text-muted-foreground" : "sr-only"}>{entry.label}</span>
+        <span role="cell" class="min-w-0 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere">{#if match}{entry.text.slice(0, match.index)}<mark class="rounded-sm bg-amber-300/60 text-foreground dark:bg-amber-500/40">{match[0]}</mark>{entry.text.slice(match.index + match[0].length)}{:else}{entry.text === "" ? "\u00a0" : entry.text}{/if}</span>
       </div>
     {/each}
+    </div>
   {:else}
   {#each visible as raw, i (i)}
     {@const line = parseLogLine(raw)}
@@ -108,13 +124,14 @@ $effect(() => {
       role="row"
       aria-rowindex={hiddenCount + i + 2}
       class={cn(
-        "grid grid-cols-[5rem_5rem_minmax(0,1fr)] items-start gap-2 border-b px-2 py-1 [contain-intrinsic-size:auto_1.75rem] [content-visibility:auto]",
+        "grid items-start gap-2 px-2 py-1 [contain-intrinsic-size:auto_1.75rem] [content-visibility:auto]",
+        columns,
         levelRowClass(line.level),
       )}
     >
       <span role="cell" class="truncate font-mono text-xs text-muted-foreground">{line.time}</span>
       <span role="cell">
-        {#if line.level}
+        {#if line.level && !(compact && (line.level === "info" || line.level === "debug"))}
           <span
             class={badgeVariants({
               variant:

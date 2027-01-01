@@ -35,6 +35,7 @@ import { launchableAgents } from "$lib/utils/agents.js"
 import WorkspaceResources from "$lib/components/workspace/WorkspaceResources.svelte"
 import { agentFeatures, imageCatalog } from "$lib/stores/imageCatalog.js"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
+import { parseLogLine } from "$lib/utils/log-parser.js"
 import LogTable from "$lib/components/log/LogTable.svelte"
 import {
   createWorkspaceLaunchTimeline,
@@ -386,6 +387,10 @@ let launchJob = $derived(
 let jobMatchesAttempt = $derived(
   !!commandId && launchJob?.commandId === commandId,
 )
+let latestLine = $derived.by(() => {
+  const last = outputLines.findLast((line) => stripAnsi(line).trim() !== "")
+  return last === undefined ? undefined : parseLogLine(last).message
+})
 let launchLogError = $derived(
   jobMatchesAttempt ? launchJob?.logError : undefined,
 )
@@ -1279,7 +1284,7 @@ function focusSource(event: Event) {
 
 <Dialog.Root bind:open={() => open, handleOpenChange}>
   <Dialog.Content onOpenAutoFocus={focusSource} class="{currentStep === 'launch' ? 'sm:max-w-2xl' : 'sm:max-w-4xl'} max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
-    <Dialog.Header class="border-b px-6 pt-5 pb-3 text-left">
+    <Dialog.Header class={currentStep === "launch" ? "sr-only" : "border-b px-6 pt-5 pb-3 text-left"}>
       <Dialog.Title class="text-xl font-semibold tracking-tight">Create workspace</Dialog.Title>
       <Dialog.Description class="mt-1 text-sm text-muted-foreground">
         {#if currentStep === "form"}Choose a source and check where it will run.{:else}Follow setup for {resolvedId}.{/if}
@@ -1696,6 +1701,7 @@ function focusSource(event: Event) {
             logsOpen={showLogs}
             onToggleLogs={toggleLogs}
             onViewOutput={launchRunIdentity.runId ? viewLaunchOutput : undefined}
+            {latestLine}
           />
 
           {#if outputLines.length > 0}
@@ -1718,13 +1724,18 @@ function focusSource(event: Event) {
                       Copy
                     </Button>
                   </div>
-                  <LogTable lines={outputLines} maxHeightClass="max-h-80" follow />
+                  <LogTable lines={outputLines} compact maxHeightClass="max-h-72" class="bg-muted/20" follow />
                 </div>
               {/if}
             </div>
           {/if}
 
-          {#if launchError || launchSuccess || launchStatusRefreshError || launchLogError}
+          {#if !(launchError || launchSuccess || launchStatusRefreshError || launchLogError)}
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+              <p class="text-xs text-muted-foreground">You can leave this window. Setup continues in the background.</p>
+              <Button variant="outline" onclick={() => (open = false)}>Run in background</Button>
+            </div>
+          {:else}
             <div class="flex flex-wrap justify-end gap-2 border-t pt-4">
               {#if !launchError && (launchSuccess || launchStatusRefreshError || launchLogError)}
                 <Button variant="outline" onclick={() => (open = false)}>Close</Button>
