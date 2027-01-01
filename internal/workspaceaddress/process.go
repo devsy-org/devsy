@@ -31,6 +31,7 @@ const (
 	routerStartBudget = 20 * time.Second
 	routerStartPoll   = 50 * time.Millisecond
 	routerProbeBudget = 2 * time.Second
+	routerExitBudget  = 5 * time.Second
 	logTailBytes      = 4096
 )
 
