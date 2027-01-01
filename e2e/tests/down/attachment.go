@@ -8,6 +8,7 @@ import (
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/internal/agent"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/random"
@@ -102,6 +103,23 @@ var _ = ginkgo.Describe("Docker attachment lifecycle", ginkgo.Label("down"), fun
 			expectAttachmentRecorded(result, ws.owner)
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 
+	ginkgo.It("reads logs only from the recorded container", func(ctx context.Context) {
+		ws := newAttachment(ctx)
+		writeContainerLog(ctx, ws.owner, "owner-line")
+		ws.replaceName(ctx)
+		writeContainerLog(ctx, ws.peer, "peer-line")
+		logs := []string{names.Workspace, "logs", ws.name}
+		stdout, _, err := ws.client.ExecCommandCapture(ctx, logs)
+		gomega.Expect(err).To(gomega.HaveOccurred())
+		gomega.Expect(stdout).NotTo(gomega.ContainSubstring("peer-line"))
+		labelDocker(ctx, "rename", ws.peer, ws.name+"-other")
+		labelDocker(ctx, "rename", ws.owner, ws.name)
+		stdout, stderr, err := ws.client.ExecCommandCapture(ctx, logs)
+		framework.ExpectNoError(err, stderr)
+		gomega.Expect(stdout + stderr).To(gomega.ContainSubstring("owner-line"))
+		gomega.Expect(stdout + stderr).NotTo(gomega.ContainSubstring("peer-line"))
+	}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
+
 	ginkgo.It("discards only the stale record on forced deletion", func(ctx context.Context) {
 		ws := newAttachment(ctx)
 		ws.replaceName(ctx)
@@ -137,6 +155,10 @@ func (ws *attachment) run(ctx context.Context) string {
 func (ws *attachment) replaceName(ctx context.Context) {
 	labelDocker(ctx, "rename", ws.owner, ws.name+"-original")
 	ws.peer = ws.run(ctx)
+}
+
+func writeContainerLog(ctx context.Context, id, line string) {
+	labelDocker(ctx, "exec", id, "sh", "-c", "echo "+line+" >/proc/1/fd/1")
 }
 
 func attachmentFile(name string, elem ...string) string {
