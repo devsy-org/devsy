@@ -8,6 +8,7 @@ import (
 	agentcmd "github.com/devsy-org/devsy/cmd/agent"
 	"github.com/devsy-org/devsy/cmd/batch"
 	"github.com/devsy-org/devsy/cmd/branch"
+	"github.com/devsy-org/devsy/cmd/certificate"
 	"github.com/devsy-org/devsy/cmd/ci"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/devsy-org/devsy/cmd/completion"
@@ -158,6 +159,7 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		agentcmd.NewInboxCmd(globalFlags),
 		batch.NewBatchCmd(globalFlags),
 		branch.NewBranchCmd(globalFlags),
+		certificate.NewCertificateCmd(globalFlags),
 		ci.NewCICmd(globalFlags),
 		repro.NewReproCmd(globalFlags),
 		cliconfig.NewConfigCmd(globalFlags),

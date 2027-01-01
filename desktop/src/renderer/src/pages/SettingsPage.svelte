@@ -67,6 +67,7 @@ import * as Select from "$lib/components/ui/select/index.js"
 import UpdatesPanel from "$lib/components/update/UpdatesPanel.svelte"
 import RemoteAccessSettings from "$lib/components/gateway/RemoteAccessSettings.svelte"
 import WslSettings from "$lib/components/settings/WslSettings.svelte"
+import WorkspaceAddressSettings from "$lib/components/settings/WorkspaceAddressSettings.svelte"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import { trackEngagement } from "$lib/analytics.js"
 import { usageDataBlockedBy } from "$lib/ipc/commands.js"
@@ -544,6 +545,7 @@ $effect(() => {
       </section>
       {/if}
       {#if section === "network"}
+      <WorkspaceAddressSettings />
       <section id="network" aria-label="Network and proxy" class="rounded-lg border p-4 sm:p-6">
         <div class="space-y-6">
         <div class="space-y-4">

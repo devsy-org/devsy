@@ -638,6 +638,8 @@ function mockWorkspaceEdit(
 
 type Handler = (args: Record<string, unknown>) => unknown
 
+let mockAddressesHttps = false
+
 const COMMANDS: Record<string, Handler> = {
   agent_task_list: () => ({ tasks: [] }),
   agent_task_refresh: () => undefined,
@@ -774,6 +776,10 @@ const COMMANDS: Record<string, Handler> = {
 
   get_app_settings: () => MOCK_APP_SETTINGS,
   wsl_supported: () => false,
+  addresses_https_status: () => mockAddressesHttps,
+  addresses_https_set: (args) => {
+    mockAddressesHttps = args?.enabled === true
+  },
   wsl_workspaces_list: () => ({ state: "off" }),
   set_app_settings: (args) => {
     const patch = (args?.patch ?? {}) as Partial<

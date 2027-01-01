@@ -18,7 +18,7 @@ var helpGroups = map[string][]commandGroup{
 		{"WORKSPACES AND TOOLS", []string{"ci", "container", "pool", "snapshot", "workspace"}},
 		{"CONFIGURATION", []string{"config", "context", "env", "feature", "ide", "template"}},
 		{"ADMINISTRATION", []string{
-			"completion", "gateway", "login", "logout", "machine", "mcp", "migrate",
+			"certificate", "completion", "gateway", "login", "logout", "machine", "mcp", "migrate",
 			"provider", "secret", "support", "trust", "update",
 		}},
 	},

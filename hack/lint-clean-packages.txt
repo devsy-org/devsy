@@ -102,6 +102,7 @@
 ./internal/ide/vscodeweb
 ./internal/ide/zed
 ./internal/language
+./internal/localca
 ./internal/machinediagnostics
 ./internal/open
 ./internal/options

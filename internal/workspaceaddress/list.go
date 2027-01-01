@@ -15,22 +15,22 @@ type NamedPort struct {
 	URL  string `json:"url"`
 }
 
-func URL(name string, port int) string {
-	return fmt.Sprintf("http://%s%s:%d", name, hostSuffix, port)
+func URL(scheme, name string, port int) string {
+	return fmt.Sprintf("%s://%s%s:%d", scheme, name, hostSuffix, port)
 }
 
-func Describe(record Record, port int, ports PortConfig) Address {
+func Describe(record Record, router RunningRouter, ports PortConfig) Address {
 	address := Address{
 		Workspace: record.Workspace,
 		Context:   record.Context,
-		URL:       URL(record.Name, port),
+		URL:       URL(router.Scheme, record.Name, router.Port),
 	}
 	if record.FallbackPort != 0 {
 		address.FallbackURL = fmt.Sprintf("http://127.0.0.1:%d", record.FallbackPort)
 	}
 	for _, entry := range ports.names() {
 		address.Ports = append(address.Ports, NamedPort{
-			Name: entry.name, URL: URL(entry.name+"."+record.Name, port),
+			Name: entry.name, URL: URL(router.Scheme, entry.name+"."+record.Name, router.Port),
 		})
 	}
 	return address

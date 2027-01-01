@@ -109,7 +109,9 @@ func TestNumericAndRepeatedLabelsAreNotNames(t *testing.T) {
 		"3000": {Label: "web"},
 		"4000": {Label: webLabel},
 	})
-	address := Describe(Record{Name: testWorkspace}, DefaultPort, ports)
+	address := Describe(
+		Record{Name: testWorkspace}, RunningRouter{Port: DefaultPort, Scheme: schemeHTTP}, ports,
+	)
 	web := NamedPort{Name: "web", URL: "http://web.api.localhost:15080"}
 	assert.Equal(t, []NamedPort{web}, address.Ports)
 	target, found := ports.Named("8080")

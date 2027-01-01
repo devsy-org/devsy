@@ -55,7 +55,7 @@ func Publish(ctx context.Context, contextName, workspaceID string, port int) (st
 	if err != nil {
 		return "", err
 	}
-	return URL(record.Name, running.Port), nil
+	return URL(running.Scheme, record.Name, running.Port), nil
 }
 
 func Unpublish(contextName, workspaceID string) {

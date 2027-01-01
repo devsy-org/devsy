@@ -81,7 +81,7 @@ describe("SettingsPage layout", () => {
     ],
     ["appearance", ["Appearance", "Theme", "UI scale"]],
     ["updates", ["Updates"]],
-    ["network", ["Network and proxy"]],
+    ["network", ["Network and proxy", "Workspace addresses"]],
     ["diagnostics", ["Diagnostics"]],
     ["privacy", ["Privacy", "Secret security", "Usage data"]],
   ])("shows one group of settings for %s", (section, headings) => {

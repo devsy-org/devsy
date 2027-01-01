@@ -48,6 +48,7 @@ type routerState struct {
 
 type RunningRouter struct {
 	Port      int
+	Scheme    string
 	Fallbacks map[string]int
 
 	state routerState
@@ -83,7 +84,9 @@ func (r Registry) probeRouter(ctx context.Context) (RunningRouter, bool) {
 		json.NewDecoder(response.Body).Decode(&live) != nil {
 		return RunningRouter{}, false
 	}
-	return RunningRouter{Port: state.Port, Fallbacks: live.Fallbacks, state: state}, true
+	return RunningRouter{
+		Port: state.Port, Scheme: r.scheme(), Fallbacks: live.Fallbacks, state: state,
+	}, true
 }
 
 func (r Registry) EnsureRouter(ctx context.Context, port int) (RunningRouter, error) {

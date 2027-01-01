@@ -98,7 +98,7 @@ func (cmd *addressesCmd) addresses(ctx context.Context) ([]workspaceaddress.Addr
 	for _, record := range records {
 		ports := workspaceaddress.SavedPorts(record)
 		record.FallbackPort = router.Fallbacks[record.Name]
-		addresses = append(addresses, workspaceaddress.Describe(record, router.Port, ports))
+		addresses = append(addresses, workspaceaddress.Describe(record, router, ports))
 	}
 	return addresses, nil
 }
