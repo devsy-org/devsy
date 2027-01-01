@@ -65,12 +65,7 @@ func BuildSSHServerCommand(opts ServerCommandOptions) string {
 			names.FlagValue(names.RequireGID, itoa(opts.Require.GID)),
 		)
 	}
-	if opts.Session != "" {
-		commandArgs = append(commandArgs, "--session", opts.Session)
-		if opts.SessionNew {
-			commandArgs = append(commandArgs, "--session-new")
-		}
-	}
+	commandArgs = append(commandArgs, sessionArgs(opts)...)
 	commandArgs = append(commandArgs, log.ForwardFlagArgs()...)
 	command := shellescape.QuoteCommand(commandArgs)
 	if opts.User != "" && opts.User != rootUser && !opts.Agent.RunsFixedNonRootUser() {
@@ -78,4 +73,15 @@ func BuildSSHServerCommand(opts ServerCommandOptions) string {
 	}
 
 	return command
+}
+
+func sessionArgs(opts ServerCommandOptions) []string {
+	if opts.Session == "" {
+		return nil
+	}
+	args := []string{"--session", opts.Session}
+	if opts.SessionNew {
+		args = append(args, "--session-new")
+	}
+	return args
 }
