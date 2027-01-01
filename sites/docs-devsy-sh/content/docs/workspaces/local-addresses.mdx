@@ -33,6 +33,8 @@ open. HTTP keeps working on the same port, and nothing is redirected.
 | Windows | The certificate goes into your user's root store. You accept a security warning. |
 | Linux | The certificate goes into the databases of Chrome, Chromium and Firefox in your home directory. It needs `certutil`, from `libnss3-tools`, `nss-tools` or `nss`. |
 
+Trusting has been tested on Linux and Windows. It has not been tested on macOS.
+
 The certificate authority can only sign `.localhost` names, and its key stays in
 Devsy's state directory on your computer. Each workspace gets its own
 certificate.
