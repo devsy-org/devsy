@@ -179,10 +179,14 @@ func localLogsAgentInfo(
 
 func logsContainerID(client clientpkg.WorkspaceClient) (string, error) {
 	_, info, err := client.AgentInfo(provider.CLIOptions{ContainerTunnel: true})
-	if err != nil {
-		return "", fmt.Errorf("resolve workspace container for logs: %w", err)
+	if err == nil {
+		return info.LifecycleContainerID, nil
 	}
-	return info.LifecycleContainerID, nil
+	if _, recorded, recordedErr := client.AgentInfo(provider.CLIOptions{}); recordedErr == nil &&
+		recorded.LifecycleContainerID != "" {
+		return recorded.LifecycleContainerID, nil
+	}
+	return "", fmt.Errorf("resolve workspace container for logs: %w", err)
 }
 
 type injectLogsAgentParams struct {

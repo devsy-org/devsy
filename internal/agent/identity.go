@@ -58,9 +58,9 @@ func unrecordedAttachmentError(ws *provider.Workspace) error {
 	return fmt.Errorf(
 		"missing Docker attachment result and no record of the attached container; "+
 			"check that container %[2]q is the one you want, then run "+
-			"'devsy workspace delete %[1]s --force' (leaves the container running) and "+
-			"'devsy workspace up %[1]s --source container:%[2]s'",
-		ws.ID, ws.Source.Container,
+			"'devsy workspace delete %[1]s --context %[3]s --force' (leaves the container running) and "+
+			"'devsy workspace up %[1]s --context %[3]s --source container:%[2]s'",
+		ws.ID, ws.Source.Container, ws.Context,
 	)
 }
 

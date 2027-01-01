@@ -71,7 +71,7 @@ func TestAttachmentWithoutResult(t *testing.T) {
 	checkAttachmentRequests(t, client, "")
 	saved.LastDevContainerConfig = &devconfig.DevContainerConfigWithPath{}
 	require.NoError(t, agent.PersistAgentWorkspaceInfo(saved))
-	checkAttachmentRequests(t, client, "devsy workspace delete attached --force")
+	checkAttachmentRequests(t, client, "devsy workspace delete attached --context default --force")
 	checkAttachmentResume(t, client, saved)
 	ws.UID = "replacement"
 	checkAttachmentRequests(t, client, "")
