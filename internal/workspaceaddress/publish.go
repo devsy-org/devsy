@@ -2,11 +2,16 @@ package workspaceaddress
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/gofrs/flock"
 )
 
 type Settings struct {
@@ -56,9 +61,34 @@ func Publish(ctx context.Context, contextName, workspaceID string, port int) (st
 func Unpublish(contextName, workspaceID string) {
 	registry, err := Open()
 	if err == nil {
-		err = registry.Remove(contextName, workspaceID)
+		err = registry.Withdraw(context.Background(), contextName, workspaceID)
 	}
 	if err != nil {
 		log.Warnf("remove the address of workspace %s: %v", workspaceID, err)
 	}
+}
+
+func (r Registry) Withdraw(ctx context.Context, contextName, workspaceID string) error {
+	if err := r.Remove(contextName, workspaceID); err != nil {
+		return err
+	}
+	records, err := r.List()
+	if err != nil || len(records) > 0 {
+		return err
+	}
+	return r.awaitRouterExit(ctx)
+}
+
+func (r Registry) awaitRouterExit(ctx context.Context) error {
+	path := filepath.Join(r.dir, routerLockName)
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, routerExitBudget)
+	defer cancel()
+	lock := flock.New(path)
+	if _, err := lock.TryLockContext(ctx, routerStartPoll); err != nil {
+		return fmt.Errorf("wait for the address router to exit: %w", err)
+	}
+	return lock.Unlock()
 }
