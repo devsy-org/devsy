@@ -21,6 +21,17 @@ jobs:
         run: |
           security authorizationdb read com.apple.trust-settings.user || true
           sudo security authorizationdb write com.apple.trust-settings.user allow
-      - env:
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DEVSY_TEST_SYSTEM_TRUST: "true"
+        run: |
+          Start-Process pwsh -ArgumentList "-File", ".github/workflows/tmp-answer-dialogs.ps1"
+          go test -count=1 -v -timeout 5m -run ForReal ./internal/localca
+          $code = $LASTEXITCODE
+          Get-Content internal/localca/dialogs.log, dialogs.log -ErrorAction SilentlyContinue
+          exit $code
+      - if: runner.os == 'macOS'
+        env:
           DEVSY_TEST_SYSTEM_TRUST: "true"
         run: go test -count=1 -v -timeout 5m -run ForReal ./internal/localca
