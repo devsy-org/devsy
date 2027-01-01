@@ -77,13 +77,16 @@ func (s System) Uninstall(ctx context.Context, authority Authority) error {
 }
 
 func (s System) uninstallWindows(ctx context.Context, authority Authority) error {
-	store := []string{"-user", "-verifystore", "Root", authority.Thumbprint()}
-	if _, missing := s.Run(ctx, "certutil", store...); missing == nil {
-		store[1] = "-delstore"
-		_, err := s.Run(ctx, "certutil", store...)
+	listed, err := s.Run(ctx, "certutil", "-user", "-store", "Root")
+	if err != nil {
 		return err
 	}
-	return nil
+	hashes := strings.ToLower(strings.ReplaceAll(string(listed), " ", ""))
+	if !strings.Contains(hashes, authority.Thumbprint()) {
+		return nil
+	}
+	_, err = s.Run(ctx, "certutil", "-user", "-delstore", "Root", authority.Thumbprint())
+	return err
 }
 
 func (s System) loginKeychain(ctx context.Context) (string, error) {
@@ -159,11 +162,20 @@ func (s System) chromeDatabases() []string {
 }
 
 func (s System) certutil(ctx context.Context, database string, args ...string) error {
-	_, err := s.Run(ctx, "certutil", append([]string{"-d", "sql:" + database}, args...)...)
-	if errors.Is(err, exec.ErrNotFound) {
-		return ErrNoCertutil
-	}
+	_, err := s.certutilOutput(ctx, database, args...)
 	return err
+}
+
+func (s System) certutilOutput(
+	ctx context.Context,
+	database string,
+	args ...string,
+) ([]byte, error) {
+	output, err := s.Run(ctx, "certutil", append([]string{"-d", "sql:" + database}, args...)...)
+	if errors.Is(err, exec.ErrNotFound) {
+		return nil, ErrNoCertutil
+	}
+	return output, err
 }
 
 func (s System) ensureChromeDatabase(ctx context.Context, databases []string) ([]string, error) {
@@ -199,11 +211,11 @@ func (s System) installNSS(ctx context.Context, authority Authority) ([]string, 
 
 func (s System) uninstallNSS(ctx context.Context, authority Authority) error {
 	for _, database := range s.nssDatabases() {
-		err := s.certutil(ctx, database, "-L", "-n", authority.Name())
-		if errors.Is(err, ErrNoCertutil) {
+		listed, err := s.certutilOutput(ctx, database, "-L")
+		if err != nil {
 			return err
 		}
-		if err != nil {
+		if !strings.Contains(string(listed), authority.Name()) {
 			continue
 		}
 		if err := s.certutil(ctx, database, "-D", "-n", authority.Name()); err != nil {

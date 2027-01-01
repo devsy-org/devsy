@@ -84,6 +84,15 @@ func authorityStore() (localca.Store, error) {
 	return registry.Authority(), nil
 }
 
+func lockedStore() (localca.Store, func(), error) {
+	store, err := authorityStore()
+	if err != nil {
+		return store, nil, err
+	}
+	unlock, err := store.Lock()
+	return store, unlock, err
+}
+
 func currentStatus() (status, error) {
 	store, err := authorityStore()
 	if err != nil {
@@ -104,10 +113,11 @@ func (s status) message() string {
 }
 
 func trust(ctx context.Context, out io.Writer) error {
-	store, err := authorityStore()
+	store, unlock, err := lockedStore()
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	system, err := localca.CurrentSystem()
 	if err != nil {
 		return err
@@ -137,10 +147,11 @@ func trust(ctx context.Context, out io.Writer) error {
 }
 
 func untrust(ctx context.Context, out io.Writer) error {
-	store, err := authorityStore()
+	store, unlock, err := lockedStore()
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	authority, err := store.Load()
 	if errors.Is(err, localca.ErrNone) {
 		_, err = fmt.Fprintln(out, "Workspace addresses already use HTTP.")

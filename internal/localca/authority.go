@@ -19,12 +19,15 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/gofrs/flock"
 )
 
 const (
 	certFile    = "authority.pem"
 	keyFile     = "authority-key.pem"
 	trustedFile = "trusted"
+	lockFile    = "lock"
 
 	permittedDomain = "localhost"
 
@@ -90,6 +93,17 @@ func (s Store) Ensure() (Authority, error) {
 		return Authority{}, err
 	}
 	return s.Load()
+}
+
+func (s Store) Lock() (unlock func(), err error) {
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create %s: %w", s.Dir, err)
+	}
+	lock := flock.New(filepath.Join(s.Dir, lockFile))
+	if err := lock.Lock(); err != nil {
+		return nil, fmt.Errorf("lock the local certificate authority: %w", err)
+	}
+	return func() { _ = lock.Unlock() }, nil
 }
 
 func (s Store) Trusted() bool {

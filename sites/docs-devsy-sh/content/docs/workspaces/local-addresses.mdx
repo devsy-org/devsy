@@ -45,7 +45,9 @@ at the certificate that `trust` prints, for example with `NODE_EXTRA_CA_CERTS`.
 Some sign-in providers refuse `.localhost` addresses with or without HTTPS.
 
 If Devsy runs inside WSL, browsers on Windows do not see what `trust` did inside
-WSL. Import the certificate into Windows to use HTTPS there.
+WSL. Import the certificate into Windows to use HTTPS there. `untrust` does not
+remove that import, so delete the **Devsy local addresses** entry yourself in
+`certmgr.msc`, under **Trusted Root Certification Authorities**.
 
 To stop trusting the certificate authority and delete it:
 

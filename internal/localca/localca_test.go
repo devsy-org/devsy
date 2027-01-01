@@ -74,6 +74,18 @@ func (s *AuthoritySuite) TestTheIssuerReusesCertificatesUntilTheAuthorityChanges
 	s.NotSame(first, third)
 }
 
+func (s *AuthoritySuite) TestAFailedStoreQueryIsAnError() {
+	r := &recorder{reply: func(string) ([]byte, error) { return nil, os.ErrPermission }}
+	err := s.system(osWindows, r).Uninstall(context.Background(), s.authority)
+	s.Require().ErrorIs(err, os.ErrPermission)
+	system := s.system("linux", r)
+	database := filepath.Join(system.Home, ".pki", "nssdb")
+	s.Require().NoError(os.MkdirAll(database, 0o700))
+	s.Require().NoError(os.WriteFile(filepath.Join(database, "cert9.db"), nil, 0o600))
+	err = system.Uninstall(context.Background(), s.authority)
+	s.Require().ErrorIs(err, os.ErrPermission)
+}
+
 type recorder struct {
 	calls []string
 	reply func(call string) ([]byte, error)
@@ -89,15 +101,17 @@ func (r *recorder) run(_ context.Context, name string, args ...string) ([]byte, 
 }
 
 func (s *AuthoritySuite) TestWindowsUsesTheUserStore() {
-	r := &recorder{}
+	thumbprint := s.authority.Thumbprint()
+	r := &recorder{reply: func(string) ([]byte, error) {
+		return []byte("Cert Hash(sha1): " + thumbprint), nil
+	}}
 	system := s.system(osWindows, r)
 	_, err := system.Install(context.Background(), s.authority)
 	s.Require().NoError(err)
 	s.Require().NoError(system.Uninstall(context.Background(), s.authority))
-	thumbprint := s.authority.Thumbprint()
 	s.Equal([]string{
 		"certutil -user -addstore Root " + s.authority.Path(),
-		"certutil -user -verifystore Root " + thumbprint,
+		"certutil -user -store Root",
 		"certutil -user -delstore Root " + thumbprint,
 	}, r.calls)
 }

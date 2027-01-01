@@ -38,6 +38,7 @@ var _ = ginkgo.Describe("devsy certificate",
 				framework.ExpectNoError(err)
 				home := ginkgo.GinkgoT().TempDir()
 				ginkgo.GinkgoT().Setenv("HOME", home)
+				ginkgo.GinkgoT().Setenv("DEVSY_HOME", filepath.Join(home, ".devsy"))
 				ginkgo.GinkgoT().Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
 
 				f := framework.NewDefaultFramework(initialDir + "/bin")

@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte"
+import { Button } from "$lib/components/ui/button/index.js"
 import { Label } from "$lib/components/ui/label/index.js"
 import { Switch } from "$lib/components/ui/switch/index.js"
 import { addressesHttpsSet, addressesHttpsStatus } from "$lib/ipc/commands.js"
@@ -8,9 +9,17 @@ import { extractErrorMessage } from "$lib/utils/error.js"
 
 let enabled = $state(false)
 let busy = $state(true)
+let statusError = $state("")
 
 async function refresh(): Promise<void> {
-  enabled = (await addressesHttpsStatus()) === true
+  busy = true
+  try {
+    enabled = (await addressesHttpsStatus()) === true
+    statusError = ""
+  } catch (error) {
+    statusError = extractErrorMessage(error)
+  }
+  busy = false
 }
 
 async function change(value: boolean): Promise<void> {
@@ -26,14 +35,11 @@ async function change(value: boolean): Promise<void> {
   } catch (error) {
     toasts.error(`Failed to change HTTPS: ${extractErrorMessage(error)}`)
   }
-  await refresh().catch(() => {})
-  busy = false
+  await refresh()
 }
 
 onMount(() => {
-  refresh()
-    .then(() => (busy = false))
-    .catch(() => {})
+  void refresh()
 })
 </script>
 
@@ -47,7 +53,13 @@ onMount(() => {
     <Switch aria-label="Use HTTPS for workspace addresses"
       checked={enabled}
       onCheckedChange={change}
-      disabled={busy}
+      disabled={busy || statusError !== ""}
     />
   </div>
+  {#if statusError}
+    <div class="mt-3 flex flex-wrap items-center gap-3">
+      <p class="text-xs text-muted-foreground">Could not check whether HTTPS is on: {statusError}</p>
+      <Button variant="outline" size="sm" onclick={refresh} disabled={busy}>Retry</Button>
+    </div>
+  {/if}
 </section>

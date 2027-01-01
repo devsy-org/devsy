@@ -47,4 +47,16 @@ describe("WorkspaceAddressSettings", () => {
     await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false))
     expect(toggle.getAttribute("aria-checked")).toBe("false")
   })
+
+  it("offers a retry when the status cannot be read", async () => {
+    status.mockRejectedValueOnce(new Error("no cli")).mockResolvedValue(true)
+    render(WorkspaceAddressSettings)
+    const retry = await screen.findByRole("button", { name: "Retry" })
+    const toggle = screen.getByRole("switch", { name })
+    expect(toggle.hasAttribute("disabled")).toBe(true)
+    await fireEvent.click(retry)
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("true"),
+    )
+  })
 })
