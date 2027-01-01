@@ -1,6 +1,8 @@
 package tunnel
 
 import (
+	"slices"
+
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -30,6 +32,7 @@ type ServerCommandOptions struct {
 	Require    *RequiredIdentity
 	Session    string
 	SessionNew bool
+	Untracked  bool
 }
 
 // BuildSSHServerCommand returns the quoted command line that starts the
@@ -41,10 +44,12 @@ func BuildSSHServerCommand(opts ServerCommandOptions) string {
 		opts.Agent.ContainerInstallPath(),
 		"internal",
 		"ssh-server",
-		names.Flag(names.TrackActivity),
 		names.Flag(names.Stdio),
 		names.Flag(names.Workdir),
 		opts.Workdir,
+	}
+	if !opts.Untracked {
+		commandArgs = slices.Insert(commandArgs, 3, names.Flag(names.TrackActivity))
 	}
 	if opts.ReuseSSHAuthSock != "" {
 		log.Debug("reusing SSH_AUTH_SOCK")

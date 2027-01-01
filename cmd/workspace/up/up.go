@@ -510,6 +510,7 @@ func (cmd *UpCmd) finalizeUp(ctx context.Context, args *finalizeUpArgs) error {
 	if err != nil {
 		return reportErr(err, args.emitJSON, args.out)
 	}
+	cmd.publishAddress(ctx, args)
 	if err := cmd.reportReady(ctx); err != nil {
 		return reportErr(err, args.emitJSON, args.out)
 	}

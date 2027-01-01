@@ -1,0 +1,5 @@
+{
+  "name": "Workspace Addresses",
+  "image": "ghcr.io/devsy-org/test-images/go:1",
+  "postStartCommand": "mkdir -p /tmp/site && hostname > /tmp/site/index.html && cd /tmp/site && (setsid python3 -m http.server 3000 > /tmp/site.log 2>&1 &)"
+}

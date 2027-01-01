@@ -439,6 +439,7 @@ e2e:
     - { group: integration, label: ssh-agent-forward, seconds: 25, paths: ["e2e/tests/ssh/**", "cmd/internal/inworkspace/ssh_*.go", "pkg/ssh/**"] }
     - { group: integration, label: ssh-gateway, seconds: 190, paths: ["e2e/tests/ssh/**", "cmd/gateway/**", "internal/gateway/**", "cmd/workspace/ssh.go", "cmd/internal/inworkspace/ssh_*.go", "pkg/ssh/**", "internal/tunnel/**"] }
     - { group: integration, label: ssh-ports-attributes, seconds: 60, paths: ["e2e/tests/ssh/**", "cmd/internal/container_tunnel.go", "internal/port/**", "internal/netstat/**", "pkg/devcontainer/config/**"] }
+    - { group: integration, label: workspace-addresses, seconds: 90, paths: ["e2e/tests/ssh/**", "internal/workspaceaddress/**", "cmd/internal/address_router.go", "cmd/workspace/addresses.go", "cmd/workspace/ssh.go", "cmd/workspace/up/**", "internal/netstat/**"] }
     - { group: integration, label: ssh-tunnel-mode, seconds: 35, paths: ["e2e/tests/ssh/**", "cmd/workspace/up/**", "cmd/workspace/task*.go", "pkg/ssh/**", "internal/task/**", "pkg/command/**"] }
     - { group: integration, label: task-cancel, seconds: 225, paths: ["e2e/tests/ssh/**", "cmd/workspace/task*.go", "cmd/workspace/stop.go", "internal/task/**", "pkg/command/**"] }
     - { group: integration, label: ssh-credentials-server-race, seconds: 20, paths: ["e2e/tests/ssh/**", "cmd/workspace/ssh.go", "cmd/internal/container_tunnel.go", "internal/credentials/**"] }

@@ -68,6 +68,12 @@ func (c *ContainerTunnel) RequireRunning() *ContainerTunnel {
 	return &selected
 }
 
+func (c *ContainerTunnel) WithoutConfigRefresh() *ContainerTunnel {
+	selected := *c
+	selected.updateConfigInterval = 0
+	return &selected
+}
+
 // Run creates an "outer" tunnel to the host to start the SSH server so that the "inner" tunnel can
 // connect to the container over SSH.
 func (c *ContainerTunnel) Run(

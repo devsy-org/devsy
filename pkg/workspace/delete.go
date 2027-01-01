@@ -14,6 +14,7 @@ import (
 	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/platform"
 	progress "github.com/devsy-org/devsy/internal/status"
+	"github.com/devsy-org/devsy/internal/workspaceaddress"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -86,6 +87,7 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		return "", err
 	}
 	opener.KillBrowserTunnel(client.Context(), client.Workspace())
+	workspaceaddress.Unpublish(client.Context(), client.Workspace())
 
 	id, err := removeWorkspaceResources(ctx, client, opts)
 	if err != nil {
@@ -160,6 +162,7 @@ func deleteImportedLocal(
 		return "", err
 	}
 	opener.KillBrowserTunnel(client.Context(), client.Workspace())
+	workspaceaddress.Unpublish(client.Context(), client.Workspace())
 	id, err := removeImportedLocalWorkspace(ctx, client, opts)
 	if err != nil {
 		return id, err
@@ -473,6 +476,7 @@ func forceDeleteFolder(
 	}
 
 	opener.KillBrowserTunnel(contextName, workspaceID)
+	workspaceaddress.Unpublish(contextName, workspaceID)
 	err := deleteWorkspaceFolder(
 		clientimplementation.DeleteWorkspaceFolderParams{
 			Context:     contextName,
