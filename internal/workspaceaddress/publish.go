@@ -27,6 +27,9 @@ func LoadSettings(devsyConfig *config.Config) (Settings, error) {
 	}
 	port, err := strconv.Atoi(value)
 	if err != nil || port < 1024 || port > 65535 {
+		if !settings.Enabled {
+			return settings, nil
+		}
 		return settings, fmt.Errorf("%s must be a port from 1024 to 65535, got %q",
 			config.ContextOptionWorkspaceAddressPort, value)
 	}
