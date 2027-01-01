@@ -14,6 +14,7 @@ import (
 	"github.com/devsy-org/devsy/internal/table"
 	"github.com/devsy-org/devsy/internal/workspaceaddress"
 	"github.com/devsy-org/devsy/pkg/config"
+	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -44,9 +45,7 @@ func (cmd *addressesCmd) run(ctx context.Context, out io.Writer, args []string) 
 		return err
 	}
 	if len(args) == 1 {
-		addresses = slices.DeleteFunc(addresses, func(address workspaceaddress.Address) bool {
-			return address.Workspace != args[0]
-		})
+		addresses = selectAddresses(addresses, args[0])
 		if len(addresses) == 0 {
 			return fmt.Errorf("%w: %q has no address, start it with 'devsy workspace up %s'",
 				clierr.ErrWorkspaceNotRunning, args[0], args[0])
@@ -56,6 +55,16 @@ func (cmd *addressesCmd) run(ctx context.Context, out io.Writer, args []string) 
 		return json.NewEncoder(out).Encode(addresses)
 	}
 	return printAddresses(out, addresses)
+}
+
+func selectAddresses(
+	addresses []workspaceaddress.Address,
+	selector string,
+) []workspaceaddress.Address {
+	id := workspace2.ResolveID(selector)
+	return slices.DeleteFunc(addresses, func(address workspaceaddress.Address) bool {
+		return address.Workspace != selector && address.Workspace != id
+	})
 }
 
 func (cmd *addressesCmd) addresses(ctx context.Context) ([]workspaceaddress.Address, error) {
