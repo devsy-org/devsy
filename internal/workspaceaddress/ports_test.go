@@ -6,6 +6,7 @@ import (
 	"github.com/devsy-org/devsy/internal/types"
 	devcontainer "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -114,4 +115,16 @@ func TestNumericAndRepeatedLabelsAreNotNames(t *testing.T) {
 	target, found := ports.Named("8080")
 	assert.True(t, found)
 	assert.Equal(t, "localhost:8080", target.Address())
+}
+
+func TestLocalhostAttributeWinsOverOtherPorts(t *testing.T) {
+	ports := NewPortConfig(&devcontainer.MergedDevContainerConfig{
+		PortsAttributes: map[string]devcontainer.PortAttribute{
+			onlyApp: {Label: webLabel},
+		},
+		OtherPortsAttributes: &devcontainer.PortAttribute{OnAutoForward: ignore},
+	})
+	target, ok := ports.Detected([]int{3000, 4000})
+	require.True(t, ok)
+	assert.Equal(t, Target{Host: localhost, Port: 3000}, target)
 }

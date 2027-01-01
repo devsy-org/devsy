@@ -268,10 +268,14 @@ func (s *RouterSuite) TestFallbackAcceptsLoopbackHostsOnly() {
 
 func (s *RouterSuite) TestAFallbackPortNeverServesAnotherWorkspaceThatTookTheName() {
 	ctx := context.Background()
-	records, err := s.router.registry.List()
+	ports, err := s.router.sync(ctx)
 	s.Require().NoError(err)
-	port := s.router.sync(ctx, records)[s.record.Name]
-	s.T().Cleanup(func() { s.router.sync(ctx, nil) })
+	port := ports[s.record.Name]
+	s.T().Cleanup(func() {
+		for _, open := range s.router.fallbacks {
+			_ = open.server.Close()
+		}
+	})
 	s.Require().NoError(s.router.registry.Remove("default", "api"))
 	replacement, err := s.router.registry.Register(ctx, "work", "api")
 	s.Require().NoError(err)

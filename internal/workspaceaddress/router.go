@@ -165,12 +165,12 @@ func (r *Router) serveStatus(w http.ResponseWriter, request *http.Request) {
 		refuse(w)
 		return
 	}
-	records, err := r.registry.List()
+	fallbacks, err := r.sync(context.WithoutCancel(request.Context()))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	status := liveRouter{Fallbacks: r.sync(context.WithoutCancel(request.Context()), records)}
+	status := liveRouter{Fallbacks: fallbacks}
 	if err := json.NewEncoder(w).Encode(status); err != nil {
 		log.Debugf("report router status: %v", err)
 	}
@@ -196,7 +196,9 @@ func (r *Router) reconcile(ctx context.Context) (done bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	r.sync(ctx, records)
+	if _, err := r.sync(ctx); err != nil {
+		return false, err
+	}
 	if len(records) == 0 {
 		if done, err = r.retire(); err != nil || done {
 			return done, err
@@ -246,15 +248,22 @@ func (r *Router) prune() ([]Record, error) {
 	return kept, nil
 }
 
-func (r *Router) sync(ctx context.Context, records []Record) map[string]int {
+func (r *Router) sync(ctx context.Context) (map[string]int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	records, err := r.registry.List()
+	if err != nil {
+		return nil, err
+	}
 	current := make(map[string]Record, len(records))
 	for _, record := range records {
 		current[record.Name] = record
 	}
 	r.endpoints.retain(current)
+	return r.syncFallbacks(ctx, current), nil
+}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *Router) syncFallbacks(ctx context.Context, current map[string]Record) map[string]int {
 	for name, open := range r.fallbacks {
 		if current[name].FallbackPort != open.port {
 			_ = open.server.Close()
@@ -289,6 +298,7 @@ func (r *Router) openFallback(ctx context.Context, record Record) {
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 			current, ok := r.registry.Lookup(record.Name)
 			if !ok || !current.belongsTo(record.Context, record.Workspace) ||
+				current.FallbackPort != record.FallbackPort ||
 				!loopbackHost(request.Host, record.FallbackPort) {
 				refuse(w)
 				return

@@ -31,6 +31,7 @@ type PortConfig struct {
 	forwarded []Target
 	labelled  []namedTarget
 	rules     *devcontainer.PortRules
+	local     map[int]devcontainer.PortAttribute
 }
 
 func SavedPorts(record Record) PortConfig {
@@ -47,6 +48,7 @@ func NewPortConfig(merged *devcontainer.MergedDevContainerConfig) PortConfig {
 	}
 	ports := PortConfig{
 		rules: devcontainer.NewPortRules(merged.PortsAttributes, merged.OtherPortsAttributes),
+		local: map[int]devcontainer.PortAttribute{},
 	}
 	for _, entry := range merged.ForwardPorts {
 		if target, ok := parseTarget(entry); ok {
@@ -54,10 +56,8 @@ func NewPortConfig(merged *devcontainer.MergedDevContainerConfig) PortConfig {
 		}
 	}
 	for key, attribute := range merged.PortsAttributes {
-		target, ok := parseTarget(key)
-		name := hostLabel(attribute.Label)
-		if ok && name != "" {
-			ports.labelled = append(ports.labelled, namedTarget{name: name, target: target})
+		if target, ok := parseTarget(key); ok {
+			ports.add(target, attribute)
 		}
 	}
 	slices.SortFunc(ports.labelled, func(a, b namedTarget) int {
@@ -67,6 +67,15 @@ func NewPortConfig(merged *devcontainer.MergedDevContainerConfig) PortConfig {
 		)
 	})
 	return ports
+}
+
+func (p *PortConfig) add(target Target, attribute devcontainer.PortAttribute) {
+	if target.Host == localhost {
+		p.local[target.Port] = attribute
+	}
+	if name := hostLabel(attribute.Label); name != "" {
+		p.labelled = append(p.labelled, namedTarget{name: name, target: target})
+	}
 }
 
 func parseTarget(value string) (Target, bool) {
@@ -126,14 +135,21 @@ func (p PortConfig) Detected(listening []int) (Target, bool) {
 
 func (p PortConfig) Applications(listening []int) []int {
 	return slices.DeleteFunc(slices.Clone(listening), func(port int) bool {
-		attribute, ok := p.rules.Number(port)
-		if !ok {
-			attribute = p.rules.FromPattern("")
-		}
+		attribute := p.attribute(port)
 		return port == openvscode.DefaultVSCodePort ||
 			port == codeserver.DefaultCodeServerPort ||
 			!attribute.ShouldAutoForward()
 	})
+}
+
+func (p PortConfig) attribute(port int) devcontainer.PortAttribute {
+	if attribute, ok := p.rules.Number(port); ok {
+		return attribute
+	}
+	if attribute, ok := p.local[port]; ok {
+		return attribute
+	}
+	return p.rules.FromPattern("")
 }
 
 func (p PortConfig) isLabelled(port int) bool {
