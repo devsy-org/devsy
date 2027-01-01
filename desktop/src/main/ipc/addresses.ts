@@ -13,7 +13,9 @@ export function registerAddressIpc(deps: IpcDependencies): void {
   ipcMain.handle(
     "addresses_https_set",
     async (_event, args: { enabled: boolean }): Promise<void> => {
-      const action = args.enabled === true ? "trust" : "untrust"
+      if (typeof args?.enabled !== "boolean")
+        throw new Error("enabled must be true or false")
+      const action = args.enabled ? "trust" : "untrust"
       await deps.cli.runRaw(["certificate", action])
     },
   )
