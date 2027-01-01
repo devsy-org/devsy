@@ -44,11 +44,11 @@ func publishWhileUp(
 		return "", fmt.Errorf("lock workspace: %w", err)
 	}
 	defer client.Unlock()
-	status, err := client.Status(ctx, client2.StatusOptions{})
+	status, err := client.Status(ctx, client2.StatusOptions{ContainerStatus: true})
 	if err != nil {
 		return "", fmt.Errorf("check workspace status: %w", err)
 	}
-	if status == client2.StatusStopped || status == client2.StatusNotFound {
+	if status != client2.StatusRunning {
 		return "", nil
 	}
 	return publish()
