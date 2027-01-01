@@ -94,7 +94,7 @@ var _ = ginkgo.Describe("Docker attachment lifecycle", ginkgo.Label("down"), fun
 			stdout, stderr, err := ws.client.DevsyUpStreams(ctx, ws.name, noDaemonFlag)
 			gomega.Expect(err).To(gomega.HaveOccurred())
 			gomega.Expect(stdout + stderr).
-				To(gomega.ContainSubstring("devsy workspace delete " + ws.name + " --force"))
+				To(gomega.ContainSubstring("devsy workspace delete " + ws.name + " --context default --force"))
 			framework.ExpectNoError(ws.client.DevsyWorkspaceDelete(ctx, ws.name, "--force"))
 			expectLabelRunning(ctx, ws.owner)
 			framework.ExpectNoError(ws.client.DevsyUp(

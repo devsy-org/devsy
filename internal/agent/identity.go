@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -60,7 +61,7 @@ func unrecordedAttachmentError(ws *provider.Workspace) error {
 			"check that container %[2]q is the one you want, then run "+
 			"'devsy workspace delete %[1]s --context %[3]s --force' (leaves the container running) and "+
 			"'devsy workspace up %[1]s --context %[3]s --source container:%[2]s'",
-		ws.ID, ws.Source.Container, ws.Context,
+		ws.ID, ws.Source.Container, shellescape.Quote(ws.Context),
 	)
 }
 
