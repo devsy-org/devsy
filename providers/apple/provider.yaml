@@ -12,7 +12,7 @@ optionGroups:
     name: "Advanced Options"
 options:
   INACTIVITY_TIMEOUT:
-    description: "If defined, will automatically delete the container after the inactivity period. Examples: 10m, 1h"
+    description: "Inactivity period, for example 10m or 1h. The container stops when idle this long."
   CONTAINER_PATH:
     description: The path where to find the `container` binary.
     default: container

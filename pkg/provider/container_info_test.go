@@ -35,6 +35,7 @@ var containerWorkspaceInfoPaths = []string{
 	"dockerless.registryCache",
 	"dockerless.disableDockerCredentials",
 	"containerInactivityTimeout",
+	"stopOnIdle",
 	"lifecycleOwner",
 	"source.gitRepository",
 	"source.gitBranch",

@@ -20,6 +20,7 @@ import (
 	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
 	"github.com/devsy-org/devsy/internal/compress"
 	"github.com/devsy-org/devsy/internal/credentials"
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/devsy-org/devsy/internal/devcontainer/setup"
 	"github.com/devsy-org/devsy/internal/dockercredentials"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
@@ -124,16 +125,27 @@ func (cmd *SetupContainerCmd) Run(ctx context.Context) error {
 		defer state.lifecycle.close()
 	}
 
+	err = cmd.reportAwake(ctx, state)
+	if state.lifecycle != nil {
+		return state.lifecycle.finish(err)
+	}
+	return err
+}
+
+func (cmd *SetupContainerCmd) reportAwake(ctx context.Context, state *containerState) error {
+	ctx, release, err := holdAwake(ctx, state.workspaceInfo)
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	_, err = tunnelserver.ReportResult(
 		ctx,
-		tunnelClient,
+		state.tunnelClient,
 		func(reportCtx context.Context) (*config.Result, error) {
 			return cmd.reportSetup(reportCtx, state)
 		},
 	)
-	if state.lifecycle != nil {
-		return state.lifecycle.finish(err)
-	}
 	return err
 }
 
@@ -489,6 +501,10 @@ func reportDeferredHooks(state *containerState, deferred setup.DeferredHooks) {
 
 func (cmd *SetupContainerCmd) startDaemonUnlessLeased(state *containerState) error {
 	if state.lifecycle != nil {
+		return nil
+	}
+	if state.workspaceInfo.StopOnIdle {
+		applyIdleStop(agentd.DefaultIdleStop(), state.workspaceInfo.ContainerTimeout)
 		return nil
 	}
 	shutdownAction := state.setupInfo.MergedConfig.ShutdownAction

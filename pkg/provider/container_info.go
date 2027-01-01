@@ -10,6 +10,7 @@ type ContainerWorkspaceInfo struct {
 	CLIOptions              ContainerOptions          `json:"cliOptions"`
 	Dockerless              ProviderDockerlessOptions `json:"dockerless"`
 	ContainerTimeout        string                    `json:"containerInactivityTimeout,omitempty"`
+	StopOnIdle              bool                      `json:"stopOnIdle,omitempty"`
 	LifecycleOwner          ContainerLifecycleOwner   `json:"lifecycleOwner,omitempty"`
 	Source                  ContainerSource           `json:"source"`
 	PullFromInsideContainer types.StrBool             `json:"pullFromInsideContainer,omitempty"`

@@ -13,7 +13,15 @@ Apple, Docker, Kubernetes, Microsandbox, and Podman have an `INACTIVITY_TIMEOUT`
 devsy provider set kubernetes -o INACTIVITY_TIMEOUT=1h
 ```
 
-See [Set provider options](../where-workspaces-run/manage-providers.mdx#set-provider-options). Docker and Podman containers do not stop on this timeout. See [How it works](#how-it-works).
+See [Set provider options](../where-workspaces-run/manage-providers.mdx#set-provider-options).
+
+A workspace keeps the provider options it was created with. To change the timeout of an existing workspace, pass it to `up`:
+
+```sh
+devsy workspace up my-workspace --provider-option INACTIVITY_TIMEOUT=1h
+```
+
+Docker, Podman, and Apple containers stop on this timeout in Devsy 1.45.0 and later.
 
 To stop or delete a workspace after a fixed time, whether or not it is idle, use [workspace expiry](./stop-and-delete-a-workspace.mdx#expire-a-workspace) (Devsy 1.32.0 or later).
 
@@ -26,15 +34,9 @@ Defaults when the option is unset:
 
 **Kubernetes:** The Devsy daemon is the main process of the workspace pod. Setup keeps a connection to the daemon open and counts as activity until setup ends. After the timeout passes with no activity, the daemon stops its child processes, logs that the timeout was reached, and exits. The pod ends and the workspace volume stays. See [Kubernetes](#kubernetes).
 
-**Docker, Podman, Apple, and Microsandbox:** A daemon in the container watches for activity. For Microsandbox, Devsy also passes the timeout to the microsandbox CLI as `--idle-timeout`.
+**Docker, Podman, and Apple:** The Devsy daemon is the main process of the container. After the timeout passes with no activity, it exits and the container stops. The container is not deleted, so `devsy workspace up` starts it again with all of its files. See [Docker, Podman, and Apple](#docker-podman-and-apple).
 
-<Callout type="warn" title="Docker and Podman">
-The detached container daemon exits when its timeout expires, but that exit does not stop a Docker or Podman container. Do not rely on `INACTIVITY_TIMEOUT` to stop these containers. Stop them explicitly with `devsy workspace stop`.
-</Callout>
-
-<Callout type="warn" title="Apple provider">
-The Apple provider option describes the timeout as deleting the container instead of stopping it. Deleting a container loses files outside mounted volumes.
-</Callout>
+**Microsandbox:** A daemon in the sandbox watches for activity, and Devsy also passes the timeout to the microsandbox CLI as `--idle-timeout`.
 
 **Machine providers:** A Devsy daemon runs on the VM. When every workspace on the machine has been idle for the timeout, the daemon runs `agent.exec.shutdown`, a command the provider defines. State persists only if the provider keeps storage.
 
@@ -53,11 +55,27 @@ The daemon checks idle time about once a second. A managed Kubernetes pod ends a
 
 On Kubernetes, SSH sessions and hooks register with the daemon before they do work and stay active while their connection lasts. If the daemon connection is lost, Devsy cancels the protected work. Failed activity-file writes or a full disk cannot hide live work.
 
-Other container daemons read legacy activity-file timestamps. If a daemon cannot read the activity file, it logs an error and the timeout stays inactive until the file is readable.
+Docker, Podman, Apple, and Microsandbox containers record activity as timestamps on a file in the container. If the daemon cannot read the file, it logs an error and the timeout stays inactive until the file is readable. If the file is missing, Docker, Podman, and Apple containers count the idle time from the container start.
 
 Managed clients read the daemon configuration mounted at `/var/run/secrets/devsy/daemon_config`. If a managed workspace cannot find it, Devsy returns an error and does not fall back to file heartbeats. Linux process-start identity must stay readable through `/proc`, or registration fails and Devsy cancels the protected connection.
 
 Any Unix user in the same container can block idle stop through a live activity connection. Users in a container are not isolated from each other. Only root and the daemon's UID can change setup and timeout policy.
+
+## Docker, Podman, and Apple
+
+The timeout is off when it is empty or `0`, when `shutdownAction` is `none`, or when `devsy workspace up` runs with `--disable-daemon`. The shortest timeout is 30 seconds, and Devsy uses 30 seconds for a smaller value. A new value applies from the next `devsy workspace up`. The timeout stays in effect when the container restarts without `up`. After a restart, the container stays up for at least 5 minutes unless something connects and disconnects first.
+
+The timeout does not apply in these cases, and Devsy warns you during `up`:
+
+- Docker Compose workspaces. Stop them with `devsy workspace stop`.
+- `"overrideCommand": false` in `devcontainer.json`, when the image has its own command.
+- Dockerless builds.
+
+A restart policy such as `--restart always` or `unless-stopped` in `runArgs` starts the container again after it stops.
+
+A container created before Devsy 1.45.0 needs one restart. Run `devsy workspace up`, then `devsy workspace stop`, then `devsy workspace up`.
+
+The Apple provider follows the same rules, but it has not been tested on a Mac with Apple `container`.
 
 ## Kubernetes
 
