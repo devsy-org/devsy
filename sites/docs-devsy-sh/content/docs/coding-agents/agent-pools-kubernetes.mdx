@@ -69,9 +69,7 @@ helm install my-agents ./charts/devsy-pool -n agents -f values.yaml
 ```
 
 Run `helm upgrade` with the same arguments after you change the pool file. An
-upgrade restarts the controller, which interrupts running jobs. If your registry
-needs a pull secret, the controller's own image must be pullable too, so add the
-secret to the namespace's default service account.
+upgrade restarts the controller, which interrupts running jobs.
 
 ## Send jobs
 

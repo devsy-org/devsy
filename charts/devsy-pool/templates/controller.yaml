@@ -44,6 +44,10 @@ spec:
     spec:
       serviceAccountName: {{ .Release.Name }}
       enableServiceLinks: false
+      {{- with $pool.spec.provider.options.pullSecret }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
       securityContext:
         runAsUser: 65532
         runAsGroup: 65532
