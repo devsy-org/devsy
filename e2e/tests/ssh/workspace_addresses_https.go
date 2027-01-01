@@ -20,7 +20,9 @@ import (
 	"github.com/onsi/gomega"
 )
 
-var _ = ginkgo.Describe("devsy workspace addresses trust",
+const cmdCertificate = "certificate"
+
+var _ = ginkgo.Describe("devsy certificate",
 	ginkgo.Label("workspace-addresses"), func() {
 		ginkgo.It(
 			"serves an address over HTTPS until untrust",
@@ -61,7 +63,7 @@ var _ = ginkgo.Describe("devsy workspace addresses trust",
 				gomega.Expect(expectApp(ctx, plain)).To(gomega.Equal(body))
 
 				_, err = f.ExecCommandOutput(ctx,
-					[]string{cmdWorkspace, cmdAddresses, "untrust"})
+					[]string{cmdCertificate, "untrust"})
 				framework.ExpectNoError(err)
 				gomega.Expect(workspaceAddress(ctx, f, name).URL).To(gomega.Equal(plain))
 				_, err = secureBody(ctx, secure, certificate)
@@ -71,11 +73,10 @@ var _ = ginkgo.Describe("devsy workspace addresses trust",
 	})
 
 func trustAddresses(ctx context.Context, f *framework.Framework) []byte {
-	_, err := f.ExecCommandOutput(ctx, []string{cmdWorkspace, cmdAddresses, "trust"})
+	_, err := f.ExecCommandOutput(ctx, []string{cmdCertificate, "trust"})
 	framework.ExpectNoError(err)
-	out, err := f.ExecCommandOutput(ctx, []string{
-		cmdWorkspace, cmdAddresses, "trust", "--check", flagResultFormat, formatJSON,
-	})
+	out, err := f.ExecCommandOutput(ctx,
+		[]string{cmdCertificate, "status", flagResultFormat, formatJSON})
 	framework.ExpectNoError(err)
 	var status struct {
 		Certificate string `json:"certificate"`

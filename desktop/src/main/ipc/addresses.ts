@@ -4,10 +4,8 @@ import type { IpcDependencies } from "./dependencies.js"
 export function registerAddressIpc(deps: IpcDependencies): void {
   ipcMain.handle("addresses_https_status", async (): Promise<boolean> => {
     const status = await deps.cli.run<{ trusted: boolean }>([
-      "workspace",
-      "addresses",
-      "trust",
-      "--check",
+      "certificate",
+      "status",
     ])
     return status.trusted
   })
@@ -16,7 +14,7 @@ export function registerAddressIpc(deps: IpcDependencies): void {
     "addresses_https_set",
     async (_event, args: { enabled: boolean }): Promise<void> => {
       const action = args.enabled === true ? "trust" : "untrust"
-      await deps.cli.runRaw(["workspace", "addresses", action])
+      await deps.cli.runRaw(["certificate", action])
     },
   )
 }

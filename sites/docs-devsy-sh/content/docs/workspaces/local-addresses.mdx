@@ -19,7 +19,7 @@ access is needed.
 Some apps and sign-in setups need `https`. Turn it on once on each computer:
 
 ```bash
-devsy workspace addresses trust
+devsy certificate trust
 ```
 
 Devsy creates a certificate authority, asks your computer to trust it, and from
@@ -48,10 +48,11 @@ WSL. Import the certificate into Windows to use HTTPS there.
 To stop trusting the certificate authority and delete it:
 
 ```bash
-devsy workspace addresses untrust
+devsy certificate untrust
 ```
 
-Run `trust` again after installing a new browser on Linux.
+`devsy certificate status` shows whether HTTPS is on. Run `trust` again after
+installing a new browser on Linux.
 
 ## List the addresses
 
