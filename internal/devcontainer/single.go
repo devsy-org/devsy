@@ -1,12 +1,15 @@
 package devcontainer
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -173,8 +176,10 @@ func (r *runner) resolveContainer(
 	}
 
 	substitutionContext := params.substitutionContext
-	if actual := workspaceMountDestination(containerDetails); actual != "" &&
-		actual != substitutionContext.ContainerWorkspaceFolder {
+	actual := workspaceMountDestination(
+		containerDetails, substitutionContext.ContainerWorkspaceFolder,
+	)
+	if actual != substitutionContext.ContainerWorkspaceFolder {
 		log.Debugf(
 			"container workspace mount is %s, updating from computed %s",
 			actual, substitutionContext.ContainerWorkspaceFolder,
@@ -949,6 +954,7 @@ func (r *runner) findRunningContainerOrFail(
 
 const (
 	mountTypeBind    = "bind"
+	gitPointerName   = ".git"
 	mountTypeVolume  = "volume"
 	workspacesPrefix = "/workspaces/"
 )
@@ -956,13 +962,23 @@ const (
 // workspaceMountDestination returns the container-side destination of the
 // workspace bind mount, or "" if none is found. This is used to prefer the
 // actual container mount path over the recomputed one after a rename.
-func workspaceMountDestination(containerDetails *config.ContainerDetails) string {
+func workspaceMountDestination(
+	containerDetails *config.ContainerDetails,
+	computed string,
+) string {
+	var candidates []string
 	for _, mount := range containerDetails.Mounts {
-		if mount.Type == mountTypeBind && strings.HasPrefix(mount.Destination, workspacesPrefix) {
-			return mount.Destination
+		if mount.Type == mountTypeBind && strings.HasPrefix(mount.Destination, workspacesPrefix) &&
+			path.Base(mount.Destination) != gitPointerName {
+			candidates = append(candidates, mount.Destination)
 		}
 	}
-	return ""
+	if len(candidates) == 0 || slices.Contains(candidates, computed) {
+		return computed
+	}
+	return slices.MinFunc(candidates, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
+	})
 }
 
 func (r *runner) buildRunOptionsForDelivery(
