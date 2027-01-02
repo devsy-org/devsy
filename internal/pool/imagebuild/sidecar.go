@@ -76,15 +76,37 @@ func (b Builder) SidecarArchive(binary string) (archive []byte, tag string, err 
 		[]byte(dockerfile), 0o600); err != nil {
 		return nil, "", err
 	}
+	archive, err = archiveContext(contextDir)
+	return archive, tag, err
+}
+
+func archiveContext(contextDir string) ([]byte, error) {
+	entries, err := os.ReadDir(contextDir)
+	if err != nil {
+		return nil, err
+	}
 	var buffer bytes.Buffer
 	writer := tar.NewWriter(&buffer)
-	if err := writer.AddFS(os.DirFS(contextDir)); err != nil {
-		return nil, "", err
+	for _, entry := range entries {
+		content, err := os.ReadFile(filepath.Clean(filepath.Join(contextDir, entry.Name())))
+		if err != nil {
+			return nil, err
+		}
+		header := &tar.Header{Name: entry.Name(), Mode: 0o644, Size: int64(len(content))}
+		if entry.Name() == "devsy" {
+			header.Mode = 0o755
+		}
+		if err := writer.WriteHeader(header); err != nil {
+			return nil, err
+		}
+		if _, err := writer.Write(content); err != nil {
+			return nil, err
+		}
 	}
 	if err := writer.Close(); err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	return buffer.Bytes(), tag, nil
+	return buffer.Bytes(), nil
 }
 
 func stageSidecar(contextDir, binary string) (dockerfile, tag string, err error) {

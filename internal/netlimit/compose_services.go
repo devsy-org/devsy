@@ -135,7 +135,11 @@ func (m *composeMember) wrap(err error) error {
 }
 
 func (m *composeMember) check(ctx context.Context, d Docker, routes []egress.Route) error {
-	if err := errors.Join(m.escapes(), m.holds(routes)); err != nil {
+	sockets, err := filesOf(d).sockets(ctx)
+	if err != nil {
+		return fmt.Errorf("find this computer's container sockets: %w", err)
+	}
+	if err := errors.Join(m.escapes(sockets...), m.holds(routes)); err != nil {
 		return err
 	}
 	if m.State.Running {

@@ -94,6 +94,10 @@ func quiesceAndDelete(
 		return "", err
 	}
 
+	if err := requireLimitReachable(ctx, client, opts); err != nil {
+		return "", err
+	}
+
 	if err := stopIfRunning(ctx, client, status); err != nil {
 		return "", err
 	}
@@ -120,6 +124,26 @@ func limitsOf(client client2.BaseWorkspaceClient) *netlimit.State {
 	return limits
 }
 
+// requireLimitReachable keeps a delete from losing track of a proxy that holds
+// the user's keys on another machine.
+func requireLimitReachable(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	opts DeleteOptions,
+) error {
+	limits := limitsOf(client)
+	if opts.Force || opts.ClientDelete.Force || limits == nil || !limits.Remote {
+		return nil
+	}
+	_, err := DockerFor(client, limits).Run(ctx, nil, "version", "--format", "{{.Server.Version}}")
+	if err != nil {
+		return fmt.Errorf(
+			"cannot reach Docker on the other machine to remove the proxy that holds your keys; "+
+				"start the machine and delete again, or use --force to leave the proxy there: %w", err)
+	}
+	return nil
+}
+
 func discardLimits(
 	ctx context.Context,
 	client client2.BaseWorkspaceClient,
@@ -135,8 +159,15 @@ func discardLimits(
 		return
 	}
 	if err := netlimit.Discard(ctx, DockerFor(client, limits), limits); err != nil {
-		log.Warnf("remove the workspace's network proxy: %v", err)
+		log.Warnf("remove the workspace's network proxy%s: %v", keysLeftBehind(limits), err)
 	}
+}
+
+func keysLeftBehind(limits *netlimit.State) string {
+	if !limits.Remote {
+		return ""
+	}
+	return " (it may still be on the other machine with your keys)"
 }
 
 func loadDeleteClient(

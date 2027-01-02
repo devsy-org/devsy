@@ -121,7 +121,7 @@ func DockerFor(client client2.BaseWorkspaceClient, state *netlimit.State) netlim
 			return errNotLimitable
 		}
 		return full.Command(ctx, client2.CommandOptions{
-			Command: command, Stdin: stdin, Stdout: stdout, Stderr: stderr,
+			Command: command, Stdin: stdin, Stdout: stdout, Stderr: stderr, RawStdout: true,
 		})
 	}}
 }
