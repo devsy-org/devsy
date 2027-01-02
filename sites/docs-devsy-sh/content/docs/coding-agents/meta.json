@@ -3,6 +3,7 @@
   "pages": [
     "agents-overview",
     "run-your-first-agent",
+    "grok",
     "background-agents",
     "limit-a-workspace",
     "compare-coding-agents",

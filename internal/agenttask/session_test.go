@@ -255,6 +255,7 @@ func TestSessionIDs(t *testing.T) {
 		SessionGemini:   `{"type":"init","session_id":"abc"}`,
 		SessionCopilot:  `{"type":"session.start","data":{"sessionId":"abc"}}`,
 		SessionOpenCode: `{"type":"text","sessionID":"abc"}`,
+		SessionGrok:     `{"type":"end","stopReason":"end_turn","sessionId":"abc"}`,
 	}
 	for format, line := range lines {
 		log := "not json\n" + line + "\n{\"type\":\"tool\",\"session_id\":\"other\"}\n"
@@ -262,6 +263,21 @@ func TestSessionIDs(t *testing.T) {
 		found := Supervisor{Store: store}.session(&State{Name: "one", SessionFormat: format})
 		assert.Equal(t, "abc", found, format)
 	}
+}
+
+func TestGrokFinalMessage(t *testing.T) {
+	log := `{"type":"text","data":"Looking. "}
+{"type":"tool_call"}
+{"type":"text","data":"Do you want "}
+{"type":"text","data":"tabs?"}
+{"type":"usage","usage":{"input_tokens":1}}
+{"type":"end","stopReason":"end_turn","sessionId":"abc"}
+`
+	supervisor := Supervisor{Store: writtenLog(t, log)}
+	state := &State{Name: "one", SessionFormat: SessionGrok}
+
+	assert.Equal(t, "Do you want tabs?", supervisor.finalMessage(state, 0))
+	assert.Equal(t, "abc", supervisor.session(state))
 }
 
 func writtenLog(t *testing.T, log string) Store {

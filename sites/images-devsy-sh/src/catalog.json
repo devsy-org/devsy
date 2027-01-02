@@ -148,6 +148,18 @@
       "features": {
         "ghcr.io/jsburckhardt/devcontainer-features/opencode:1": {}
       }
+    },
+    {
+      "id": "grok",
+      "name": "Grok Build",
+      "description": "xAI's coding agent. Its released program (checked in 1.0.122) contains repository upload code that is not in xAI's published source. Needs a Debian or Ubuntu image.",
+      "publisher": "community",
+      "maintainer": "Devsy",
+      "url": "https://docs.devsy.sh/docs/coding-agents/grok",
+      "features": {
+        "ghcr.io/devcontainers/features/node:1": {},
+        "https://images.devsy.sh/features/devcontainer-feature-grok.tgz": {}
+      }
     }
   ]
 }

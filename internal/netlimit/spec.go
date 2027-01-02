@@ -46,6 +46,12 @@ var presets = map[string]preset{
 		keyNames: []string{"OPENAI_API_KEY"}, baseURL: "OPENAI_BASE_URL",
 		basePath: "/v1",
 	},
+	"xai": {
+		variable: "XAI_API_KEY", upstream: "https://api.x.ai",
+		header: "Authorization", prefix: "Bearer ",
+		keyNames: []string{"XAI_API_KEY"}, baseURL: "GROK_XAI_API_BASE_URL",
+		basePath: "/v1",
+	},
 }
 
 type Key struct {

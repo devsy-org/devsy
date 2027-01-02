@@ -63,6 +63,7 @@ const COMMANDS: Record<string, string> = {
   codex: "codex",
   "gemini-cli": "gemini",
   opencode: "opencode",
+  grok: "grok",
 }
 const OWN = "own"
 const HISTORY_LIMIT = 3

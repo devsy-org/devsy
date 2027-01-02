@@ -6,6 +6,7 @@ on:
     paths:
       - sites/images-devsy-sh/src/catalog.json
       - desktop/resources/image-catalog-seed.json
+      - sites/images-devsy-sh/features/**
       - .github/workflows/agent-catalog.yml
   schedule:
     - cron: "41 6 * * 1"
@@ -56,6 +57,13 @@ jobs:
           echo '{"image":"mcr.microsoft.com/devcontainers/base:ubuntu"}' \
             > "$RUNNER_TEMP/project/.devcontainer/devcontainer.json"
           features="$(jq -ce --arg id "$AGENT" '.agents[] | select(.id == $id) | .features' "$CATALOG")"
+          mkdir -p "$RUNNER_TEMP/served"
+          for feature in sites/images-devsy-sh/features/*/; do
+            name="$(basename "$feature")"
+            tar -czf "$RUNNER_TEMP/served/devcontainer-feature-$name.tgz" -C "$feature" .
+          done
+          python3 -m http.server 8377 --bind 127.0.0.1 --directory "$RUNNER_TEMP/served" &
+          features="${features//https:\/\/images.devsy.sh\/features\//http:\/\/127.0.0.1:8377\/}"
           "$RUNNER_TEMP/devsy" provider add docker
           "$RUNNER_TEMP/devsy" workspace up "$RUNNER_TEMP/project" \
             --id agent-check --features "$features" --ide none
@@ -67,6 +75,7 @@ jobs:
             codex) command=codex ;;
             gemini-cli) command=gemini ;;
             opencode) command=opencode ;;
+            grok) command=grok ;;
             *)
               echo "::error::Add the command for $AGENT to this workflow"
               exit 1

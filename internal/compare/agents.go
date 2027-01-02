@@ -62,6 +62,14 @@ var presets = map[string]Preset{
 		Login:     []string{"COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"},
 		LoginText: []string{"No authentication information found"},
 	},
+	"grok": {
+		Command: `grok -p "$DEVSY_TASK" --output-format streaming-json --always-approve`,
+		Resume: `grok --resume "$DEVSY_SESSION" --output-format streaming-json --always-approve ` +
+			`--single="$DEVSY_PROMPT"`,
+		Session:   agenttask.SessionGrok,
+		Login:     []string{"XAI_API_KEY"},
+		LoginText: []string{"Not signed in. To authenticate"},
+	},
 	"opencode": {
 		Command: `opencode run --format json --auto "$DEVSY_TASK"`,
 		Resume:  `opencode run --format json --auto --session "$DEVSY_SESSION" -- "$DEVSY_PROMPT"`,

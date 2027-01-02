@@ -21,6 +21,9 @@ export function validateCatalog(data: unknown): string[] {
   return errors
 }
 
+const TAGGED_REF = /^[^/\s]+\.[^/\s]+\/\S+:[^/:\s]+$/
+const FEATURE_TARBALL = /^https:\/\/\S+\/devcontainer-feature-[\w-]+\.tgz$/
+
 function validateAgents(agents: CatalogAgent[]): string[] {
   const errors: string[] = []
   const seen = new Set<string>()
@@ -30,7 +33,7 @@ function validateAgents(agents: CatalogAgent[]): string[] {
     if (seen.has(agent.id)) errors.push(`duplicate agent id: ${agent.id}`)
     seen.add(agent.id)
     for (const [ref, value] of Object.entries(agent.features)) {
-      if (!/^[^/\s]+\.[^/\s]+\/\S+:[^/:\s]+$/.test(ref)) {
+      if (!TAGGED_REF.test(ref) && !FEATURE_TARBALL.test(ref)) {
         errors.push(`agent ${agent.id} has an untagged feature: ${ref}`)
       }
       const encoded = JSON.stringify(value)
