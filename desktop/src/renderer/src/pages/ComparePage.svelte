@@ -5,7 +5,6 @@ import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import { Switch } from "$lib/components/ui/switch/index.js"
 import { Spinner } from "$lib/components/ui/spinner/index.js"
-import { imageCatalog, loadImageCatalog } from "$lib/stores/imageCatalog.js"
 import LoadError from "$lib/components/LoadError.svelte"
 import CandidateState from "$lib/components/compare/CandidateState.svelte"
 import CompareLaunchSummary from "$lib/components/compare/CompareLaunchSummary.svelte"
@@ -32,13 +31,8 @@ import {
 } from "$shared/compare.js"
 import { shippedAgents } from "$shared/shipped-agents.js"
 
-let builtIn = $derived(
-  ($imageCatalog.agents.length > 0
-    ? $imageCatalog.agents
-    : shippedAgents
-  ).flatMap((agent) =>
-    agent.task ? [{ id: agent.task, label: agent.name }] : [],
-  ),
+const builtIn = shippedAgents.flatMap((agent) =>
+  agent.task ? [{ id: agent.task, label: agent.name }] : [],
 )
 
 let comparisons = $state<Comparison[]>([])
@@ -226,7 +220,6 @@ async function start() {
 }
 
 onMount(() => {
-  void loadImageCatalog()
   const params = new URLSearchParams($querystring)
   const prefill = params.get("source")
   if (prefill) {
