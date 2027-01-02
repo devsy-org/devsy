@@ -70,10 +70,10 @@ func (b *sessionBridge) run(greqs, breqs <-chan *ssh.Request) {
 	// EOF is sent only after both output streams are drained: the SSH
 	// library does not lock CloseWrite against concurrent writers.
 	out.Wait()
-	_ = b.guest.CloseWrite()
 	for _, r := range exits {
 		_, _ = b.guest.SendRequest(r.Type, false, r.Payload)
 	}
+	_ = b.guest.CloseWrite()
 	_ = b.guest.Close()
 	_ = b.backend.Close()
 	<-guestDone
