@@ -21,6 +21,7 @@ import (
 	gatewaycmd "github.com/devsy-org/devsy/cmd/gateway"
 	"github.com/devsy-org/devsy/cmd/ide"
 	cmdinternal "github.com/devsy-org/devsy/cmd/internal"
+	isolationcmd "github.com/devsy-org/devsy/cmd/isolation"
 	"github.com/devsy-org/devsy/cmd/login"
 	"github.com/devsy-org/devsy/cmd/logout"
 	"github.com/devsy-org/devsy/cmd/machine"
@@ -169,6 +170,7 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		feature.NewFeatureCmd(globalFlags),
 		gatewaycmd.NewGatewayCmd(globalFlags),
 		ide.NewIDECmd(globalFlags),
+		isolationcmd.NewIsolationCmd(globalFlags),
 		login.NewLoginCmd(),
 		logout.NewLogoutCmd(),
 		machine.NewMachineCmd(globalFlags),

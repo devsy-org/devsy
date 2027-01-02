@@ -7,6 +7,7 @@
     "wsl-containers-setup",
     "minikube-vscode-browser",
     "kubernetes-registry-access",
+    "strong-isolation",
     "docker-sandbox",
     "../managing-providers/microsandbox",
     "manage-machines",

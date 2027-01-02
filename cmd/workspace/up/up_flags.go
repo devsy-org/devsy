@@ -54,6 +54,9 @@ func (cmd *UpCmd) registerDevContainerFlags(upCmd *cobra.Command) {
 
 func (cmd *UpCmd) registerBuildFlags(upCmd *cobra.Command) {
 	flags.Add(upCmd,
+		flags.String(&cmd.Isolation, names.Isolation, "",
+			"Require isolation for the workspace: \"strong\" runs it in a microVM "+
+				"or fails, and the workspace keeps the requirement"),
 		flags.String(&cmd.DevContainerSource, names.DevContainer, "",
 			"Select the devcontainer config source, overriding project discovery: "+
 				`"none" (ignore the project config), "image:<ref>" (use only that image), `+

@@ -528,6 +528,8 @@ func (cmd *UpCmd) resolveParams(
 		),
 		Source:         source,
 		Worktree:       cmd.worktree,
+		Isolation:      cmd.Isolation,
+		ProviderNamed:  cmd.Provider != "",
 		UID:            cmd.UID,
 		ChangeLastUsed: true,
 		Owner:          cmd.Owner,

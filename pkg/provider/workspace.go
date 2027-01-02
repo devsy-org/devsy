@@ -79,6 +79,8 @@ type Workspace struct {
 
 	Worktree *WorkspaceWorktree `json:"worktree,omitempty"`
 
+	Isolation string `json:"isolation,omitempty"`
+
 	// Context is the context where this config file was loaded from
 	Context string `json:"context,omitempty"`
 
