@@ -36,6 +36,7 @@ const (
 	ID                        = "id"
 	IDLabel                   = "id-label"
 	IgnoreNotFound            = "ignore-not-found"
+	Isolation                 = "isolation"
 	InitEnv                   = "init-env"
 	Machine                   = "machine"
 	MachineID                 = "machine-id"

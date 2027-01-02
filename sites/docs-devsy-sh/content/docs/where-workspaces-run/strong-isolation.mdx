@@ -1,0 +1,30 @@
+---
+title: "Strong isolation"
+sidebar_label: "Strong isolation"
+---
+
+A container shares your computer's kernel, so a serious flaw in the kernel could let code in a workspace reach your computer. A microVM has its own kernel. Use strong isolation for code or agents that you do not fully trust.
+
+## Check your computer
+
+```sh
+devsy isolation check
+```
+
+The check reports whether your computer can run microVMs, why not, and which microVM providers are ready. Linux needs `/dev/kvm`, macOS needs Apple silicon, and Windows needs the Windows Hypervisor Platform feature. Many cloud servers do not offer hardware virtualization.
+
+## Start a workspace
+
+```sh
+devsy provider add --use=false microsandbox
+devsy provider init microsandbox
+devsy workspace up https://github.com/microsoft/vscode-remote-try-node --isolation strong
+```
+
+With `--isolation strong`, Devsy runs the workspace in a microVM or fails. It never falls back to a container. Without `--provider`, Devsy uses your default provider if it runs microVMs. Otherwise it picks a ready one, in this order: [MicroSandbox](../managing-providers/microsandbox.mdx), [Docker Sandboxes](./docker-sandbox.mdx), Apple containers. If you name a provider that does not run microVMs, the command fails.
+
+The workspace keeps the requirement. Later `devsy workspace up` runs check it again. To make a workspace that runs in a container strong, delete it and create it again with `--isolation strong`.
+
+## What it does not cover
+
+Strong isolation separates the kernel. Your project folder is still shared with the workspace when the provider mounts it, and the workspace can still use the network. `devsy workspace limit` does not work with microVM workspaces yet.

@@ -12,6 +12,7 @@ import (
 	"github.com/devsy-org/devsy/internal/devcontainer/setup"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/ide/opener"
+	"github.com/devsy-org/devsy/internal/isolation"
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/internal/terminal"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -32,6 +33,10 @@ func (cmd *UpCmd) validate() error {
 		return err
 	}
 	cmd.applySkipLaunchIDEDefault()
+
+	if err := isolation.Validate(cmd.Isolation); err != nil {
+		return err
+	}
 
 	if err := cmd.validateWaitFor(); err != nil {
 		return err

@@ -74,6 +74,10 @@ func validate(config *ProviderConfig) error {
 		return err
 	}
 
+	if config.Isolation != "" && config.Isolation != "microvm" {
+		return fmt.Errorf("isolation can only be microvm, got %q", config.Isolation)
+	}
+
 	if err := validateRequirements(config.Requires); err != nil {
 		return err
 	}

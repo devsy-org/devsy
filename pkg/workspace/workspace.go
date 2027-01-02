@@ -73,6 +73,8 @@ type ResolveParams struct {
 	MachineProfile       string
 	Expiry               *ExpiryRequest
 	Worktree             *providerpkg.WorkspaceWorktree
+	Isolation            string
+	ProviderNamed        bool
 }
 
 // Resolve finds an existing workspace matching the params or creates a new one,
@@ -108,6 +110,10 @@ func Resolve(
 	}
 
 	if err := applyDevContainerOverrides(workspace, params); err != nil {
+		return nil, err
+	}
+
+	if err := keepIsolation(devsyConfig, resolved, workspace, params.Isolation); err != nil {
 		return nil, err
 	}
 
@@ -404,6 +410,8 @@ func resolveWorkspace(
 		uid:                  params.UID,
 		machineProfile:       params.MachineProfile,
 		expiry:               params.Expiry,
+		isolation:            params.Isolation,
+		providerNamed:        params.ProviderNamed,
 	}, params.Args[0])
 }
 
@@ -591,6 +599,8 @@ type createWorkspaceParams struct {
 	uid                  string
 	machineProfile       string
 	expiry               *ExpiryRequest
+	isolation            string
+	providerNamed        bool
 }
 
 // createWorkspace builds a new workspace config and provisions any backing
@@ -600,7 +610,7 @@ func createWorkspace(
 	devsyConfig *config.Config,
 	params createWorkspaceParams,
 ) (resolvedWorkspace, error) {
-	provider, err := loadInitializedProvider(devsyConfig)
+	provider, err := providerForNewWorkspace(devsyConfig, params)
 	if err != nil {
 		return resolvedWorkspace{}, err
 	}
@@ -617,6 +627,7 @@ func createWorkspace(
 		sshConfigIncludePath: params.sshConfigIncludePath,
 		uid:                  params.uid,
 	})
+	workspace.Isolation = params.isolation
 
 	if err := assignDesiredMachine(provider, workspace, params.desiredMachine); err != nil {
 		return resolvedWorkspace{}, err
