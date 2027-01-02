@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/gofrs/flock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -81,4 +82,40 @@ func TestSameListenHostRefusesAChangedAddress(t *testing.T) {
 	if err := sameListenHost("ide", record, "127.0.0.1"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func hostTestPaths(t *testing.T) (string, processPaths) {
+	t.Helper()
+	config.SetPathManager(
+		&testPathManager{PathManager: config.NewPathManager(), runtimeDir: t.TempDir()},
+	)
+	t.Cleanup(func() { config.ResetPathManager() })
+	name := fmt.Sprintf("test.start-on.%d", time.Now().UnixNano())
+	paths, err := resolveProcessPaths(name)
+	require.NoError(t, err)
+	return name, paths
+}
+
+func TestStartBackgroundOnceOnWaitsForTheLockBeforeReporting(t *testing.T) {
+	name, paths := hostTestPaths(t)
+	sleep := func() (*exec.Cmd, error) { return exec.Command("sleep", "5"), nil }
+	require.NoError(t, StartBackgroundOnceOn(name, "0.0.0.0", sleep))
+
+	held := flock.New(paths.lockFile)
+	require.NoError(t, held.Lock())
+	release := time.AfterFunc(200*time.Millisecond, func() { _ = held.Unlock() })
+	t.Cleanup(func() { release.Stop() })
+
+	require.Error(t, StartBackgroundOnceOn(name, "127.0.0.1", sleep))
+}
+
+func TestStartBackgroundOnceOnDropsAnOldRecordBeforeLaunching(t *testing.T) {
+	name, paths := hostTestPaths(t)
+	record := paths.pidFile + hostRecordSuffix
+	require.NoError(t, recordListenHost(record, "127.0.0.1"))
+	missing := func() (*exec.Cmd, error) { return exec.Command("/nonexistent-ide"), nil }
+
+	require.Error(t, StartBackgroundOnceOn(name, "0.0.0.0", missing))
+
+	require.Error(t, sameListenHost(name, record, "127.0.0.1"))
 }

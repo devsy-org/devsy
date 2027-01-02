@@ -1,12 +1,14 @@
 package command
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/gofrs/flock"
@@ -46,7 +48,7 @@ func startOnce(commandName, listenHost string, createCommand CreateCommand) erro
 	// Create a file-based lock to prevent multiple invocations of this function
 	// before the process is created.
 	fileLock := flock.New(paths.lockFile)
-	locked, err := fileLock.TryLock()
+	locked, err := acquireStartLock(fileLock, listenHost)
 	if err != nil {
 		return fmt.Errorf("acquire lock: %w", err)
 	} else if !locked {
@@ -67,19 +69,33 @@ func startOnce(commandName, listenHost string, createCommand CreateCommand) erro
 		return err
 	}
 
-	if err := startCommand(cmd, paths.pidFile, paths.streamsFile); err != nil {
+	if err := recordListenHost(paths.pidFile+hostRecordSuffix, listenHost); err != nil {
 		return err
 	}
-	return recordListenHost(paths.pidFile+hostRecordSuffix, listenHost)
+	return startCommand(cmd, paths.pidFile, paths.streamsFile)
+}
+
+func acquireStartLock(fileLock *flock.Flock, listenHost string) (bool, error) {
+	if listenHost == "" {
+		return fileLock.TryLock()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), startLockTimeout)
+	defer cancel()
+	return fileLock.TryLockContext(ctx, startLockRetry)
 }
 
 const (
 	hostRecordSuffix = ".host"
 	unrecordedHost   = "0.0.0.0"
+	startLockTimeout = 30 * time.Second
+	startLockRetry   = 50 * time.Millisecond
 )
 
 func recordListenHost(record, listenHost string) error {
 	if listenHost == "" {
+		if err := os.Remove(record); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("clear listen address: %w", err)
+		}
 		return nil
 	}
 	if err := os.WriteFile(record, []byte(listenHost), 0o600); err != nil {
