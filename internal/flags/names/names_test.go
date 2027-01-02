@@ -36,6 +36,8 @@ var wireNames = []struct {
 	{names.UpdateRemoteUserUID, "update-remote-user-uid"},
 	{names.ContainerDataFolder, "container-data-folder"},
 	{names.GitWorktreeAccess, "git-worktree-access"},
+	{names.Merged, "merged"},
+	{names.IncludeIgnored, "include-ignored"},
 	{names.ContainerUser, "container-user"},
 	{names.RemoteUser, "remote-user"},
 	{names.SSHConfigure, "ssh-configure"},

@@ -69,6 +69,7 @@ type ResolveParams struct {
 	Owner                platform.OwnerFilter
 	MachineProfile       string
 	Expiry               *ExpiryRequest
+	Worktree             *providerpkg.WorkspaceWorktree
 }
 
 // Resolve finds an existing workspace matching the params or creates a new one,
@@ -180,6 +181,11 @@ func applyDevContainerFields(workspace *providerpkg.Workspace, params ResolvePar
 	if params.DevContainerFeatures != "" &&
 		workspace.DevContainerFeatures != params.DevContainerFeatures {
 		workspace.DevContainerFeatures = params.DevContainerFeatures
+		changed = true
+	}
+	if params.Worktree != nil &&
+		(workspace.Worktree == nil || workspace.Worktree.Branch != params.Worktree.Branch) {
+		workspace.Worktree = params.Worktree
 		changed = true
 	}
 	return changed

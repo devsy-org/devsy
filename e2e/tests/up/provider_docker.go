@@ -1339,6 +1339,18 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 		)
 
 		ginkgo.It(
+			"gives a branch its own worktree and removes it once merged and clean",
+			ginkgo.Label(envEqualsIsolatedHomeLabel),
+			func(ctx context.Context) {
+				if runtime.GOOS != osLinux {
+					ginkgo.Skip("requires local Linux Docker")
+				}
+				checkBranchWorktree(ctx, dtc.f)
+			},
+			ginkgo.SpecTimeout(framework.TimeoutModerate()),
+		)
+
+		ginkgo.It(
 			"git safe.directory configured for non-root bind-mounted workspace",
 			func(ctx context.Context) {
 				tempDir, err := setupWorkspace(

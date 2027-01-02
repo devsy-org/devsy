@@ -527,6 +527,7 @@ func (cmd *UpCmd) resolveParams(
 			config.ContextOptionSSHConfigIncludePath,
 		),
 		Source:         source,
+		Worktree:       cmd.worktree,
 		UID:            cmd.UID,
 		ChangeLastUsed: true,
 		Owner:          cmd.Owner,

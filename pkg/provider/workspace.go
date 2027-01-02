@@ -77,6 +77,8 @@ type Workspace struct {
 
 	OnExpiry string `json:"onExpiry,omitempty"`
 
+	Worktree *WorkspaceWorktree `json:"worktree,omitempty"`
+
 	// Context is the context where this config file was loaded from
 	Context string `json:"context,omitempty"`
 
@@ -131,6 +133,13 @@ type WorkspaceProviderConfig struct {
 
 	// Options are the local options that override the global ones
 	Options map[string]config.OptionValue `json:"options,omitempty"`
+}
+
+type WorkspaceWorktree struct {
+	Repository string `json:"repository"`
+	Path       string `json:"path"`
+	Branch     string `json:"branch"`
+	Base       string `json:"base"`
 }
 
 type WorkspaceSource struct {

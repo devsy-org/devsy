@@ -46,6 +46,9 @@ type UpCmd struct {
 
 	Machine string
 
+	Branch   string
+	worktree *provider2.WorkspaceWorktree
+
 	ProviderOptions []string
 	MachineProfile  string
 	ExpiresAfter    time.Duration
@@ -307,6 +310,7 @@ func (cmd *UpCmd) resolveAndRun(
 		return err
 	}
 	recordWorkspaceGauge(ctx, devsyConfig)
+	cmd.cleanMergedBranches(ctx, devsyConfig, client.Workspace())
 	return nil
 }
 
@@ -674,6 +678,10 @@ func (cmd *UpCmd) executeUp(cobraCmd *cobra.Command, args []string) error {
 		restricted.WithholdCredentials(devsyConfig)
 	}
 	cmd.applyConfig(devsyConfig)
+	args, err = cmd.prepareBranch(cobraCmd.Context(), devsyConfig, args)
+	if err != nil {
+		return err
+	}
 	if cmd.Detach && cmd.taskID == "" {
 		return cmd.runDetached(args, devsyConfig)
 	}

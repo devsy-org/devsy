@@ -109,6 +109,33 @@ A worktree keeps its history, branches and index in the main repository, outside
 
 Docker and Podman on Linux and macOS support this. Devsy doesn't mount the repository for Docker Compose, dockerless builds, other providers, Windows, restricted workspaces, or a configuration that sets `workspaceMount`.
 
+##### One command for each task
+
+Start work on a branch without making the worktree yourself:
+
+```sh
+devsy workspace up ./my-repo --branch fix-login
+```
+
+Devsy creates a worktree in `my-repo.worktrees/fix-login`, next to the repository, and starts a workspace named `my-repo-fix-login` for it, with its own [address](./local-addresses.mdx). A branch that doesn't exist yet starts from the commit you have checked out. Run the same command again to return to the task. It needs Docker or Podman on Linux or macOS.
+
+Once the branch is merged, Devsy removes the workspace and the worktree folder. It does this the next time you run `up --branch` in the same repository, if the workspace is stopped, or when you run:
+
+```sh
+devsy workspace prune --merged
+```
+
+Add `--dry-run` to see what it would do. The branch itself is never deleted. Devsy keeps everything when it can't be sure the work is safe:
+
+- The branch has no commit made on it on this computer.
+- Its commits aren't in the default branch. A squash or rebase merge looks like this, so delete those yourself.
+- The folder has uncommitted or untracked files, an unfinished merge or rebase, submodules, or files Git is told to skip.
+- The workspace is busy, an agent task is working in it, or its files may live in the container rather than in the folder.
+
+If the folder holds only ignored files beyond what is committed, such as `node_modules` or `.env`, Devsy removes the workspace and keeps the folder. Pass `--include-ignored` to `prune --merged` to delete it too. Anything stored only inside the container goes with the workspace.
+
+Devsy checks the default branch as your computer last saw it, so run `git fetch` after merging on your Git host.
+
 ##### What the container can write
 
 Git runs programs named in a repository's configuration and hooks. A container that can change them can run commands on your machine the next time you use Git there. Choose how much the container may write with `--git-worktree-access`. It applies when the container is created, so pass it again with `--recreate`:
