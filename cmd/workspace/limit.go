@@ -196,13 +196,13 @@ func (cmd *LimitCmd) apply(ctx context.Context, target limitTarget) error {
 		return fmt.Errorf("start the workspace with 'devsy workspace up %s' first",
 			target.client.Workspace())
 	}
+	if found.Remote && found.Project != "" {
+		return errors.New("a Compose project on another machine cannot be limited yet")
+	}
 	log.Info("preparing the network proxy")
 	image, err := proxyImage(ctx, found)
 	if err != nil {
 		return fmt.Errorf("build the network proxy: %w", err)
-	}
-	if found.Remote && found.Project != "" {
-		return errors.New("a Compose project on another machine cannot be limited yet")
 	}
 	state.Docker, state.Remote = found.DockerPath, found.Remote
 	if state.Remote && len(state.Keys) > 0 {
