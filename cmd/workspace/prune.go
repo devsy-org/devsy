@@ -147,7 +147,24 @@ func (cmd *PruneCmd) runMerged(ctx context.Context, out io.Writer, mode string) 
 		rows = append(rows, []string{result.Workspace, result.Branch, result.Result, result.Detail})
 	}
 	table.Print([]string{"Name", "Branch", "Result", "Detail"}, rows)
+	if err := printRemoveCommands(out, results); err != nil {
+		return err
+	}
 	return pruneErr
+}
+
+func printRemoveCommands(out io.Writer, results []branchworktree.Result) error {
+	heading := "\nTo remove a kept workspace yourself, once you don't need its work:\n"
+	for _, result := range results {
+		if result.Remove == "" {
+			continue
+		}
+		if _, err := fmt.Fprintf(out, "%s  %s\n", heading, result.Remove); err != nil {
+			return err
+		}
+		heading = ""
+	}
+	return nil
 }
 
 func PruneExpired(

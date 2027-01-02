@@ -79,12 +79,53 @@ func (s *WorktreeSuite) TestMergedAndCleanThenRemoved() {
 	s.git(s.repository, "rev-parse", "--verify", "refs/heads/done")
 }
 
-func (s *WorktreeSuite) TestSquashMergeIsKept() {
-	worktree := s.ensure("squashed")
-	s.work(worktree)
-	s.git(s.repository, "merge", "--quiet", "--squash", "squashed")
-	s.git(s.repository, "commit", "--quiet", "-m", "squash")
-	s.False(s.inspect(worktree).Merged)
+func (s *WorktreeSuite) TestSquashAndRebaseMergesAreProven() {
+	squashed := s.ensure("squashed")
+	s.work(squashed)
+	s.write(s.repository, "other", "x")
+	s.commit(s.repository, "main moves on")
+	s.False(s.inspect(squashed).Merged)
+	s.squash("squashed")
+	s.True(s.inspect(squashed).Merged)
+
+	rebased := s.ensure("rebased")
+	s.write(rebased.Path, "more", "x")
+	s.commit(rebased.Path, "more")
+	s.write(s.repository, "another", "x")
+	s.commit(s.repository, "main moves on again")
+	s.git(s.repository, "cherry-pick", "rebased")
+	s.True(s.inspect(rebased).Merged)
+}
+
+func (s *WorktreeSuite) TestUnprovableMergesAreKept() {
+	for name, change := range map[string]func(Worktree){
+		"reverted": func(Worktree) {
+			s.squash("task")
+			s.git(s.repository, "revert", "--no-edit", "HEAD")
+		},
+		"later commit": func(w Worktree) {
+			s.squash("task")
+			s.write(w.Path, "later", "x")
+			s.commit(w.Path, "later")
+		},
+		"main rewrote it": func(Worktree) {
+			s.squash("task")
+			s.write(s.repository, "work", "different")
+			s.commit(s.repository, "rewrite")
+		},
+		"merge driver": func(Worktree) {
+			s.squash("task")
+			s.git(s.repository, "config", "merge.keep.driver", "true")
+		},
+	} {
+		s.Run(name, func() {
+			s.SetupTest()
+			worktree := s.ensure("task")
+			s.work(worktree)
+			change(worktree)
+			s.False(s.inspect(worktree).Merged)
+		})
+	}
 }
 
 func (s *WorktreeSuite) TestUnfinishedWorkIsKept() {
@@ -165,4 +206,9 @@ func (s *WorktreeSuite) inspect(worktree Worktree) State {
 func (s *WorktreeSuite) work(worktree Worktree) {
 	s.write(worktree.Path, "work", "done")
 	s.commit(worktree.Path, "work")
+}
+
+func (s *WorktreeSuite) squash(branch string) {
+	s.git(s.repository, "merge", "--quiet", "--squash", branch)
+	s.git(s.repository, "commit", "--quiet", "-m", "squash")
 }

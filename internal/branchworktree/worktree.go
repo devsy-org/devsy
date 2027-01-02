@@ -235,18 +235,32 @@ func mergedInto(ctx context.Context, worktree Worktree, tip string) (merged bool
 	if tip == worktree.Base || !committedOn(ctx, worktree) {
 		return false, "Git records no commit made on it here"
 	}
-	for _, target := range targets(ctx, worktree.Repository) {
-		if strings.HasSuffix(target, "/"+worktree.Branch) {
-			continue
-		}
-		if _, err := run(
-			ctx, worktree.Repository, "merge-base", "--is-ancestor", tip, target,
-		); err == nil {
+	found := slices.DeleteFunc(targets(ctx, worktree.Repository), func(target string) bool {
+		return strings.HasSuffix(target, "/"+worktree.Branch)
+	})
+	for _, target := range found {
+		if contains(ctx, worktree.Repository, target, tip) {
 			return true, ""
 		}
 	}
-	return false, "its commits are not in the default branch " +
-		"(squash and rebase merges look like this)"
+	return false, "its changes are not provably all in the default branch"
+}
+
+func contains(ctx context.Context, repository, target, tip string) bool {
+	if _, err := run(ctx, repository, "merge-base", "--is-ancestor", tip, target); err == nil {
+		return true
+	}
+	if drivers, _ := run(
+		ctx, repository, "config", "--get-regexp", `^merge\..*\.driver$`,
+	); drivers != "" {
+		return false
+	}
+	merged, err := run(ctx, repository, "merge-tree", "--write-tree", target, tip)
+	if err != nil {
+		return false
+	}
+	current, err := resolve(ctx, repository, target+"^{tree}")
+	return err == nil && merged == current
 }
 
 func committedOn(ctx context.Context, worktree Worktree) bool {

@@ -14,6 +14,7 @@ import (
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
+	shellquote "github.com/kballard/go-shellquote"
 )
 
 const (
@@ -52,6 +53,7 @@ type Result struct {
 	Folder    string `json:"folder"`
 	Result    string `json:"result"`
 	Detail    string `json:"detail,omitempty"`
+	Remove    string `json:"remove,omitempty"`
 }
 
 func Clean(ctx context.Context, options CleanOptions) ([]Result, error) {
@@ -76,9 +78,19 @@ func Clean(ctx context.Context, options CleanOptions) ([]Result, error) {
 			result.Result, result.Detail = Failed, err.Error()
 			failures = append(failures, fmt.Errorf("clean up %s: %w", entry.ID, err))
 		}
+		if result.Result == Kept {
+			result.Remove = removeCommand(entry)
+		}
 		results = append(results, result)
 	}
 	return results, errors.Join(failures...)
+}
+
+func removeCommand(entry *provider.Workspace) string {
+	return fmt.Sprintf("devsy workspace delete %s && git -C %s worktree remove %s",
+		entry.ID,
+		shellquote.Join(entry.Worktree.Repository),
+		shellquote.Join(entry.Worktree.Path))
 }
 
 func (o CleanOptions) selects(entry *provider.Workspace) bool {
