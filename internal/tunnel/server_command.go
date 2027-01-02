@@ -33,6 +33,7 @@ type ServerCommandOptions struct {
 	Session    string
 	SessionNew bool
 	Untracked  bool
+	Token      string
 }
 
 // BuildSSHServerCommand returns the quoted command line that starts the
@@ -64,6 +65,9 @@ func BuildSSHServerCommand(opts ServerCommandOptions) string {
 			names.FlagValue(names.RequireUID, itoa(opts.Require.UID)),
 			names.FlagValue(names.RequireGID, itoa(opts.Require.GID)),
 		)
+	}
+	if opts.Token != "" {
+		commandArgs = append(commandArgs, names.Flag(names.Token), opts.Token)
 	}
 	commandArgs = append(commandArgs, sessionArgs(opts)...)
 	commandArgs = append(commandArgs, log.ForwardFlagArgs()...)

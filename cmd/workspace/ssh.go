@@ -532,6 +532,9 @@ func (cmd *SSHCmd) startTunnel(
 		Untracked:        cmd.noActivity,
 	}
 	command := tunnel.BuildSSHServerCommand(server)
+	if cmd.Stdio {
+		server.Token = stdioHostKeyToken(workspaceClient.WorkspaceConfig())
+	}
 
 	envVars := cmd.environment
 	if len(githubEnv) > 0 {
