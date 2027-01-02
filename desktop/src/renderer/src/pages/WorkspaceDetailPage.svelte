@@ -19,6 +19,7 @@ import {
   Square,
   SquareTerminal,
   Trash2,
+  AppWindow,
 } from "@lucide/svelte"
 import * as Tooltip from "$lib/components/ui/tooltip/index.js"
 import { Spinner } from "$lib/components/ui/spinner/index.js"
@@ -66,6 +67,7 @@ import {
   workspaceUp,
   workspaceStop,
   workspaceRebuild,
+  workspaceDesktopOpen,
   workspaceReset,
   workspaceDelete,
   workspaceEdit,
@@ -703,6 +705,22 @@ async function handleOpenIde() {
   }
 }
 
+let hasDesktop = $derived(
+  workspace?.devContainerFeatures?.includes("devsy:desktop") ?? false,
+)
+let openingDesktop = $state(false)
+
+async function handleOpenDesktop() {
+  openingDesktop = true
+  try {
+    await workspaceDesktopOpen(id)
+  } catch (err) {
+    toasts.error(`Failed to open the desktop: ${extractErrorMessage(err)}`)
+  } finally {
+    openingDesktop = false
+  }
+}
+
 async function handleStop() {
   const cmdId = startStreamingOp("Stop")
   try {
@@ -957,6 +975,12 @@ async function savePresentation() {
           <Button variant={currentIde === "none" ? "default" : "outline"} size="sm" onclick={handleConnect} disabled={connecting}>
             {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
             Terminal
+          </Button>
+        {/if}
+        {#if isRunning && hasDesktop}
+          <Button variant="outline" size="sm" onclick={handleOpenDesktop} disabled={openingDesktop}>
+            {#if openingDesktop}<Spinner />{:else}<AppWindow class="h-4 w-4" />{/if}
+            Open desktop
           </Button>
         {/if}
         {#if showStop}

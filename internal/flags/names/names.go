@@ -194,6 +194,7 @@ const (
 	Output                = "output"
 	ExperimentalLockfile  = "experimental-lockfile"
 	FrozenLockfile        = "frozen-lockfile"
+	Desktop               = "desktop"
 	NoLockfile            = "no-lockfile"
 	ImageName             = "image-name"
 	NoBuild               = "no-build"

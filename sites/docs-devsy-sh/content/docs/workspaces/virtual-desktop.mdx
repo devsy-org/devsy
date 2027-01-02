@@ -1,0 +1,67 @@
+---
+title: Virtual Desktop
+description: Give a workspace a desktop that you open in your browser.
+---
+
+A workspace can have its own Linux desktop. The screen exists only in memory, and
+you see it in a browser tab. This is experimental.
+
+## Add a desktop
+
+```bash
+devsy workspace up ./my-project --desktop
+devsy workspace desktop open my-project
+```
+
+`open` prints the address and opens it. The address includes the desktop's
+password, so treat it like one.
+
+For a workspace that already exists, add `--recreate` so the container is rebuilt
+with the desktop:
+
+```bash
+devsy workspace up my-project --desktop --recreate
+```
+
+The desktop stays on later starts. In the desktop app, a running workspace with a
+desktop has an **Open desktop** button.
+
+## What you get
+
+- The IceWM window manager, a terminal, and Chromium.
+- A new password for each workspace.
+- A 1440x900 screen.
+
+The desktop adds about 1 GB to the image, about half of it Chromium.
+
+## Choose the options yourself
+
+The desktop is a Feature built into Devsy. List it in `devcontainer.json` to set
+its options:
+
+```json
+{
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+  "features": {
+    "devsy:desktop": { "browser": false, "resolution": "1920x1080" }
+  }
+}
+```
+
+Only Devsy knows the name `devsy:desktop`. Other dev container tools fail on it.
+
+## Limits
+
+- The image must be Debian or Ubuntu. Chromium is installed on Debian only.
+- Chromium runs with its own sandbox turned off, because containers usually do
+  not allow it. Treat sites you open in it as running inside the workspace.
+- The desktop needs [local addresses](./local-addresses), which are on by default.
+- An open desktop tab counts as activity for the
+  [inactivity timeout](./inactivity-timeout) on Docker, Podman and Apple
+  containers. Close the tab when you are done.
+
+## Who can reach it
+
+The desktop listens inside the container only, and Devsy's local address listens
+on your computer only. It also asks for the password, because other users and
+programs on your computer can reach local addresses.

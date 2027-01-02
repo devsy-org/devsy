@@ -1,0 +1,4 @@
+{
+  "image": "ghcr.io/devsy-org/test-images/base:ubuntu",
+  "features": { "devsy:desktop": { "browser": false } }
+}

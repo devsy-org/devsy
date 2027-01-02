@@ -77,6 +77,12 @@ func (cmd *UpCmd) registerBuildFlags(upCmd *cobra.Command) {
 			"What the container may write in a linked worktree's repository: "+
 				"limited (commits, default; lowers risk, no guarantee), full (all but config and hooks) "+
 				"or none (no mount, use for untrusted code)"),
+		flags.Bool(
+			&cmd.Desktop,
+			names.Desktop,
+			false,
+			"Add a virtual desktop to open with 'devsy workspace desktop open' (Debian and Ubuntu images)",
+		),
 		flags.Bool(&cmd.FrozenLockfile, names.FrozenLockfile, false,
 			"Fail if devcontainer-lock.json is missing or does not match the resolved features "+
 				"instead of writing it"),

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/desktop"
 	"github.com/devsy-org/devsy/internal/ide/codeserver"
 	"github.com/devsy-org/devsy/internal/ide/openvscode"
 	devcontainer "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -111,6 +112,9 @@ func (p PortConfig) Named(selector string) (Target, bool) {
 		if entry.name == selector {
 			return entry.target, true
 		}
+	}
+	if selector == desktop.AddressName {
+		return Target{Host: localhost, Port: desktop.Port}, true
 	}
 	return Target{}, false
 }

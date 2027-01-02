@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/desktop"
 	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
 	"github.com/devsy-org/devsy/internal/fscopy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -479,6 +480,8 @@ func (p *featureProcessor) resolveFeatureSource(
 		ctx = context.Background()
 	}
 	switch {
+	case id == desktop.FeatureID:
+		return p.resolveDesktopFeature()
 	case strings.HasPrefix(id, "https://") || strings.HasPrefix(id, "http://"):
 		return p.resolveTarballFeature(ctx, id)
 	case strings.HasPrefix(id, "./") || strings.HasPrefix(id, "../"):
@@ -519,6 +522,18 @@ func (p *featureProcessor) resolveLocalFeature(id string) (*featureResolution, e
 	)
 	if err != nil {
 		return nil, err
+	}
+	return &featureResolution{folder: folder, kind: featureKindLocal}, nil
+}
+
+func (p *featureProcessor) resolveDesktopFeature() (*featureResolution, error) {
+	parent, err := getFeaturesTempFolder(desktop.FeatureID)
+	if err != nil {
+		return nil, err
+	}
+	folder, err := desktop.Extract(parent)
+	if err != nil {
+		return nil, fmt.Errorf("unpack the desktop feature: %w", err)
 	}
 	return &featureResolution{folder: folder, kind: featureKindLocal}, nil
 }

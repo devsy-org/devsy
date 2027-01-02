@@ -164,6 +164,10 @@ export async function workspaceStatus(
   return invoke<string>("workspace_status", { workspaceId, recovery })
 }
 
+export async function workspaceDesktopOpen(workspaceId: string): Promise<void> {
+  return invoke("workspace_desktop_open", { workspaceId })
+}
+
 export async function workspaceRename(
   workspaceId: string,
   newWorkspaceId: string,

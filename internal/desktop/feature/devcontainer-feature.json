@@ -1,0 +1,23 @@
+{
+  "id": "desktop",
+  "version": "1.0.0",
+  "name": "Devsy desktop",
+  "description": "A virtual desktop you open in a browser, for people and agents.",
+  "options": {
+    "browser": {
+      "type": "boolean",
+      "default": true,
+      "description": "Install Chromium. Debian images only."
+    },
+    "resolution": {
+      "type": "string",
+      "default": "1440x900",
+      "description": "Screen size as WIDTHxHEIGHT."
+    }
+  },
+  "containerEnv": {
+    "DISPLAY": ":99"
+  },
+  "entrypoint": "/usr/local/share/devsy-desktop/start.sh",
+  "init": true
+}
