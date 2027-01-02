@@ -302,9 +302,6 @@ func (cmd *UpCmd) resolveAndRun(
 	if err != nil {
 		return fmt.Errorf("prepare workspace client: %w", err)
 	}
-	if err := cmd.checkBranchWorkspace(client); err != nil {
-		return err
-	}
 	if err := cmd.checkExtraDevContainerProvider(client); err != nil {
 		return err
 	}

@@ -15,6 +15,7 @@ import (
 	"charm.land/huh/v2"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/file"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/git"
 	"github.com/devsy-org/devsy/internal/ide/ideparse"
 	"github.com/devsy-org/devsy/internal/image"
@@ -183,7 +184,7 @@ func applyDevContainerFields(workspace *providerpkg.Workspace, params ResolvePar
 		workspace.DevContainerFeatures = params.DevContainerFeatures
 		changed = true
 	}
-	if params.Worktree != nil && sameFolder(workspace.Source.LocalFolder, params.Worktree.Path) &&
+	if params.Worktree != nil &&
 		(workspace.Worktree == nil || workspace.Worktree.Branch != params.Worktree.Branch) {
 		workspace.Worktree = params.Worktree
 		changed = true
@@ -442,20 +443,43 @@ func reuseWorkspace(
 	workspaceID string,
 	params ResolveParams,
 ) (resolvedWorkspace, error) {
-	if params.Source != nil && params.Source.Snapshot != "" {
-		current, err := providerpkg.LoadWorkspaceConfig(devsyConfig.DefaultContext, workspaceID)
-		if err != nil {
-			return resolvedWorkspace{}, err
-		}
-		if current.Source.Snapshot != params.Source.Snapshot {
-			return resolvedWorkspace{}, fmt.Errorf(
-				"workspace %s already exists and was not created from this snapshot, "+
-					"so it was left untouched. Restore into a new workspace ID instead",
-				workspaceID,
-			)
-		}
+	if err := checkReusable(devsyConfig.DefaultContext, workspaceID, params); err != nil {
+		return resolvedWorkspace{}, err
 	}
 	return loadExistingWorkspace(devsyConfig, workspaceID, params.ChangeLastUsed)
+}
+
+func checkReusable(contextName, workspaceID string, params ResolveParams) error {
+	snapshot := ""
+	if params.Source != nil {
+		snapshot = params.Source.Snapshot
+	}
+	if snapshot == "" && params.Worktree == nil {
+		return nil
+	}
+	current, err := providerpkg.LoadWorkspaceConfig(contextName, workspaceID)
+	if err != nil {
+		return err
+	}
+	if snapshot != "" && current.Source.Snapshot != snapshot {
+		return fmt.Errorf(
+			"workspace %s already exists and was not created from this snapshot, "+
+				"so it was left untouched. Restore into a new workspace ID instead",
+			workspaceID,
+		)
+	}
+	return checkBranchFolder(current, params.Worktree)
+}
+
+func checkBranchFolder(
+	current *providerpkg.Workspace,
+	worktree *providerpkg.WorkspaceWorktree,
+) error {
+	if worktree == nil || sameFolder(current.Source.LocalFolder, worktree.Path) {
+		return nil
+	}
+	return fmt.Errorf("workspace %s already exists for something else; choose a name with %s",
+		current.ID, names.Flag(names.ID))
 }
 
 func lockWorkspaceCreation(ctx context.Context, contextName, workspaceID string) (func(), error) {
