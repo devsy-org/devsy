@@ -28,7 +28,7 @@ In Devsy Desktop, open **Editor and agents** on the creation form and choose **G
 devsy workspace up . --features '{"ghcr.io/devcontainers/features/node:1":{},"https://images.devsy.sh/features/grok/1.0.0/devcontainer-feature-grok.tgz":{}}'
 ```
 
-The image must be based on Debian or Ubuntu. If your `devcontainer.json` already lists the Node feature with options, leave it out of `--features` so that your options stay.
+The image must be based on Debian or Ubuntu. If your `devcontainer.json` already lists the Node feature with options, leave it out of `--features` so that your options stay. For a workspace that already exists, add `--recreate`, and list every feature you added with `--features` before, because the new value replaces the saved set. See [Add features and coding agents](../workspaces/create-a-workspace).
 
 ## Sign in
 
