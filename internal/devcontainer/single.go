@@ -1062,6 +1062,7 @@ func (r *runner) runContainer(
 	for key, value := range wslgLabels {
 		runOptions.Labels = append(runOptions.Labels, key+"="+value)
 	}
+	r.addGitWorktreeMounts(p, runOptions)
 	runOptions.AllowRecreate = p.options.Recreate
 	runOptions.Env = r.addExtraEnvVars(runOptions.Env)
 	if r.needsCurrentContainerIdentity() {

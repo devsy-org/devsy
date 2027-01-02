@@ -321,7 +321,6 @@ type CLIOptions struct {
 	Mounts                     []string `json:"mounts,omitempty"`
 	UpdateRemoteUserUIDDefault string   `json:"updateRemoteUserUIDDefault,omitempty"`
 	ContainerDataFolder        string   `json:"containerDataFolder,omitempty"`
-	MountWorkspaceGitRoot      *bool    `json:"mountWorkspaceGitRoot,omitempty"`
 	TerminalColumns            int      `json:"terminalColumns,omitempty"`
 	TerminalRows               int      `json:"terminalRows,omitempty"`
 	SkipNonBlockingCommands    bool     `json:"skipNonBlockingCommands,omitempty"`
@@ -389,6 +388,8 @@ type CLIOptions struct {
 	ForceDockerless bool `json:"forceDockerless,omitempty"`
 	// ForceInternalBuildKit forces the use of internal BuildKit instead of docker buildx.
 	ForceInternalBuildKit bool `json:"forceInternalBuildKit,omitempty"`
+
+	GitWorktreeAccess GitWorktreeAccess `json:"gitWorktreeAccess,omitempty"`
 }
 
 type GitCheckoutOptions struct {

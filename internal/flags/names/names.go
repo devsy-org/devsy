@@ -41,7 +41,7 @@ const (
 	MachineID                 = "machine-id"
 	MachineReuse              = "machine-reuse"
 	Mount                     = "mount"
-	MountWorkspaceGitRoot     = "mount-workspace-git-root"
+	GitWorktreeAccess         = "git-worktree-access"
 	NoAutoStart               = "no-auto-start"
 	NoCache                   = "no-cache"
 	Platform                  = "platform"

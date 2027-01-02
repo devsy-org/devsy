@@ -23,7 +23,11 @@ func (r *runner) Delete(ctx context.Context, options DeleteOptions) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrTeardownPreflight, err)
 	}
-	return plan.execute(ctx)
+	if err := plan.execute(ctx); err != nil {
+		return err
+	}
+	removeGitWorktreePlaceholder(r.localWorkspaceFolder)
+	return nil
 }
 
 func (r *runner) cleanupImportedDevContainer() error {

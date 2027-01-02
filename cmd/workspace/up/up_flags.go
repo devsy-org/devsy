@@ -53,8 +53,6 @@ func (cmd *UpCmd) registerDevContainerFlags(upCmd *cobra.Command) {
 }
 
 func (cmd *UpCmd) registerBuildFlags(upCmd *cobra.Command) {
-	defaultMountGitRoot := true
-	cmd.MountWorkspaceGitRoot = &defaultMountGitRoot
 	flags.Add(upCmd,
 		flags.String(&cmd.DevContainerSource, names.DevContainer, "",
 			"Select the devcontainer config source, overriding project discovery: "+
@@ -73,8 +71,10 @@ func (cmd *UpCmd) registerBuildFlags(upCmd *cobra.Command) {
 			"Override GPU detection (detect, true, false)"),
 		flags.String(&cmd.UpdateRemoteUserUIDDefault, names.UpdateRemoteUserUID, "",
 			"Default for updateRemoteUserUID when unset in the config (on, off)"),
-		flags.Bool(cmd.MountWorkspaceGitRoot, names.MountWorkspaceGitRoot, true,
-			"Mount the workspace git root as the workspace folder"),
+		flags.Value(&cmd.GitWorktreeAccess, names.GitWorktreeAccess,
+			"What the container may write in a linked worktree's repository: "+
+				"limited (commits, default; lowers risk, no guarantee), full (all but config and hooks) "+
+				"or none (no mount, use for untrusted code)"),
 		flags.Bool(&cmd.FrozenLockfile, names.FrozenLockfile, false,
 			"Fail if devcontainer-lock.json is missing or does not match the resolved features "+
 				"instead of writing it"),

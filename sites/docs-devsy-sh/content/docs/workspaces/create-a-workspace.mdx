@@ -96,34 +96,52 @@ devsy workspace up ./path/to/my-folder
 
 Devsy builds from the folder's `devcontainer.json`. Docker and Podman on your machine use the folder in place. Machine and remote providers get a copy. See [.devsyignore](#devsyignore) to exclude files.
 
-#### Linked Git worktrees on local Linux Docker
+#### Linked Git worktrees
 
-A linked worktree's `.git` file points to metadata in the main repository. Mounting just the worktree can leave Git unable to find its branch and index. Check the path before choosing a mount:
-
-```sh
-worktree=/absolute/path/to/linked-worktree
-cat "$worktree/.git"
-common_dir=$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir)
-```
-
-If `gitdir:` gives an absolute path inside `$common_dir`, bind the common directory at the same path:
+Run `devsy workspace up` on a linked worktree and Git works inside the workspace:
 
 ```sh
-devsy workspace up "$worktree" --ide none \
-  --mount "type=bind,source=$common_dir,target=$common_dir,readonly"
+git -C my-repo worktree add ../my-feature
+devsy workspace up ./my-feature
 ```
 
-For a relative path, resolve it from the workspace folder **inside the container**. For example, `gitdir: ../main=one/.git/worktrees/linked` from `/workspaces/linked` needs the common directory at `/workspaces/main=one/.git`. With the default workspace folder and a Git version that supports relative worktrees on both sides, run:
+A worktree keeps its history, branches and index in the main repository, outside its own folder. When Devsy creates the container, it mounts the main repository's Git directory so that `status`, `diff`, `add` and `commit` work, and commits appear on your machine right away. Several worktrees of one repository can run side by side. Recreate a workspace made by an earlier version to get the mounts.
+
+Docker and Podman on Linux and macOS support this. Devsy doesn't mount the repository for Docker Compose, dockerless builds, other providers, Windows, restricted workspaces, or a configuration that sets `workspaceMount`.
+
+##### What the container can write
+
+Git runs programs named in a repository's configuration and hooks. A container that can change them can run commands on your machine the next time you use Git there. Choose how much the container may write with `--git-worktree-access`. It applies when the container is created, so pass it again with `--recreate`:
+
+`limited` reduces the risk. It doesn't guarantee that a program in the container can't affect your machine. To run code you don't trust, use `none`, or a separate clone made with `git clone --no-hardlinks` that you don't run Git in on your machine.
+
+| Value | The container can write | What to expect |
+| --- | --- | --- |
+| `limited` (default) | Commits, branches, tags and this worktree's index | Git prints an `error:` line on many commands and can't delete branches |
+| `full` | The Git directory except the configuration, hooks and other worktrees | Git behaves normally. **A program in the container can still run commands on your machine** |
+| `none` | Nothing. The repository isn't mounted | Git doesn't work inside the workspace |
+
+With `limited`, newer Git versions print this on commit, stash, switch, merge and rebase:
+
+```text
+error: Unable to create '/path/to/repo/.git/packed-refs.lock': Read-only file system
+```
+
+The command still succeeds. Git tries to lock a file beside the configuration, and that folder is read-only on purpose. Deleting a branch or tag fails, so delete it on your machine. `git gc` fails too.
+
+`full` removes those limits. In both modes, `git config` can't change the repository's configuration, and commits fail in a submodule that the worktree had already initialized.
+
+Git also decides which configuration to read from other files in that directory, and Docker can't protect a file that doesn't exist yet. For example, a program in the container can create `.git/commondir` and point your main repository at a configuration of its own. Use `full` only when you trust the image, the repository and every agent or tool that runs in the workspace:
 
 ```sh
-devsy workspace up "$worktree" --id linked --ide none \
-  --mount "type=bind,source=$common_dir,target=/workspaces/main=one/.git,readonly"
-devsy workspace exec linked -- git --no-optional-locks status --short --branch
+devsy workspace up ./my-feature --git-worktree-access full
 ```
 
-Both examples let you inspect the branch and edit project files. To stage or commit inside the workspace, remove `,readonly` when creating it. This gives the container write access to shared refs, configuration and other worktree indexes. Even a read-only mount exposes shared history. Use a trusted image and workspace, or use an independent clone and copy uncommitted work separately.
+In both modes, Git on your machine still reads and writes files that the container can change. A program in the container can replace a reflog or a commit message file with a symbolic link, and your next Git command then writes through it to another file on your machine. An ordinary repository in a dev container has the same exposure. For code you don't trust, use `none` or a separate clone, as described above.
 
-The local Docker daemon must be able to read the host paths. Avoid commas in mount paths. Devsy 1.42.0 and earlier also truncate paths containing `=`. If Git reports dubious ownership, resolve it for the exact workspace according to your security policy.
+Delete the workspace before you run `git worktree remove`. Devsy creates an empty `modules` folder for the worktree so that the container can't plant submodule hooks there, and removes it when you delete the workspace. Until then Git refuses to remove the worktree without `--force`.
+
+In both modes the container can read the repository's whole history and configuration, and can move or rewrite any branch. It can also write anything in the worktree folder, as in any workspace. Review a rebase you didn't start before you continue it on your machine. A privileged container isn't held back by read-only mounts.
 
 **Image**
 
