@@ -51,13 +51,44 @@ func address(port uint32) string {
 
 func serve(ctx context.Context, port uint32) error {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address(port))
-	if errors.Is(err, syscall.EADDRINUSE) {
+	if errors.Is(err, syscall.EADDRINUSE) && forwarding(ctx, port) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	marker, err := (&net.ListenConfig{}).Listen(ctx, "unix", ownerSocket(port))
+	if err != nil {
+		return errors.Join(err, listener.Close())
+	}
+	defer func() { _ = marker.Close() }()
+	go acknowledge(marker)
 	return vm.Forward(ctx, listener, port)
+}
+
+// ownerSocket is an abstract socket that only a running forwarder listens on,
+// so that another program holding the port is not taken for one.
+func ownerSocket(port uint32) string {
+	return "@devsy-vsock-forward-" + strconv.FormatUint(uint64(port), 10)
+}
+
+func acknowledge(marker net.Listener) {
+	for {
+		conn, err := marker.Accept()
+		if err != nil {
+			return
+		}
+		_ = conn.Close()
+	}
+}
+
+func forwarding(ctx context.Context, port uint32) bool {
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", ownerSocket(port))
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 func start(ctx context.Context, port uint32) error {
@@ -74,15 +105,12 @@ func start(ctx context.Context, port uint32) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	for {
-		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address(port))
-		if err == nil {
-			return conn.Close()
-		}
+	for !forwarding(ctx, port) {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the forwarder did not start: %w", err)
+			return fmt.Errorf("the forwarder did not start, is port %d taken?", port)
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+	return nil
 }

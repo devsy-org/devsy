@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/devsy-org/devsy/cmd/internal/secretstore"
 	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/pool/egress"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -43,7 +44,7 @@ func (cmd *LimitCmd) applySandbox(
 }
 
 // A first limit that fails is undone, so status never claims a limit that is
-// not there. A failed change to an existing limit leaves it in place.
+// not there. A failed change to an existing limit puts the previous one back.
 func (cmd *LimitCmd) abandonSandboxLimit(
 	ctx context.Context,
 	target limitTarget,
@@ -53,12 +54,32 @@ func (cmd *LimitCmd) abandonSandboxLimit(
 	id := target.client.Workspace()
 	recovery := fmt.Errorf("run 'devsy workspace limit %s --off' to restore the network", id)
 	if target.state != nil {
-		return errors.Join(cause, recovery)
+		if err := restoreSandboxLimit(context.WithoutCancel(ctx), target, sandbox); err != nil {
+			return errors.Join(cause, err, recovery)
+		}
+		return fmt.Errorf("the previous limit is still in place: %w", cause)
 	}
 	if err := sandbox.Lift(context.WithoutCancel(ctx)); err != nil {
 		return errors.Join(cause, err, recovery)
 	}
 	return errors.Join(cause, netlimit.Forget(target.client.Context(), id))
+}
+
+func restoreSandboxLimit(
+	ctx context.Context,
+	target limitTarget,
+	sandbox *workspace2.Sandbox,
+) error {
+	contextName, id := target.client.Context(), target.client.Workspace()
+	routes, err := netlimit.Routes(target.state.Keys,
+		secretstore.LimitKeys(target.config, contextName))
+	if err != nil {
+		return err
+	}
+	if err := target.state.Save(contextName, id); err != nil {
+		return err
+	}
+	return sandbox.Limit(ctx, target.state, routes)
 }
 
 func (cmd *LimitCmd) removeSandbox(ctx context.Context, target limitTarget) error {

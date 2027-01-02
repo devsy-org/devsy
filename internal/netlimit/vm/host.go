@@ -25,6 +25,8 @@ const (
 	stopTimeout  = 5 * time.Second
 	pollInterval = 50 * time.Millisecond
 	markerFile   = "proxy.run"
+	// macOS allows the fewest bytes in a Unix socket path.
+	maxSocketPath = 103
 )
 
 // Host manages the proxy process of one workspace.
@@ -59,6 +61,10 @@ func (h Host) Start(
 	allow []poolconfig.AllowRule,
 	routes []egress.Route,
 ) error {
+	if len(h.Socket) > maxSocketPath {
+		return fmt.Errorf("%s is too long for a Unix socket, set DEVSY_HOME to a shorter path",
+			h.Socket)
+	}
 	if err := h.Stop(ctx); err != nil {
 		return err
 	}

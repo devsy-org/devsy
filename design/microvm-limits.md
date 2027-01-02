@@ -44,7 +44,7 @@ that stops or replaces this forwarder loses its network and gains nothing.
 ## Limits of this design
 
 - Applying or removing a limit restarts the sandbox, so running processes stop.
-  The command says so and asks first on a terminal.
+  The command says so as it does it.
 - Anything that ignores the proxy variables has no network.
 - Setup runs before the limit, with the normal network, as with Docker.
 - SSH to other hosts does not work while limited.

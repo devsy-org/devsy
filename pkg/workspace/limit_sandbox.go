@@ -15,6 +15,7 @@ import (
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/driver"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
@@ -163,10 +164,15 @@ func (s *Sandbox) Lift(ctx context.Context) error {
 	if err := s.runtime.Release(ctx, s.id); err != nil {
 		return err
 	}
-	return errors.Join(
-		netlimit.ClearEnvironment(ctx, s.shell),
-		s.proxy.Stop(ctx),
-	)
+	// The network is back from here on, so what is left over is not a failure
+	// to remove the limit.
+	if err := netlimit.ClearEnvironment(ctx, s.shell); err != nil {
+		log.Warnf("the proxy variables are still set in the workspace: %v", err)
+	}
+	if err := s.proxy.Stop(ctx); err != nil {
+		log.Warnf("stop the network proxy: %v", err)
+	}
+	return nil
 }
 
 func (s *Sandbox) shell(ctx context.Context, script, input string) error {
