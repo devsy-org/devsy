@@ -19,7 +19,6 @@ import (
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/internal/pool/egress"
 	"github.com/devsy-org/devsy/internal/pool/imagebuild"
-	"github.com/devsy-org/devsy/internal/secrets"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -41,9 +40,12 @@ func NewLimitCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &LimitCmd{GlobalFlags: globalFlags}
 	limitCmd := &cobra.Command{
 		Use:   "limit <workspace>",
-		Short: "Limit what a workspace can reach and keep API keys out of it (experimental)",
-		Long: "Limit a running workspace to the hosts you allow, and let it use API keys " +
-			"that it cannot read. Without flags, show the current limit and what it refused.",
+		Short: "Choose which hosts a workspace reaches, and hold its API keys outside it (experimental)",
+		Long: "Cut a running workspace off from the network except for the hosts you allow, " +
+			"and let it use API keys that it cannot read. This limits network access and keys, " +
+			"not CPU, memory or disk. Without flags, show the current limit and what it refused.\n\n" +
+			"Works for Docker and MicroSandbox workspaces on this computer. In MicroSandbox, " +
+			"setting or removing the limit restarts the sandbox.",
 		Example: "  devsy workspace limit my-app --key anthropic --allow-host registry.npmjs.org\n" +
 			"  devsy workspace limit my-app\n" +
 			"  devsy workspace limit my-app --off",
@@ -130,7 +132,8 @@ func (cmd *LimitCmd) wanted(target limitTarget) (*netlimit.State, []egress.Route
 	if err != nil {
 		return nil, nil, err
 	}
-	routes, err := netlimit.Routes(keys, keyReader(target))
+	routes, err := netlimit.Routes(keys,
+		secretstore.LimitKeys(target.config, target.client.Context()))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -178,6 +181,13 @@ func (cmd *LimitCmd) apply(ctx context.Context, target limitTarget) error {
 	state, routes, err := cmd.wanted(target)
 	if err != nil {
 		return err
+	}
+	sandbox, err := workspace2.FindSandbox(ctx, target.client)
+	if err != nil {
+		return err
+	}
+	if sandbox != nil {
+		return cmd.applySandbox(ctx, target, sandboxChange{sandbox, state, routes})
 	}
 	found, err := limitable(ctx, target)
 	if err != nil {
@@ -279,30 +289,6 @@ func describeLimit(state *netlimit.State) string {
 	return strings.Join(parts, ", ")
 }
 
-func keyReader(target limitTarget) func(netlimit.Key) (string, error) {
-	return func(key netlimit.Key) (string, error) {
-		if key.Secret == "" {
-			if value := os.Getenv(key.Variable()); value != "" {
-				return value, nil
-			}
-		}
-		store, err := secrets.NewSecretStoreForConfig(target.config, secretstore.Options())
-		if err != nil {
-			return "", err
-		}
-		name := key.Secret
-		if name == "" {
-			name = key.Variable()
-		}
-		value, err := store.Get(target.client.Context(), name)
-		if err != nil {
-			return "", fmt.Errorf(
-				"set %s, or save it with 'devsy secret set %s': %w", key.Variable(), name, err)
-		}
-		return value, nil
-	}
-}
-
 type proxyDocker struct{ cli netlimit.CLI }
 
 func (d proxyDocker) Output(ctx context.Context, args ...string) ([]byte, error) {
@@ -353,6 +339,9 @@ func (cmd *LimitCmd) remove(ctx context.Context, target limitTarget) error {
 	if target.state == nil {
 		log.Infof("workspace %s has no limit", id)
 		return nil
+	}
+	if target.state.Sandbox {
+		return cmd.removeSandbox(ctx, target)
 	}
 	if err := workspace2.LiftLimit(ctx, target.client, target.state); err != nil {
 		return err
@@ -412,7 +401,7 @@ func (cmd *LimitCmd) show(ctx context.Context, out io.Writer, target limitTarget
 		for _, key := range state.Keys {
 			view.Keys = append(view.Keys, key.Provider)
 		}
-		report, err := netlimit.Inspect(ctx, netlimit.CLI{Path: state.Docker}, state)
+		report, err := inspectLimit(ctx, target)
 		if err != nil {
 			return err
 		}
@@ -450,4 +439,16 @@ func orNone(values []string) string {
 		return "none"
 	}
 	return strings.Join(values, ", ")
+}
+
+func inspectLimit(
+	ctx context.Context,
+	target limitTarget,
+) (netlimit.Report, error) {
+	state := target.state
+	if state.Sandbox {
+		return workspace2.SandboxLimitReport(
+			ctx, state, target.client.Context(), target.client.Workspace())
+	}
+	return netlimit.Inspect(ctx, netlimit.CLI{Path: state.Docker}, state)
 }

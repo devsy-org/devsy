@@ -279,7 +279,7 @@ func TestRefusalsAreCounted(t *testing.T) {
 	line := `{"msg":"` + sidecar.RefusedMessage + `","host":"a.example","port":443,` +
 		`"reason":"` + string(egress.NotAllowed) + `"}` + "\n"
 
-	found := refusals([]byte("noise\n" + line + line))
+	found := Refusals([]byte("noise\n" + line + line))
 
 	assert.Equal(t, []Refusal{
 		{Host: "a.example", Port: 443, Reason: "not_allowed", Count: 2},

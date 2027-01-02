@@ -124,6 +124,12 @@ func discardLimits(ctx context.Context, limits *netlimit.State) {
 	if limits == nil {
 		return
 	}
+	if limits.Sandbox {
+		if err := StopLimitProxy(ctx, limits.UID); err != nil {
+			log.Warnf("stop the network proxy: %v", err)
+		}
+		return
+	}
 	if err := netlimit.Discard(ctx, netlimit.CLI{Path: limits.Docker}, limits); err != nil {
 		log.Warnf("remove the workspace's network proxy: %v", err)
 	}

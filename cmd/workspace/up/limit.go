@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/devsy-org/devsy/cmd/internal/secretstore"
 	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/restricted"
@@ -53,6 +54,9 @@ func (cmd *UpCmd) runLimited(
 	}
 	if cmd.TrustCheckOnly {
 		return cmd.dispatchTrusted(ctx, devsyConfig, client)
+	}
+	if state.Sandbox {
+		return cmd.runLimitedSandbox(ctx, devsyConfig, client, state)
 	}
 	if err := requireLimitedContainer(ctx, client); err != nil {
 		return nil, err
@@ -130,4 +134,29 @@ func restoreLimit(
 		)
 	}
 	return state.Save(client.Context(), client.Workspace())
+}
+
+func (cmd *UpCmd) runLimitedSandbox(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+	state *netlimit.State,
+) (*devcconfig.Result, error) {
+	routes, err := netlimit.Routes(state.Keys,
+		secretstore.LimitKeys(devsyConfig, client.Context()))
+	if err != nil {
+		return nil, err
+	}
+	sandbox, err := workspace2.FindSandbox(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	if sandbox == nil {
+		return nil, errors.New("the limited sandbox can no longer be found; remove the limit first")
+	}
+	if err := sandbox.Limit(ctx, state, routes); err != nil {
+		return nil, fmt.Errorf("limit the workspace again: %w", err)
+	}
+	result, upErr := cmd.dispatchTrusted(ctx, devsyConfig, client)
+	return result, errors.Join(upErr, sandbox.Enter(context.WithoutCancel(ctx), state))
 }

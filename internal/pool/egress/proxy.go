@@ -102,6 +102,8 @@ type Config struct {
 	IdleTimeout time.Duration
 	// MaxLifetime closes a tunnel however busy it is.
 	MaxLifetime time.Duration
+	// Plain serves requests that are not CONNECT. Nil refuses them.
+	Plain http.Handler
 }
 
 // Proxy is an HTTP CONNECT proxy that tunnels TLS only. It checks the name
@@ -124,6 +126,7 @@ type Proxy struct {
 	lifetime      time.Duration
 	headerTimeout time.Duration
 	helloTimeout  time.Duration
+	plain         http.Handler
 
 	mu      sync.Mutex
 	ln      net.Listener
@@ -151,6 +154,7 @@ func NewProxy(cfg Config) (*Proxy, error) {
 		lifetime:      cfg.MaxLifetime,
 		headerTimeout: headerTimeout,
 		helloTimeout:  HelloTimeout,
+		plain:         cfg.Plain,
 	}, nil
 }
 
@@ -167,6 +171,18 @@ func (p *Proxy) Listen() (net.Addr, error) {
 	}
 	p.ln = newLimitListener(ln, p.maxConns)
 	return ln.Addr(), nil
+}
+
+// ListenOn uses a listener the caller opened, such as a Unix socket that only
+// one sandbox can reach, in place of Bind.
+func (p *Proxy) ListenOn(ln net.Listener) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ln != nil {
+		return errors.New("egress proxy is already listening")
+	}
+	p.ln = newLimitListener(ln, p.maxConns)
+	return nil
 }
 
 // Serve accepts connections until ctx is done, then closes the listener and
@@ -301,6 +317,10 @@ func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
 			http.StatusServiceUnavailable,
 			"egress audit unavailable for session "+p.session+"\n",
 		)
+		return
+	}
+	if r.Method != http.MethodConnect && p.plain != nil {
+		p.plain.ServeHTTP(w, r)
 		return
 	}
 	if r.Method != http.MethodConnect {

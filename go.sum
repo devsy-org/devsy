@@ -377,6 +377,8 @@ github.com/devsy-org/devsy/logging v0.0.0-20261224063040-3a33b7c78ab6 h1:59s5+IF
 github.com/devsy-org/devsy/logging v0.0.0-20261224063040-3a33b7c78ab6/go.mod h1:kpwoMhSdrhnJfTJ014ht04BLw0DS7FyF33RqIIe8CKs=
 github.com/devsy-org/devsy/runtime-sdk v0.0.0-20261227051000-2c7ea950bc82 h1:zvxIIWr1PRkKK4yWhuxQBM7R2KdcOpYTEXxS21+kavQ=
 github.com/devsy-org/devsy/runtime-sdk v0.0.0-20261227051000-2c7ea950bc82/go.mod h1:O7NUlSo+OX/10AaaTTYDckAXV3vazjhJVkhBpeBiWjM=
+github.com/devsy-org/devsy/runtime-sdk v0.0.0-20270102084545-21b1f8226b9d h1:wDxqAgH22AMozCWx2CfR2nHhvagH3T8n4S4yn9PyJoA=
+github.com/devsy-org/devsy/runtime-sdk v0.0.0-20270102084545-21b1f8226b9d/go.mod h1:O7NUlSo+OX/10AaaTTYDckAXV3vazjhJVkhBpeBiWjM=
 github.com/devsy-org/devsy/signals v0.0.0-20261227051000-2c7ea950bc82 h1:WZJqhXwjBRduH83QQ2mHdTcwwYMjz1PGREerHh8OGHQ=
 github.com/devsy-org/devsy/signals v0.0.0-20261227051000-2c7ea950bc82/go.mod h1:b8NW0pgFe219xiY0LSjyfahzvD8yw2Q98xzRs+TEszA=
 github.com/dghubble/go-twitter v0.0.0-20211115160449-93a8679adecb h1:7ENzkH+O3juL+yj2undESLTaAeRllHwCs/b8z6aWSfc=

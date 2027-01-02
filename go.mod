@@ -22,7 +22,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/creativeprojects/go-selfupdate v1.6.0
 	github.com/devsy-org/devsy/logging v0.0.0-20261224063040-3a33b7c78ab6
-	github.com/devsy-org/devsy/runtime-sdk v0.0.0-20261227051000-2c7ea950bc82
+	github.com/devsy-org/devsy/runtime-sdk v0.0.0-20270102084545-21b1f8226b9d
 	github.com/devsy-org/devsy/signals v0.0.0-20261227051000-2c7ea950bc82
 	github.com/distribution/reference v0.6.0
 	github.com/docker/cli v29.8.2+incompatible

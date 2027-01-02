@@ -1,6 +1,8 @@
 package conformance
 
 import (
+	"net"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -10,6 +12,22 @@ import (
 )
 
 const confinePort = 3128
+
+func listeningSocket(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "cf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "p.sock")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	return path
+}
 
 func confine(t *testing.T, options Options) {
 	s := open(t, options)
@@ -24,7 +42,7 @@ func confine(t *testing.T, options Options) {
 	}
 	request := &runtimev1.ConfineRequest{
 		WorkspaceId: id,
-		HostSocket:  filepath.Join(t.TempDir(), "proxy.sock"),
+		HostSocket:  listeningSocket(t),
 		Port:        confinePort,
 	}
 	for range 2 {

@@ -15,6 +15,7 @@ var (
 	_ driver.WorkspaceChowner     = (*Host)(nil)
 	_ driver.RecreatePolicyDriver = (*Host)(nil)
 	_ driver.ReusePreflightDriver = (*Host)(nil)
+	_ driver.ConfineDriver        = (*Host)(nil)
 )
 
 func (h *Host) SupportsMountType(kind string) bool {
@@ -33,6 +34,11 @@ func (h *Host) RequiresWorkspaceChown() bool {
 // SupportsReusePreflight reflects the negotiated optional RPC.
 func (h *Host) SupportsReusePreflight() bool {
 	return h.info.Capabilities.ReusePreflight
+}
+
+// SupportsConfine reflects the negotiated optional RPCs.
+func (h *Host) SupportsConfine() bool {
+	return h.info.Capabilities.Confine
 }
 
 func (h *Host) RecreateMode() driver.RecreateMode {

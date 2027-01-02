@@ -181,6 +181,7 @@ unit:
         - internal/file/*.go
         - internal/ghcredentials/*.go
         - internal/isolation/*.go
+        - internal/netlimit/vm/*.go
         - internal/gpg/*.go
         - internal/ide/opener/*.go
         - internal/ide/zed/*.go

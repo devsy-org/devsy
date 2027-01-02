@@ -115,6 +115,8 @@ type PathManager interface {
 	LogDir() (string, error)
 	TaskDir() (string, error)
 	ActivityDir() (string, error)
+	// RunDir holds the sockets of background processes.
+	RunDir() (string, error)
 	WorkspaceLogsDir() (string, error)
 }
 
@@ -288,6 +290,10 @@ func (b *basePathManager) LogDir() (string, error) {
 
 func (b *basePathManager) ActivityDir() (string, error) {
 	return joinUnder(b.pm.StateDir, "activity")
+}
+
+func (b *basePathManager) RunDir() (string, error) {
+	return joinUnder(b.pm.StateDir, "run")
 }
 
 // TaskDir holds state files for detached background tasks.

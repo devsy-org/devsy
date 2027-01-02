@@ -14,7 +14,7 @@ import (
 )
 
 var errNotLocalDocker = errors.New(
-	"only workspaces that run in Docker on this computer can be limited for now",
+	"only workspaces in Docker or MicroSandbox on this computer can be limited for now",
 )
 
 type Limitable struct {

@@ -24,6 +24,8 @@ type State struct {
 	Keys    []Key                  `json:"keys,omitempty"`
 	Open    []string               `json:"openNetworks,omitempty"`
 	Compose *composeState          `json:"compose,omitempty"`
+	// Sandbox marks a microVM limit, whose proxy is a process on this computer.
+	Sandbox bool `json:"sandbox,omitempty"`
 }
 
 func (s *State) ComposeProject() string {
