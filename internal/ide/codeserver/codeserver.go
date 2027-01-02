@@ -35,6 +35,7 @@ const (
 )
 
 var Options = ide.Options{
+	ide.ServerHostOption: ide.ServerHost(),
 	ForwardPortsOption: {
 		Name:        ForwardPortsOption,
 		Description: "If Devsy should automatically do port-forwarding",
@@ -175,7 +176,7 @@ func (c *CodeServer) Start() error {
 	// of XDG_DATA_HOME in the container environment.
 	userDataDir := filepath.Join(homeFolder, ".local", "share", "code-server")
 
-	return command.StartBackgroundOnce("code-server", func() (*exec.Cmd, error) {
+	return command.StartBackgroundOnceOn("code-server", c.host, func() (*exec.Cmd, error) {
 		log.Infof("Starting code-server in background")
 		// --auth none is safe for clients outside the container because the
 		// only published path is the devsy port-forward tunnel, which is

@@ -34,6 +34,7 @@ const (
 )
 
 var Options = ide.Options{
+	ide.ServerHostOption: ide.ServerHost(),
 	ForwardPortsOption: {
 		Name:        ForwardPortsOption,
 		Description: "If Devsy should automatically do port-forwarding",
@@ -168,7 +169,7 @@ func (o *OpenVSCodeServer) Start() error {
 		return fmt.Errorf("find binary: %w", err)
 	}
 
-	return command.StartBackgroundOnce("openvscode", func() (*exec.Cmd, error) {
+	return command.StartBackgroundOnceOn("openvscode", o.host, func() (*exec.Cmd, error) {
 		log.Infof("Starting openvscode in background")
 		runCommand := fmt.Sprintf(
 			"%s server-local --without-connection-token --host '%s' --port '%s'",

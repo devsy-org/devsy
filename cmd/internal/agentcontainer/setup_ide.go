@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/ide"
 	"github.com/devsy-org/devsy/internal/ide/fleet"
 	"github.com/devsy-org/devsy/internal/ide/jetbrains"
 	"github.com/devsy-org/devsy/internal/ide/jupyter"
@@ -179,7 +180,7 @@ func (cmd *SetupContainerCmd) setupBrowserIDE(
 		extensions: vsCodeConfiguration.Extensions,
 		settings:   settings,
 		userName:   config.GetRemoteUser(setupInfo),
-		host:       "0.0.0.0",
+		host:       serverHost(ideOptions),
 		port:       strconv.Itoa(b.defaultPort),
 		values:     ideOptions,
 	})
@@ -195,6 +196,13 @@ func (cmd *SetupContainerCmd) setupBrowserIDE(
 	}
 
 	return server.Start()
+}
+
+func serverHost(ideOptions map[string]config2.OptionValue) string {
+	if ideOptions[ide.ServerHostOption].Value == ide.LoopbackHost {
+		return ide.LoopbackHost
+	}
+	return ide.AllInterfacesHost
 }
 
 // startBrowserExtensionsInstall launches the IDE's `<ide>-async` command as a
