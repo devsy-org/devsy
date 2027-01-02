@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/completion"
@@ -75,6 +76,7 @@ type SSHCmd struct {
 	resume               *stdioResume
 
 	forwardingOnly bool
+	forwardsLost   *atomic.Bool
 	noActivity     bool
 
 	limited     bool

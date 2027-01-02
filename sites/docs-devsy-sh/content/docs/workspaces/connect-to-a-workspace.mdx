@@ -192,6 +192,12 @@ shorter than the wait, the workspace stops on time and the session ends with it.
 If Devsy cannot resume a session, `devsy workspace ssh` exits with code `76` and the error code
 `connection_lost`.
 
+Port forwards started with `-L` or `-R` also reconnect. Devsy opens the same ports again once the
+workspace is reachable. Connections that were open through them close, so the app on the other end
+has to connect again. Devsy keeps trying for one hour. If the workspace has stopped, the command
+exits with code `76` instead of starting it. `DEVSY_SSH_RESUME` and `DEVSY_SSH_SESSION_GRACE` on
+your computer apply to forwards too.
+
 | Variable | Where to set it | Effect |
 | --- | --- | --- |
 | `DEVSY_SSH_RESUME=false` | Your computer | Turns recovery off. |

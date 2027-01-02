@@ -56,11 +56,11 @@ func (cmd *SSHCmd) forwardPortsIfRequested(
 	if hasReverse {
 		mappings, direction = cmd.ReverseForwardPorts, directionReverse
 	}
-	return true, runPortForwards(ctx, sshClient, portForwardRun{
-		portMappings: mappings,
-		timeout:      timeout,
-		dir:          direction,
-	})
+	run := portForwardRun{portMappings: mappings, timeout: timeout, dir: direction}
+	if cmd.forwardsLost == nil {
+		return true, runPortForwards(ctx, sshClient, run)
+	}
+	return true, cmd.watchForwards(ctx, sshClient, run)
 }
 
 type forwardDirection struct {

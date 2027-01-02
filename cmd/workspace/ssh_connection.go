@@ -34,6 +34,9 @@ func (cmd *SSHCmd) Run(
 	cmd.dropConnection = drop
 	cmd.restoreTerminal = saveTerminal(os.Stdin)
 
+	if resumeEnabled() && cmd.forwardsPorts() {
+		return connectionResult(runCtx, cmd.runReconnectingForwards(runCtx, devsyConfig, client))
+	}
 	if resumeEnabled() && !cmd.forwardingOnly {
 		return connectionResult(runCtx, cmd.runResumable(runCtx, devsyConfig, client))
 	}
