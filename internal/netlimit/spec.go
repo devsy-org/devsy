@@ -11,13 +11,18 @@ import (
 	"github.com/devsy-org/devsy/internal/pool/poolconfig"
 )
 
+// Route is one API the proxy adds a held key to.
+type Route = egress.Route
+
 const (
 	ProxyHost   = "devsy-proxy"
 	Placeholder = "devsy-holds-this-key"
 
 	proxyPort = 3128
-	routePort = proxyPort + 1
-	httpsPort = 443
+	// SandboxPort is the loopback and vsock port of a microVM limit.
+	SandboxPort = proxyPort
+	routePort   = proxyPort + 1
+	httpsPort   = 443
 )
 
 type preset struct {
@@ -145,7 +150,22 @@ func Routes(keys []Key, value func(Key) (string, error)) ([]egress.Route, error)
 }
 
 func Environment(keys []Key) map[string]string {
-	proxy := "http://" + ProxyHost + ":" + strconv.Itoa(proxyPort)
+	return environment(keys, proxyAddress{host: ProxyHost, proxy: proxyPort, route: routePort})
+}
+
+// LocalEnvironment points a sandbox at a forwarder on its own loopback, which
+// serves the proxy and the key routes on one port.
+func LocalEnvironment(keys []Key, port int) map[string]string {
+	return environment(keys, proxyAddress{host: "127.0.0.1", proxy: port, route: port})
+}
+
+type proxyAddress struct {
+	host         string
+	proxy, route int
+}
+
+func environment(keys []Key, at proxyAddress) map[string]string {
+	proxy := "http://" + at.host + ":" + strconv.Itoa(at.proxy)
 	direct := "localhost,127.0.0.1,::1," + ProxyHost
 	env := map[string]string{
 		"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
@@ -156,7 +176,7 @@ func Environment(keys []Key) map[string]string {
 		for _, name := range p.keyNames {
 			env[name] = Placeholder
 		}
-		env[p.baseURL] = "http://" + ProxyHost + ":" + strconv.Itoa(routePort) +
+		env[p.baseURL] = "http://" + at.host + ":" + strconv.Itoa(at.route) +
 			"/" + key.Provider + p.basePath
 	}
 	return env

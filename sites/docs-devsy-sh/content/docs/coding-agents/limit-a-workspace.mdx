@@ -6,7 +6,7 @@ sidebar_label: "Limit what an agent can reach"
 Use `devsy workspace limit` to let an agent reach only the hosts you approve. You can also let the agent use a supported API key without giving it the key itself.
 
 <Callout type="warn" title="Experimental">
-Workspace limits need Devsy 1.35.0 or later and Docker Engine 28 or later. The workspace must run in Docker on your computer. Docker Compose support needs Devsy 1.36.0 and later.
+Workspace limits need Devsy 1.35.0 or later and Docker Engine 28 or later. The workspace must run on your computer, in Docker or in [MicroSandbox](#microsandbox-workspaces). Docker Compose support needs Devsy 1.36.0 and later.
 </Callout>
 
 ## Set a limit
@@ -90,3 +90,13 @@ devsy workspace limit my-app --off
 The agent can send anything it can read to a host you allow. It can use a held key for any request that API accepts. The limit does not stop it from editing files it can reach or hide keys that are already in those files.
 
 Devsy refuses to limit a workspace if its settings let it bypass the limit. For example, it refuses a privileged container or one with access to Docker. It also refuses a bind mount whose source is a symlink or is inside another writable bind mount from the same workspace.
+
+## MicroSandbox workspaces
+
+The same command limits a MicroSandbox workspace when its provider supports it. The sandbox's own network then denies everything. Its only way out is a proxy process on your computer, which applies your allow list and adds your keys, so the keys never enter the sandbox.
+
+- Setting or removing the limit restarts the sandbox, so running processes stop. Your files are kept.
+- Each change keeps a copy of the sandbox's disk until you delete the workspace.
+- Programs that ignore `HTTPS_PROXY` have no network, and SSH to other hosts does not work.
+- After a restart of your computer, run `devsy workspace up` to start the proxy again. Devsy reads the keys again from your environment or from Devsy secrets.
+- Recreate a workspace that was made with an older provider before you limit it.

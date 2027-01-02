@@ -132,7 +132,7 @@ func (p *composePlan) resetStoppedEnv(ctx context.Context) error {
 		if env == nil {
 			env = p.state.Environment()
 		}
-		shell := rootShell{docker: p.Docker, id: m.ID}
+		shell := dockerShell(p.Docker, m.ID)
 		work := func() error { return shell.writeEnvironment(ctx, env) }
 		if err := p.runStopped(ctx, m.ID, work); err != nil {
 			return m.wrap(err)
@@ -163,7 +163,7 @@ func (p *composePlan) confine(ctx context.Context) error {
 		}
 		if m.State.Running {
 			m.edited = true
-			if err := (rootShell{docker: p.Docker, id: m.ID}).writeEnvironment(
+			if err := dockerShell(p.Docker, m.ID).writeEnvironment(
 				ctx,
 				env,
 			); err != nil {

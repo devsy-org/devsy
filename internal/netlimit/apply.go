@@ -172,7 +172,7 @@ type confinement struct {
 }
 
 func (c confinement) apply(ctx context.Context, found *container) error {
-	workspace := rootShell{docker: c.docker, id: c.id}
+	workspace := dockerShell(c.docker, c.id)
 	if err := workspace.writeEnvironment(ctx, Environment(c.state.Keys)); err != nil {
 		return err
 	}
@@ -367,9 +367,27 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
-type rootShell struct {
-	docker Docker
-	id     string
+type rootShell func(ctx context.Context, script, input string) error
+
+func dockerShell(docker Docker, id string) rootShell {
+	return func(ctx context.Context, script, input string) error {
+		_, err := docker.Run(ctx, strings.NewReader(input),
+			"exec", "--interactive", "--user", "0", id, "sh", "-c", script)
+		return err
+	}
+}
+
+// RootShell runs a script as root inside a sandbox with input on stdin.
+type RootShell func(ctx context.Context, script, input string) error
+
+// WriteEnvironment sets the limit variables in a sandbox.
+func WriteEnvironment(ctx context.Context, shell RootShell, env map[string]string) error {
+	return rootShell(shell).writeEnvironment(ctx, env)
+}
+
+// ClearEnvironment removes the limit variables from a sandbox.
+func ClearEnvironment(ctx context.Context, shell RootShell) error {
+	return rootShell(shell).clear(ctx)
 }
 
 func (r rootShell) writeEnvironment(ctx context.Context, env map[string]string) error {
@@ -396,10 +414,12 @@ var clearBlock = "touch /etc/environment && sed '/^" + blockStart + "$/,/^" + bl
 	"$/d' /etc/environment > /tmp/.devsy-environment && " +
 	"cat /tmp/.devsy-environment > /etc/environment && rm /tmp/.devsy-environment"
 
+func (r rootShell) clear(ctx context.Context) error {
+	return r.run(ctx, "rm -f "+profilePath+" "+config.LimitEnvFile+" && "+clearBlock, "")
+}
+
 func (r rootShell) run(ctx context.Context, script, input string) error {
-	_, err := r.docker.Run(ctx, strings.NewReader(input),
-		"exec", "--interactive", "--user", "0", r.id, "sh", "-c", script)
-	if err != nil {
+	if err := r(ctx, script, input); err != nil {
 		return fmt.Errorf("set the proxy variables in the workspace: %w", err)
 	}
 	return nil
@@ -431,8 +451,7 @@ func Reopen(ctx context.Context, d Docker, state *State, id string) error {
 }
 
 func Unset(ctx context.Context, d Docker, id string) error {
-	return rootShell{docker: d, id: id}.run(ctx,
-		"rm -f "+profilePath+" "+config.LimitEnvFile+" && "+clearBlock, "")
+	return dockerShell(d, id).clear(ctx)
 }
 
 func Discard(ctx context.Context, d Docker, state *State) error {
@@ -485,11 +504,12 @@ func Inspect(ctx context.Context, d Docker, state *State) (Report, error) {
 	if err != nil {
 		return report, err
 	}
-	report.Refused = refusals(logs)
+	report.Refused = Refusals(logs)
 	return report, nil
 }
 
-func refusals(logs []byte) []Refusal {
+// Refusals counts the refused connections in a proxy log.
+func Refusals(logs []byte) []Refusal {
 	found := []Refusal{}
 	for line := range bytes.Lines(logs) {
 		var entry struct {

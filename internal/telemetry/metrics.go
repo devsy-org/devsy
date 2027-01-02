@@ -90,6 +90,8 @@ func knownOperation(operation string) string {
 		"Preflight",
 		"ProvisioningPreflight",
 		"ReusePreflight",
+		"Confine",
+		"Release",
 		"Find",
 		"TargetArchitecture",
 		"RunImage",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -45,6 +46,36 @@ func (h *Host) ReusePreflight(ctx context.Context, workspaceID, remoteUser strin
 			_, err := client.ReusePreflight(ctx, &runtimev1.ReusePreflightRequest{
 				WorkspaceId: workspaceID, RemoteUser: remoteUser,
 			})
+			return err
+		})
+}
+
+func (h *Host) Confine(ctx context.Context, workspaceID, hostSocket string, port uint32) error {
+	if !h.SupportsConfine() {
+		return driver.ErrConfineUnsupported
+	}
+	if workspaceID == "" || !filepath.IsAbs(hostSocket) || port == 0 {
+		return errors.New("runtime confine requires a workspace ID, an absolute socket and a port")
+	}
+	return h.forWorkspace(workspaceID, nil).
+		call(ctx, "Confine", func(client runtimev1.RuntimeDriverClient) error {
+			_, err := client.Confine(ctx, &runtimev1.ConfineRequest{
+				WorkspaceId: workspaceID, HostSocket: hostSocket, Port: port,
+			})
+			return err
+		})
+}
+
+func (h *Host) Release(ctx context.Context, workspaceID string) error {
+	if !h.SupportsConfine() {
+		return driver.ErrConfineUnsupported
+	}
+	if workspaceID == "" {
+		return errors.New("workspace ID is required")
+	}
+	return h.forWorkspace(workspaceID, nil).
+		call(ctx, "Release", func(client runtimev1.RuntimeDriverClient) error {
+			_, err := client.Release(ctx, &runtimev1.ReleaseRequest{WorkspaceId: workspaceID})
 			return err
 		})
 }

@@ -3,6 +3,8 @@ package cmdinternal
 import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/inworkspace"
+	"github.com/devsy-org/devsy/cmd/limitproxy"
+	"github.com/devsy-org/devsy/cmd/vsockforward"
 	"github.com/spf13/cobra"
 )
 
@@ -18,6 +20,8 @@ func NewInternalCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd.AddCommand(NewAgentCmd(globalFlags))
 	cmd.AddCommand(NewRuntimeSupervisorCmd())
 	cmd.AddCommand(NewEgressProxyCmd())
+	cmd.AddCommand(limitproxy.NewCommand())
+	cmd.AddCommand(vsockforward.NewCommand())
 	cmd.AddCommand(NewEgressProbeCmd())
 	cmd.AddCommand(NewPoolEventsRelayCmd())
 	cmd.AddCommand(NewProviderShellCmd())

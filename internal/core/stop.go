@@ -98,6 +98,10 @@ func (s *stopper) stop(ctx context.Context) error {
 		return err
 	}
 
+	if err := workspace.StopSandboxProxy(ctx, s.client); err != nil {
+		log.Warnf("stop the network proxy: %v", err)
+	}
+
 	opener.KillBrowserTunnel(s.client.Context(), s.client.Workspace())
 	workspaceaddress.Unpublish(s.client.Context(), s.client.Workspace())
 	return nil

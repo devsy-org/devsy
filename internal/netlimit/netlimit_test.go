@@ -279,7 +279,7 @@ func TestRefusalsAreCounted(t *testing.T) {
 	line := `{"msg":"` + sidecar.RefusedMessage + `","host":"a.example","port":443,` +
 		`"reason":"` + string(egress.NotAllowed) + `"}` + "\n"
 
-	found := refusals([]byte("noise\n" + line + line))
+	found := Refusals([]byte("noise\n" + line + line))
 
 	assert.Equal(t, []Refusal{
 		{Host: "a.example", Port: 443, Reason: "not_allowed", Count: 2},
@@ -365,4 +365,13 @@ func TestXAIKeyIsAddedOutsideTheWorkspace(t *testing.T) {
 	assert.Equal(t, "https://api.x.ai", routes[0].Upstream)
 	assert.Equal(t, "GROK_XAI_API_BASE_URL", presets["xai"].baseURL)
 	assert.Equal(t, "/v1", presets["xai"].basePath)
+}
+
+func TestSandboxStatePointsAtTheLoopbackForwarder(t *testing.T) {
+	state := &State{Sandbox: true, Keys: []Key{{Provider: "openai"}}}
+
+	env := state.Environment()
+
+	assert.Equal(t, "http://127.0.0.1:3128", env["HTTPS_PROXY"])
+	assert.Equal(t, "http://127.0.0.1:3128/openai/v1", env["OPENAI_BASE_URL"])
 }

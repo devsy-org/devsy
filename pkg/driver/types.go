@@ -325,3 +325,13 @@ func DriverRequiresRecreate(
 	}
 	return false, ""
 }
+
+// ErrConfineUnsupported reports a runtime that cannot confine a workspace.
+var ErrConfineUnsupported = errors.New("this runtime cannot limit a workspace yet")
+
+// ConfineDriver leaves a workspace with one way out, a host socket reached over vsock.
+type ConfineDriver interface {
+	SupportsConfine() bool
+	Confine(ctx context.Context, workspaceID, hostSocket string, port uint32) error
+	Release(ctx context.Context, workspaceID string) error
+}

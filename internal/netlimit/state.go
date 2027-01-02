@@ -24,6 +24,8 @@ type State struct {
 	Keys    []Key                  `json:"keys,omitempty"`
 	Open    []string               `json:"openNetworks,omitempty"`
 	Compose *composeState          `json:"compose,omitempty"`
+	// Sandbox marks a microVM limit, whose proxy is a process on this computer.
+	Sandbox bool `json:"sandbox,omitempty"`
 }
 
 func (s *State) ComposeProject() string {
@@ -34,6 +36,9 @@ func (s *State) ComposeProject() string {
 }
 
 func (s *State) Environment() map[string]string {
+	if s.Sandbox {
+		return LocalEnvironment(s.Keys, SandboxPort)
+	}
 	env := Environment(s.Keys)
 	if s.Compose != nil && len(s.Compose.Direct) != 0 {
 		direct := env["NO_PROXY"] + "," + strings.Join(s.Compose.Direct, ",")

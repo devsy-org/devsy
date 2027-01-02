@@ -89,7 +89,8 @@ ports do not work on the internal network. Devsy warns when it finds them.
 
 ## Not in this version
 
-- Remote machines, Kubernetes, microsandbox and Apple containers.
+- Remote machines, Kubernetes and Apple containers. MicroSandbox is covered in
+  [microvm-limits.md](microvm-limits.md).
 - Git over HTTPS or SSH with a held key.
 - Keys for Codex and Gemini: neither takes its API address from a variable alone.
 - Setting the limit from the app, the MCP server or the SDKs. An agent that can
