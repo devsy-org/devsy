@@ -26,6 +26,40 @@ devsy workspace up my-project --desktop --recreate
 The desktop stays on later starts. In the desktop app, a running workspace with a
 desktop has an **Open desktop** button.
 
+## Let an agent use the desktop
+
+An agent or a script on your computer can look at the screen and act on it:
+
+```bash
+devsy workspace desktop screenshot my-project -o screen.png
+devsy workspace desktop click my-project 200 340
+devsy workspace desktop type my-project "hello"
+devsy workspace desktop key my-project ctrl+l
+```
+
+Points are pixels in the screenshot, counted from the top left. Keys use
+`xdotool` names, such as `Return`.
+
+[Tools that use MCP](../automate-and-build/mcp-server.mdx) get the same actions from
+`devsy mcp serve` as `desktop_screenshot`, `desktop_click`, `desktop_type` and
+`desktop_key`.
+
+An agent that runs inside the workspace uses `devsy-desktop`, which takes the
+same actions: `devsy-desktop screenshot screen.png` or
+`devsy-desktop click 200 340`. Tell the agent about it in its task.
+
+### Review what a task saw
+
+Every screenshot that an [agent task](../coding-agents/background-agents.mdx) takes with
+`devsy-desktop` is also kept in the workspace. Download them to review the work:
+
+```bash
+devsy workspace desktop screenshot my-project --task fix-login -o ./screens
+```
+
+The pictures stay in the workspace until you delete it, and a task that reuses a
+name adds to them.
+
 ## What you get
 
 - The IceWM window manager, a terminal, and Chromium.

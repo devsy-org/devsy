@@ -36,6 +36,16 @@ var _ = ginkgo.Describe(
 					g.Expect(out).To(gomega.ContainSubstring("1440x900"))
 					g.Expect(out).To(gomega.ContainSubstring("PNG"))
 				}).WithContext(ctx).Should(gomega.Succeed())
+
+				picture := filepath.Join(ginkgo.GinkgoT().TempDir(), "screen.png")
+				name := filepath.Base(tempDir)
+				framework.ExpectNoError(f.ExecCommandStdout(ctx,
+					[]string{cmdWorkspace, "desktop", "click", name, "10", "10"}))
+				framework.ExpectNoError(f.ExecCommandStdout(ctx,
+					[]string{cmdWorkspace, "desktop", "screenshot", name, "-o", picture}))
+				data, err := os.ReadFile(filepath.Clean(picture))
+				framework.ExpectNoError(err)
+				gomega.Expect(string(data[:4])).To(gomega.Equal("\x89PNG"))
 			}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 	},
 )

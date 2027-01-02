@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/desktop"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -130,4 +131,18 @@ func TestReadDockerignore(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, rules.excludes)
 	})
+}
+
+func TestHashDesktopFeatureFollowsItsContents(t *testing.T) {
+	without, err := hashDesktopFeature(&DevContainerConfig{})
+	require.NoError(t, err)
+	assert.Empty(t, without)
+
+	config := &DevContainerConfig{}
+	config.Features = map[string]any{desktop.FeatureID: map[string]any{}}
+	with, err := hashDesktopFeature(config)
+	require.NoError(t, err)
+	digest, err := desktop.Digest()
+	require.NoError(t, err)
+	assert.Equal(t, digest, with)
 }

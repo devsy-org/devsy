@@ -153,4 +153,5 @@ func (cmd *ServeCmd) registerTools(s *sdkmcp.Server, sem *opSemaphore) {
 	registerLandTool(s, cmd)
 	registerAgentTools(s, cmd)
 	registerGoalVerification(s)
+	registerDesktopTools(s, cmd.GlobalFlags)
 }
