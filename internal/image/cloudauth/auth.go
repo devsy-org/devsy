@@ -98,13 +98,9 @@ type podMetadata struct {
 
 func getPodMetadata(token []byte) (podMetadata, error) {
 	tokenStr := strings.TrimSpace(string(token))
-	parser := jwt.NewParser(jwt.WithoutClaimsValidation())
 	claims := &privateClaims{}
 
-	_, err := parser.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (any, error) {
-		return nil, nil
-	})
-	if err != nil {
+	if _, _, err := jwt.NewParser().ParseUnverified(tokenStr, claims); err != nil {
 		return podMetadata{}, fmt.Errorf(
 			"failed to parse kubernetes service account token: %w",
 			err,
