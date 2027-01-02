@@ -41,8 +41,9 @@ func (cmd *SSHCmd) runInteractiveOverStream(
 	params runInteractiveTunnelSessionParams,
 ) error {
 	return machine.StartSSHSession(session.base(), machine.StartSSHSessionOptions{
-		User:    cmd.User,
-		Command: cmd.Command,
+		User:     cmd.User,
+		Command:  params.remoteCommand,
+		Terminal: cmd.Session != "",
 		AgentForwarding: cmd.AgentForwarding &&
 			params.devsyConfig.ContextOption(
 				config.ContextOptionSSHAgentForwarding,

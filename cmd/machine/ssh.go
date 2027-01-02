@@ -68,6 +68,7 @@ type SSHSessionOptions struct {
 type StartSSHSessionOptions struct {
 	User            string
 	Command         string
+	Terminal        bool
 	AgentForwarding bool
 	SessionOptions  SSHSessionOptions
 	OpenTransport   func(context.Context) (transport.ManagedConn, error)
@@ -77,6 +78,7 @@ type StartSSHSessionOptions struct {
 
 type RunSSHSessionOptions struct {
 	Command         string
+	Terminal        bool
 	AgentForwarding bool
 	SessionOptions  SSHSessionOptions
 	Stderr          io.Writer
@@ -239,6 +241,7 @@ func StartSSHSession(ctx context.Context, options StartSSHSessionOptions) error 
 			outcome.started.Store(true)
 			runErr := RunSSHSession(ctx, sshClient, RunSSHSessionOptions{
 				Command:         options.Command,
+				Terminal:        options.Terminal,
 				AgentForwarding: options.AgentForwarding,
 				SessionOptions:  options.SessionOptions,
 				Stderr:          options.Stderr,
@@ -332,7 +335,7 @@ func setupPTYIfNeeded(
 	session *ssh.Session,
 	options RunSSHSessionOptions,
 ) (func(), error) {
-	if options.Command != "" {
+	if options.Command != "" && !options.Terminal {
 		return noopRestore, nil
 	}
 

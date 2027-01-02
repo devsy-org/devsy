@@ -221,6 +221,7 @@ const (
 	Apply                = "apply"
 	DevPodHome           = "devpod-home"
 	Command              = "command"
+	Session              = "session"
 	Context              = "context"
 	User                 = "user"
 	RequireExisting      = "require-existing"
