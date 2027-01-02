@@ -19,7 +19,12 @@ case "$(uname -m)" in
 esac
 
 version="${VERSION:-latest}"
-version="$(npm view "@xai-official/grok@${version}" version | tail -n 1 | awk '{print $NF}' | tr -d "'")"
+matches="$(npm view "@xai-official/grok@${version}" version)"
+version="$(printf '%s\n' "$matches" | tail -n 1 | awk '{print $NF}' | tr -d "'")"
+if [ -z "$version" ]; then
+    echo "No Grok Build release matches ${VERSION:-latest}." >&2
+    exit 1
+fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

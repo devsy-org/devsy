@@ -8,7 +8,7 @@
     "validate": "tsx scripts/validate-catalog.ts src/catalog.json",
     "build": "npm run validate && vite build && cp src/catalog.json dist/catalog.json && npm run features",
     "preview": "vite preview",
-    "features": "mkdir -p dist/features && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C features/grok . | gzip -n > dist/features/devcontainer-feature-grok.tgz",
+    "features": "for dir in features/*/*; do mkdir -p dist/$dir && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C $dir . | gzip -n > dist/$dir/devcontainer-feature-$(basename $(dirname $dir)).tgz; done",
     "test": "vitest run",
     "check": "svelte-check --tsconfig tsconfig.json"
   },

@@ -58,9 +58,11 @@ jobs:
             > "$RUNNER_TEMP/project/.devcontainer/devcontainer.json"
           features="$(jq -ce --arg id "$AGENT" '.agents[] | select(.id == $id) | .features' "$CATALOG")"
           mkdir -p "$RUNNER_TEMP/served"
-          for feature in sites/images-devsy-sh/features/*/; do
-            name="$(basename "$feature")"
-            tar -czf "$RUNNER_TEMP/served/devcontainer-feature-$name.tgz" -C "$feature" .
+          for feature in sites/images-devsy-sh/features/*/*/; do
+            name="$(basename "$(dirname "$feature")")"
+            served="$RUNNER_TEMP/served/$name/$(basename "$feature")"
+            mkdir -p "$served"
+            tar -czf "$served/devcontainer-feature-$name.tgz" -C "$feature" .
           done
           python3 -m http.server 8377 --bind 127.0.0.1 --directory "$RUNNER_TEMP/served" &
           features="${features//https:\/\/images.devsy.sh\/features\//http:\/\/127.0.0.1:8377\/}"
