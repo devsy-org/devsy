@@ -17,6 +17,7 @@
     "inactivity-timeout",
     "share-a-workspace-over-ssh",
     "move-a-workspace",
-    "workspace-snapshots"
+    "workspace-snapshots",
+    "activity-record"
   ]
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/devsy-org/devsy/internal/activity"
 	"github.com/devsy-org/devsy/internal/ide/opener"
 	"github.com/devsy-org/devsy/internal/platform"
 	"github.com/devsy-org/devsy/internal/status"
@@ -69,6 +70,17 @@ func StopWorkspace(
 	opts StopOptions,
 ) error {
 	s := &stopper{config: devsyConfig, client: workspaceClient, opts: opts}
+	err := s.stop(ctx)
+	activity.Record(
+		activity.WorkspaceStop,
+		workspaceClient.WorkspaceConfig(),
+		err,
+		activity.Detail{},
+	)
+	return err
+}
+
+func (s *stopper) stop(ctx context.Context) error {
 	if err := s.quiesceIfWanted(ctx); err != nil {
 		return err
 	}

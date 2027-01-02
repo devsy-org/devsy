@@ -18,3 +18,5 @@ func (e *CommandExitError) Error() string {
 }
 
 func (e *CommandExitError) Unwrap() error { return e.Cause }
+
+func (e *CommandExitError) ExitStatus() int { return e.Code }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	activitycmd "github.com/devsy-org/devsy/cmd/activity"
 	agentcmd "github.com/devsy-org/devsy/cmd/agent"
 	"github.com/devsy-org/devsy/cmd/batch"
 	"github.com/devsy-org/devsy/cmd/branch"
@@ -156,6 +157,7 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 
 func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags) {
 	rootCmd.AddCommand(
+		activitycmd.NewActivityCmd(globalFlags),
 		agentcmd.NewAgentCmd(globalFlags),
 		agentcmd.NewInboxCmd(globalFlags),
 		batch.NewBatchCmd(globalFlags),

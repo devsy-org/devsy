@@ -11,6 +11,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/activity"
 	"github.com/devsy-org/devsy/internal/docker"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
@@ -244,7 +245,7 @@ func (cmd *ExecCmd) runWithWorkspace(ctx context.Context, args []string) error {
 		return err
 	}
 
-	return cmd.execAndReport(ctx, execOpts{
+	err = cmd.execAndReport(ctx, execOpts{
 		runtime: runtime,
 		target:  target,
 		workdir: workdir,
@@ -254,6 +255,8 @@ func (cmd *ExecCmd) runWithWorkspace(ctx context.Context, args []string) error {
 		RemoteUser:            user,
 		RemoteWorkspaceFolder: workdir,
 	})
+	activity.RecordCommand(workspaceConfig, args[0], err)
+	return err
 }
 
 func addLimitEnv(

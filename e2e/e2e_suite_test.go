@@ -10,6 +10,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd"
 	"github.com/devsy-org/devsy/e2e/framework"
+	_ "github.com/devsy-org/devsy/e2e/tests/activity"
 	_ "github.com/devsy-org/devsy/e2e/tests/build"
 	_ "github.com/devsy-org/devsy/e2e/tests/ci"
 	_ "github.com/devsy-org/devsy/e2e/tests/configapply"

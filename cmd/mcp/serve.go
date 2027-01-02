@@ -7,6 +7,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	workspacecmd "github.com/devsy-org/devsy/cmd/workspace"
+	"github.com/devsy-org/devsy/internal/activity"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/version"
@@ -88,6 +89,8 @@ func (cmd *ServeCmd) Run(ctx context.Context) error {
 	realStdout := os.Stdout
 	os.Stdout = os.Stderr
 	defer func() { os.Stdout = realStdout }()
+
+	activity.SetDefaultActor(activity.Actor{Type: activity.ActorAgent, Name: "mcp"})
 
 	transport := &sdkmcp.IOTransport{
 		Reader: os.Stdin,
