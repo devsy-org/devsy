@@ -258,8 +258,10 @@ const LOOKUP_DELAY_MS = 300
 let {
   open = $bindable(false),
   oncomplete,
+  linkedSource = "",
 }: {
   open: boolean
+  linkedSource?: string
   oncomplete?: (workspaceId: string) => void
 } = $props()
 
@@ -674,6 +676,27 @@ $effect(() => {
     clearTimeout(timer)
     untrack(reset)
   }
+})
+
+$effect(() => {
+  if (!open || !linkedSource) return
+  const source = linkedSource
+  untrack(() => {
+    if (currentStep !== "form") {
+      toasts.info(
+        "The link was not applied while a workspace is being set up. Open it again afterwards.",
+      )
+      return
+    }
+    sourceType = "git"
+    repoUrl = source
+    refValue = ""
+    subPath = ""
+    devcontainerMode = "auto"
+    devcontainerValue = ""
+    prebuildRepository = ""
+    workspaceFolder = ""
+  })
 })
 
 $effect(() => {
@@ -1330,6 +1353,9 @@ function focusSource(event: Event) {
                   onkeydown={createOnEnter}
                   aria-invalid={sourceHasSpaces}
                 />
+                {#if linkedSource && repoUrl === linkedSource}
+                  <p role="status" class="text-sm text-muted-foreground">A link filled in this repository. Create the workspace only if you trust it.</p>
+                {/if}
                 {#if sourceHasSpaces}
                   <p class="text-xs font-medium text-destructive" role="alert">A repository URL cannot contain spaces.</p>
                 {/if}

@@ -168,6 +168,29 @@ describe("WorkspaceWizard", () => {
     document.body.innerHTML = ""
   })
 
+  it("fills a linked repository without creating the workspace", async () => {
+    providers.set([makeProvider("docker")])
+    const linkedSource = "https://github.com/devsy-org/examples"
+    const { getByLabelText, queryByText, rerender, unmount } = render(
+      WorkspaceWizard,
+      { props: { open: false, linkedSource: "" } },
+    )
+    await flushAsync()
+    await rerender({ open: true, linkedSource })
+    await flushAsync()
+
+    const input = getByLabelText("Repository URL *") as HTMLInputElement
+    expect(input.value).toBe(linkedSource)
+    expect(queryByText(/A link filled in this repository/)).not.toBeNull()
+    expect(workspaceUp).not.toHaveBeenCalled()
+
+    await fireEvent.input(input, {
+      target: { value: "https://github.com/devsy-org/devsy" },
+    })
+    expect(queryByText(/A link filled in this repository/)).toBeNull()
+    unmount()
+  })
+
   it("discards a pending local preview after the source changes", async () => {
     providers.set([makeProvider("docker")])
     const { promise, resolve } = Promise.withResolvers<unknown>()
