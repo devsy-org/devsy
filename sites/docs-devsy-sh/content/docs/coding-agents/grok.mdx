@@ -25,10 +25,10 @@ The Devsy feature sets `GROK_TELEMETRY_TRACE_UPLOAD=false`, which turns off sess
 In Devsy Desktop, open **Editor and agents** on the creation form and choose **Grok Build**. From the command line:
 
 ```bash
-devsy workspace up . --features '{"ghcr.io/devcontainers/features/node:1":{},"https://images.devsy.sh/features/devcontainer-feature-grok.tgz":{}}'
+devsy workspace up . --features '{"ghcr.io/devcontainers/features/node:1":{},"https://images.devsy.sh/features/grok/1.0.0/devcontainer-feature-grok.tgz":{}}'
 ```
 
-The image must be based on Debian or Ubuntu.
+The image must be based on Debian or Ubuntu. If your `devcontainer.json` already lists the Node feature with options, leave it out of `--features` so that your options stay.
 
 ## Sign in
 
@@ -39,8 +39,10 @@ Inside the workspace, run `grok login --device-auth`, or set `XAI_API_KEY`.
 `grok` is a built-in agent name:
 
 ```bash
-devsy agent start <workspace> --agent grok --task "Fix the failing test" --pass-env XAI_API_KEY
+devsy agent start <workspace> --agent grok --task "Fix the failing test"
 ```
+
+This uses the sign-in inside the workspace. To pass an API key from your computer instead, set `XAI_API_KEY` there and add `--pass-env XAI_API_KEY`.
 
 This has not been tried with a signed-in account. A task that is interrupted before Grok finishes a turn starts a new Grok session.
 

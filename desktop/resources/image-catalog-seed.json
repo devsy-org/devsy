@@ -158,7 +158,7 @@
       "url": "https://docs.devsy.sh/docs/coding-agents/grok",
       "features": {
         "ghcr.io/devcontainers/features/node:1": {},
-        "https://images.devsy.sh/features/devcontainer-feature-grok.tgz": {}
+        "https://images.devsy.sh/features/grok/1.0.0/devcontainer-feature-grok.tgz": {}
       }
     }
   ]
