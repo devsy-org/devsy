@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -104,7 +107,12 @@ func everyContext(devsyConfig *config.Config) ([]*provider.Workspace, error) {
 }
 
 func removeCommand(entry *provider.Workspace) string {
-	return fmt.Sprintf("devsy --context %s workspace delete %s && git -C %s worktree remove %s",
+	devsy := "devsy"
+	if home := os.Getenv(config.EnvHome); home != "" {
+		devsy += " --home " + shellquote.Join(home)
+	}
+	return fmt.Sprintf("%s --context %s workspace delete %s && git -C %s worktree remove %s",
+		devsy,
 		shellquote.Join(entry.Context),
 		entry.ID,
 		shellquote.Join(entry.Worktree.Repository),
@@ -173,9 +181,9 @@ func unsafeFolder(entry *provider.Workspace, all []*provider.Workspace) string {
 	}
 	if slices.ContainsFunc(all, func(other *provider.Workspace) bool {
 		return (other.ID != entry.ID || other.Context != entry.Context) &&
-			samePath(other.Source.LocalFolder, entry.Worktree.Path)
+			containsPath(entry.Worktree.Path, other.Source.LocalFolder)
 	}) {
-		return "another workspace uses the same folder"
+		return "another workspace uses the same folder or one inside it"
 	}
 	result, err := provider.LoadWorkspaceResult(entry.Context, entry.ID)
 	if err != nil || !mountsFolder(result, entry.Worktree.Path) {
@@ -190,7 +198,25 @@ func mountsFolder(result *devcontainerconfig.Result, folder string) bool {
 		return false
 	}
 	mount := devcontainerconfig.ParseMount(result.SubstitutionContext.WorkspaceMount)
-	return mount.Type == "bind" && samePath(strings.Trim(mount.Source, `"'`), folder)
+	inside := path.Clean(result.SubstitutionContext.ContainerWorkspaceFolder)
+	target := path.Clean(strings.Trim(mount.Target, `"'`))
+	return mount.Type == "bind" && samePath(strings.Trim(mount.Source, `"'`), folder) &&
+		(inside == target || strings.HasPrefix(inside, target+"/"))
+}
+
+func containsPath(folder, candidate string) bool {
+	resolved, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return false
+	}
+	for !samePath(resolved, folder) {
+		parent := filepath.Dir(resolved)
+		if parent == resolved {
+			return false
+		}
+		resolved = parent
+	}
+	return true
 }
 
 func (o CleanOptions) inUse(ctx context.Context, entry *provider.Workspace) (string, error) {
