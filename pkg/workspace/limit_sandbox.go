@@ -66,12 +66,7 @@ func confinableRuntime(
 	if info.Agent.IsDockerDriver() || info.Agent.Local != config.BoolTrue {
 		return nil, nil //nolint:nilnil // not a sandbox
 	}
-	info.Origin, err = agent.GetAgentWorkspaceDir(
-		info.Agent.DataPath, info.Workspace.Context, info.Workspace.ID)
-	if err != nil {
-		return nil, err
-	}
-	bundle, err := drivercreate.New(ctx, info)
+	bundle, err := agentDrivers(ctx, info)
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +75,19 @@ func confinableRuntime(
 		return nil, nil //nolint:nilnil // the runtime cannot limit it
 	}
 	return runtime, nil
+}
+
+func agentDrivers(
+	ctx context.Context,
+	info *provider.AgentWorkspaceInfo,
+) (*drivercreate.Bundle, error) {
+	origin, err := agent.GetAgentWorkspaceDir(
+		info.Agent.DataPath, info.Workspace.Context, info.Workspace.ID)
+	if err != nil {
+		return nil, err
+	}
+	info.Origin = origin
+	return drivercreate.New(ctx, info)
 }
 
 func limitProxy(contextName, workspaceID, uid string) (vm.Host, error) {
