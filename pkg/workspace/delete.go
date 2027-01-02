@@ -167,7 +167,11 @@ func keysLeftBehind(limits *netlimit.State) string {
 	if !limits.Remote {
 		return ""
 	}
-	return " (it may still be on the other machine with your keys)"
+	return fmt.Sprintf(
+		" (it may still be on the other machine with your keys; remove container %s and network %s there)",
+		limits.Sidecar(),
+		limits.Network(),
+	)
 }
 
 func loadDeleteClient(
