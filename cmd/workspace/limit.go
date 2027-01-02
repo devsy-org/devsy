@@ -205,6 +205,10 @@ func (cmd *LimitCmd) apply(ctx context.Context, target limitTarget) error {
 		return errors.New("a Compose project on another machine cannot be limited yet")
 	}
 	state.Docker, state.Remote = found.DockerPath, found.Remote
+	if state.Remote && len(state.Keys) > 0 {
+		log.Warnf("your API keys are copied to the machine that runs %s; "+
+			"whoever controls Docker there can read them", target.client.Workspace())
+	}
 	request := netlimit.Request{
 		State: state, Container: found.Container, Image: image, Routes: routes,
 	}
