@@ -501,6 +501,12 @@ func (d *dockerDriver) RunImageDevContainer(
 	return d.UpdateContainerUserUID(ctx, params.WorkspaceID, params.ParsedConfig, writer)
 }
 
+var _ driver.ImagePrefetcher = (*dockerDriver)(nil)
+
+func (d *dockerDriver) PrefetchImage(ctx context.Context, image, platform string) error {
+	return d.EnsureImage(ctx, &driver.RunOptions{Image: image, Platform: platform})
+}
+
 var (
 	imageInspectPollInterval    = 500 * time.Millisecond
 	imageInspectPollMaxAttempts = 20
