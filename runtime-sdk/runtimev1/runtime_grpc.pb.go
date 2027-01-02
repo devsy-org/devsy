@@ -31,6 +31,8 @@ const (
 	RuntimeDriver_Start_FullMethodName                 = "/devsy.runtime.v1.RuntimeDriver/Start"
 	RuntimeDriver_Stop_FullMethodName                  = "/devsy.runtime.v1.RuntimeDriver/Stop"
 	RuntimeDriver_Delete_FullMethodName                = "/devsy.runtime.v1.RuntimeDriver/Delete"
+	RuntimeDriver_Confine_FullMethodName               = "/devsy.runtime.v1.RuntimeDriver/Confine"
+	RuntimeDriver_Release_FullMethodName               = "/devsy.runtime.v1.RuntimeDriver/Release"
 	RuntimeDriver_Exec_FullMethodName                  = "/devsy.runtime.v1.RuntimeDriver/Exec"
 	RuntimeDriver_Logs_FullMethodName                  = "/devsy.runtime.v1.RuntimeDriver/Logs"
 )
@@ -51,6 +53,11 @@ type RuntimeDriverClient interface {
 	Start(ctx context.Context, in *StartRequest, opts ...grpc.CallOption) (*StartResponse, error)
 	Stop(ctx context.Context, in *StopRequest, opts ...grpc.CallOption) (*StopResponse, error)
 	Delete(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*DeleteResponse, error)
+	// Leave a workspace with no network except one vsock port that reaches a
+	// Unix socket on the host (API 1.4). Running processes restart.
+	Confine(ctx context.Context, in *ConfineRequest, opts ...grpc.CallOption) (*ConfineResponse, error)
+	// Give a confined workspace its normal network again (API 1.4).
+	Release(ctx context.Context, in *ReleaseRequest, opts ...grpc.CallOption) (*ReleaseResponse, error)
 	Exec(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ExecClientMessage, ExecServerMessage], error)
 	Logs(ctx context.Context, in *LogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OutputChunk], error)
 }
@@ -163,6 +170,26 @@ func (c *runtimeDriverClient) Delete(ctx context.Context, in *DeleteRequest, opt
 	return out, nil
 }
 
+func (c *runtimeDriverClient) Confine(ctx context.Context, in *ConfineRequest, opts ...grpc.CallOption) (*ConfineResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ConfineResponse)
+	err := c.cc.Invoke(ctx, RuntimeDriver_Confine_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *runtimeDriverClient) Release(ctx context.Context, in *ReleaseRequest, opts ...grpc.CallOption) (*ReleaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReleaseResponse)
+	err := c.cc.Invoke(ctx, RuntimeDriver_Release_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *runtimeDriverClient) Exec(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ExecClientMessage, ExecServerMessage], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &RuntimeDriver_ServiceDesc.Streams[0], RuntimeDriver_Exec_FullMethodName, cOpts...)
@@ -211,6 +238,11 @@ type RuntimeDriverServer interface {
 	Start(context.Context, *StartRequest) (*StartResponse, error)
 	Stop(context.Context, *StopRequest) (*StopResponse, error)
 	Delete(context.Context, *DeleteRequest) (*DeleteResponse, error)
+	// Leave a workspace with no network except one vsock port that reaches a
+	// Unix socket on the host (API 1.4). Running processes restart.
+	Confine(context.Context, *ConfineRequest) (*ConfineResponse, error)
+	// Give a confined workspace its normal network again (API 1.4).
+	Release(context.Context, *ReleaseRequest) (*ReleaseResponse, error)
 	Exec(grpc.BidiStreamingServer[ExecClientMessage, ExecServerMessage]) error
 	Logs(*LogsRequest, grpc.ServerStreamingServer[OutputChunk]) error
 	mustEmbedUnimplementedRuntimeDriverServer()
@@ -252,6 +284,12 @@ func (UnimplementedRuntimeDriverServer) Stop(context.Context, *StopRequest) (*St
 }
 func (UnimplementedRuntimeDriverServer) Delete(context.Context, *DeleteRequest) (*DeleteResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Delete not implemented")
+}
+func (UnimplementedRuntimeDriverServer) Confine(context.Context, *ConfineRequest) (*ConfineResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Confine not implemented")
+}
+func (UnimplementedRuntimeDriverServer) Release(context.Context, *ReleaseRequest) (*ReleaseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Release not implemented")
 }
 func (UnimplementedRuntimeDriverServer) Exec(grpc.BidiStreamingServer[ExecClientMessage, ExecServerMessage]) error {
 	return status.Error(codes.Unimplemented, "method Exec not implemented")
@@ -460,6 +498,42 @@ func _RuntimeDriver_Delete_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RuntimeDriver_Confine_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ConfineRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeDriverServer).Confine(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeDriver_Confine_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeDriverServer).Confine(ctx, req.(*ConfineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RuntimeDriver_Release_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReleaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuntimeDriverServer).Release(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuntimeDriver_Release_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuntimeDriverServer).Release(ctx, req.(*ReleaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RuntimeDriver_Exec_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(RuntimeDriverServer).Exec(&grpc.GenericServerStream[ExecClientMessage, ExecServerMessage]{ServerStream: stream})
 }
@@ -524,6 +598,14 @@ var RuntimeDriver_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Delete",
 			Handler:    _RuntimeDriver_Delete_Handler,
+		},
+		{
+			MethodName: "Confine",
+			Handler:    _RuntimeDriver_Confine_Handler,
+		},
+		{
+			MethodName: "Release",
+			Handler:    _RuntimeDriver_Release_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -21,6 +21,12 @@ service RuntimeDriver {
   rpc Stop(StopRequest) returns (StopResponse);
   rpc Delete(DeleteRequest) returns (DeleteResponse);
 
+  // Leave a workspace with no network except one vsock port that reaches a
+  // Unix socket on the host (API 1.4). Running processes restart.
+  rpc Confine(ConfineRequest) returns (ConfineResponse);
+  // Give a confined workspace its normal network again (API 1.4).
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);
+
   rpc Exec(stream ExecClientMessage) returns (stream ExecServerMessage);
 
   rpc Logs(LogsRequest) returns (stream OutputChunk);
@@ -61,6 +67,8 @@ message Capabilities {
 
   // Validate an existing workspace's creation-time contract without mutation.
   bool reuse_preflight = 8;
+
+  bool confine = 9;
 }
 
 enum MountType {
@@ -294,3 +302,19 @@ enum RuntimeErrorCode {
 }
 
 message RunImageResponse {}
+
+message ConfineRequest {
+  string workspace_id = 1;
+  // Absolute path of a Unix socket that is already listening on the host.
+  string host_socket = 2;
+  // Vsock port the guest connects to on the host.
+  uint32 port = 3;
+}
+
+message ConfineResponse {}
+
+message ReleaseRequest {
+  string workspace_id = 1;
+}
+
+message ReleaseResponse {}

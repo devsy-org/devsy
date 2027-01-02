@@ -62,6 +62,7 @@ func Run(t *testing.T, options Options) {
 		{"discovery", discovery},
 		{"lifecycle", lifecycle},
 		{"reuse-preflight", reusePreflight},
+		{"confine", confine},
 		{"recreate-on-run", recreateOnRun},
 		{"binary-echo", binaryEcho},
 		{"empty-stdin", emptyInput},

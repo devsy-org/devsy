@@ -18,7 +18,7 @@ Hosts configure `plugin.Handshake()`, `plugin.ProtocolVersion`, and `plugin.Clie
 
 `Exec` frames carry stdout and stderr bytes, followed by one exit frame. Reject output after exit. See [Exec conformance](conformance/exec.go) for chunk limits and exit rules. Cancel commands and release resources; send diagnostics to stderr.
 
-API 1.1: `remote_user` owns workspaces; `user` selects the process user. API 1.2: `ReusePreflight` requires `reuse_preflight`. API 1.3: `RECREATE_MODE_ON_RUN` requires `InfoRequest.supports_recreate_on_run`. Only `RunImageRequest.allow_recreate=true` authorizes replacement; validate before removal. Otherwise duplicates return `AlreadyExists` without mutation.
+API 1.1: `remote_user` owns workspaces; `user` selects the process user. API 1.2: `ReusePreflight` requires `reuse_preflight`. API 1.3: `RECREATE_MODE_ON_RUN` requires `InfoRequest.supports_recreate_on_run`. API 1.4: `Confine` and `Release` require `confine`; a confined workspace has no network except one vsock port that reaches a host Unix socket. Only `RunImageRequest.allow_recreate=true` authorizes replacement; validate before removal. Otherwise duplicates return `AlreadyExists` without mutation.
 
 [runtime.proto](proto/devsy/runtime/v1/runtime.proto) specifies RPCs.
 

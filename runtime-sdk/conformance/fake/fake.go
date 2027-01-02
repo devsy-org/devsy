@@ -99,6 +99,7 @@ func (d *Driver) Info(
 			MountTypes:            slices.Clone(d.config.MountTypes),
 			RecreateMode:          runtimev1.RecreateMode_RECREATE_MODE_STOP,
 			ProvisioningPreflight: true, Logs: true, ReusePreflight: true,
+			Confine: true,
 		},
 	}
 	if d.config.RecreateOnRun {
