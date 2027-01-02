@@ -116,8 +116,10 @@ func (h *host) receive(conn net.Conn) {
 		case kind == frameData:
 			_, _ = h.pty.Write(payload)
 		case kind == frameSize && len(payload) == sizeBytes:
-			applySize(parseSize(payload))
-			applySize = h.resize
+			if h.owns(conn) {
+				applySize(parseSize(payload))
+				applySize = h.resize
+			}
 		}
 	}
 	h.mu.Lock()
@@ -125,6 +127,12 @@ func (h *host) receive(conn net.Conn) {
 	if h.client == conn {
 		h.drop()
 	}
+}
+
+func (h *host) owns(conn net.Conn) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.client == conn
 }
 
 func parseSize(payload []byte) pty.Winsize {

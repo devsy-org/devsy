@@ -27,6 +27,7 @@ func AddWorkspaceCommands(workspaceCmd *cobra.Command, globalFlags *flags.Global
 func AddInternalCommands(internalCmd *cobra.Command, globalFlags *flags.GlobalFlags) {
 	internalCmd.AddCommand(NewGHCmd())
 	internalCmd.AddCommand(NewGHBackendCmd())
+	internalCmd.AddCommand(NewTerminalCmd())
 
 	preRun := PreRunE(globalFlags)
 	for _, c := range []*cobra.Command{
@@ -39,7 +40,6 @@ func AddInternalCommands(internalCmd *cobra.Command, globalFlags *flags.GlobalFl
 		NewWidenSharedFileCmd(globalFlags),
 		NewInstallGHWrapperCmd(),
 		NewAgentTaskCmd(),
-		NewTerminalCmd(),
 	} {
 		c.PersistentPreRunE = preRun
 		internalCmd.AddCommand(c)
