@@ -73,7 +73,8 @@ func (cmd *UpCmd) registerBuildFlags(upCmd *cobra.Command) {
 			"Default for updateRemoteUserUID when unset in the config (on, off)"),
 		flags.Value(&cmd.GitWorktreeAccess, names.GitWorktreeAccess,
 			"What the container may write in a linked worktree's repository: "+
-				"limited (commits, default), full (all but config and hooks) or none (do not mount it)"),
+				"limited (commits, default; lowers risk, no guarantee), full (all but config and hooks) "+
+				"or none (no mount, use for untrusted code)"),
 		flags.Bool(&cmd.FrozenLockfile, names.FrozenLockfile, false,
 			"Fail if devcontainer-lock.json is missing or does not match the resolved features "+
 				"instead of writing it"),

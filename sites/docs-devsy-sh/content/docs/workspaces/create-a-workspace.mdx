@@ -113,6 +113,8 @@ Docker and Podman on Linux and macOS support this. Devsy doesn't mount the repos
 
 Git runs programs named in a repository's configuration and hooks. A container that can change them can run commands on your machine the next time you use Git there. Choose how much the container may write with `--git-worktree-access`. It applies when the container is created, so pass it again with `--recreate`:
 
+`limited` reduces the risk. It doesn't guarantee that a program in the container can't affect your machine. To run code you don't trust, use `none`, or a separate clone made with `git clone --no-hardlinks` that you don't run Git in on your machine.
+
 | Value | The container can write | What to expect |
 | --- | --- | --- |
 | `limited` (default) | Commits, branches, tags and this worktree's index | Git prints an `error:` line on many commands and can't delete branches |
@@ -135,7 +137,7 @@ Git also decides which configuration to read from other files in that directory,
 devsy workspace up ./my-feature --git-worktree-access full
 ```
 
-In both modes, Git on your machine still reads and writes files that the container can change. A program in the container can replace a reflog or a commit message file with a symbolic link, and your next Git command then writes through it to another file on your machine. An ordinary repository in a dev container has the same exposure. Use `none` for a container you don't trust at all.
+In both modes, Git on your machine still reads and writes files that the container can change. A program in the container can replace a reflog or a commit message file with a symbolic link, and your next Git command then writes through it to another file on your machine. An ordinary repository in a dev container has the same exposure. For code you don't trust, use `none` or a separate clone, as described above.
 
 Delete the workspace before you run `git worktree remove`. Devsy creates an empty `modules` folder for the worktree so that the container can't plant submodule hooks there, and removes it when you delete the workspace. Until then Git refuses to remove the worktree without `--force`.
 
