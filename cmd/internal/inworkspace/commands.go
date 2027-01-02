@@ -39,6 +39,7 @@ func AddInternalCommands(internalCmd *cobra.Command, globalFlags *flags.GlobalFl
 		NewWidenSharedFileCmd(globalFlags),
 		NewInstallGHWrapperCmd(),
 		NewAgentTaskCmd(),
+		NewTerminalCmd(),
 	} {
 		c.PersistentPreRunE = preRun
 		internalCmd.AddCommand(c)

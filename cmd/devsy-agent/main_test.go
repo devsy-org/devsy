@@ -36,6 +36,7 @@ func TestWorkspaceCommandsAreRegistered(t *testing.T) {
 	for _, path := range [][]string{
 		{"container", "info"},
 		{cliruntime.InternalCommand, "ssh-server"},
+		{cliruntime.InternalCommand, "terminal"},
 		{cliruntime.InternalCommand, agentName, "container", "setup"},
 		{cliruntime.InternalCommand, agentName, workspaceName, "setup-gpg"},
 		{cliruntime.InternalCommand, agentName, workspaceName, "install-dotfiles"},
