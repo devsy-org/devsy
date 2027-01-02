@@ -12,6 +12,7 @@ import (
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	shellquote "github.com/kballard/go-shellquote"
@@ -61,6 +62,10 @@ func Clean(ctx context.Context, options CleanOptions) ([]Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	everywhere, err := everyContext(options.DevsyConfig)
+	if err != nil {
+		return nil, err
+	}
 	results := []Result{}
 	var failures []error
 	for _, entry := range all {
@@ -72,7 +77,7 @@ func Clean(ctx context.Context, options CleanOptions) ([]Result, error) {
 			Branch:    entry.Worktree.Branch,
 			Folder:    entry.Worktree.Path,
 		}
-		done, err := options.clean(ctx, entry, all)
+		done, err := options.clean(ctx, entry, everywhere)
 		result.Result, result.Detail = done.result, done.detail
 		if err != nil {
 			result.Result, result.Detail = Failed, err.Error()
@@ -86,8 +91,21 @@ func Clean(ctx context.Context, options CleanOptions) ([]Result, error) {
 	return results, errors.Join(failures...)
 }
 
+func everyContext(devsyConfig *config.Config) ([]*provider.Workspace, error) {
+	var all []*provider.Workspace
+	for name := range devsyConfig.Contexts {
+		found, err := workspace.ListLocalWorkspaces(name, true)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, found...)
+	}
+	return all, nil
+}
+
 func removeCommand(entry *provider.Workspace) string {
-	return fmt.Sprintf("devsy workspace delete %s && git -C %s worktree remove %s",
+	return fmt.Sprintf("devsy --context %s workspace delete %s && git -C %s worktree remove %s",
+		shellquote.Join(entry.Context),
 		entry.ID,
 		shellquote.Join(entry.Worktree.Repository),
 		shellquote.Join(entry.Worktree.Path))
@@ -154,7 +172,8 @@ func unsafeFolder(entry *provider.Workspace, all []*provider.Workspace) string {
 		return "the workspace's folder is missing or is not the worktree"
 	}
 	if slices.ContainsFunc(all, func(other *provider.Workspace) bool {
-		return other.ID != entry.ID && samePath(other.Source.LocalFolder, entry.Worktree.Path)
+		return (other.ID != entry.ID || other.Context != entry.Context) &&
+			samePath(other.Source.LocalFolder, entry.Worktree.Path)
 	}) {
 		return "another workspace uses the same folder"
 	}
@@ -195,10 +214,19 @@ func (o CleanOptions) inUse(ctx context.Context, entry *provider.Workspace) (str
 	case o.SkipRunning:
 		return "it is running", nil
 	}
-	if task := agentprobe.Working(ctx, agentprobe.Default(entry.Context), entry.ID); task != "" {
-		return "agent task " + task + " is working", nil
+	return agentTaskReason(ctx, agentprobe.Default(entry.Context), entry.ID), nil
+}
+
+func agentTaskReason(ctx context.Context, executor agentprobe.Executor, id string) string {
+	task, err := agentprobe.ActiveTask(ctx, executor, id)
+	switch {
+	case err != nil:
+		log.Debugf("check agent tasks in %s: %v", id, err)
+		return "its agent tasks could not be checked"
+	case task != "":
+		return "agent task " + task + " is working"
 	}
-	return "", nil
+	return ""
 }
 
 func (o CleanOptions) remove(ctx context.Context, entry *provider.Workspace) (outcome, error) {
@@ -218,7 +246,7 @@ func (o CleanOptions) remove(ctx context.Context, entry *provider.Workspace) (ou
 			if current.UID != entry.UID || !state.Merged || state.Kept != "" {
 				return errNoLongerClean
 			}
-			return nil
+			return o.stillStopped(ctx, entry)
 		},
 	})
 	if errors.Is(err, errNoLongerClean) {
@@ -228,6 +256,26 @@ func (o CleanOptions) remove(ctx context.Context, entry *provider.Workspace) (ou
 		return outcome{}, err
 	}
 	return o.removeFolder(ctx, worktreeOf(entry))
+}
+
+func (o CleanOptions) stillStopped(ctx context.Context, entry *provider.Workspace) error {
+	if !o.SkipRunning {
+		return nil
+	}
+	client, err := workspace.Get(ctx, workspace.GetOptions{
+		DevsyConfig: o.DevsyConfig, Args: []string{entry.ID}, Owner: o.Owner,
+	})
+	if err != nil {
+		return err
+	}
+	status, err := client.Status(ctx, client2.StatusOptions{ContainerStatus: true})
+	if err != nil {
+		return err
+	}
+	if status == client2.StatusRunning || status == client2.StatusBusy {
+		return errNoLongerClean
+	}
+	return nil
 }
 
 func (o CleanOptions) removeFolder(ctx context.Context, worktree Worktree) (outcome, error) {
@@ -244,7 +292,10 @@ func (o CleanOptions) removeFolder(ctx context.Context, worktree Worktree) (outc
 		return folderKept, nil
 	}
 	if err := Remove(ctx, worktree); err != nil {
-		return outcome{}, fmt.Errorf("the workspace is removed but its folder is not: %w", err)
+		return outcome{}, fmt.Errorf(
+			"the workspace is removed, but cleaning up its folder failed: %w",
+			err,
+		)
 	}
 	done := outcome{result: Removed}
 	if state.Ignored != "" {

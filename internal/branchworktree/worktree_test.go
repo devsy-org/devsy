@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/git"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -188,6 +189,7 @@ func (s *WorktreeSuite) TestIgnoredFilesAreReported() {
 
 func (s *WorktreeSuite) git(dir string, args ...string) {
 	command := exec.Command("git", append([]string{"-C", dir}, args...)...) //nolint:gosec // test
+	command.Env = git.WithoutLocationEnv(os.Environ())
 	output, err := command.CombinedOutput()
 	s.Require().NoError(err, string(output))
 }

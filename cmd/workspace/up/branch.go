@@ -14,6 +14,7 @@ import (
 	"github.com/devsy-org/devsy/internal/file"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/trust"
+	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
@@ -141,12 +142,24 @@ func (cmd *UpCmd) nameBranchWorkspace(
 	for _, entry := range all {
 		if entry.ID == cmd.ID &&
 			!branchworktree.SameFolder(entry.Source.LocalFolder, worktree.Path) {
-			return fmt.Errorf(
-				"workspace %s already exists for something else; choose a name with %s",
-				cmd.ID,
-				names.Flag(names.ID),
-			)
+			return takenWorkspaceError(cmd.ID)
 		}
+	}
+	return nil
+}
+
+func takenWorkspaceError(id string) error {
+	return fmt.Errorf("workspace %s already exists for something else; choose a name with %s",
+		id, names.Flag(names.ID))
+}
+
+func (cmd *UpCmd) checkBranchWorkspace(client client2.BaseWorkspaceClient) error {
+	if cmd.worktree == nil {
+		return nil
+	}
+	found := client.WorkspaceConfig()
+	if !branchworktree.SameFolder(found.Source.LocalFolder, cmd.worktree.Path) {
+		return takenWorkspaceError(found.ID)
 	}
 	return nil
 }

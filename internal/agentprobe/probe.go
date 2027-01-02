@@ -3,6 +3,8 @@ package agentprobe
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -31,9 +33,16 @@ func Default(contextName string) Executor {
 	}
 }
 
+var errNoExecutor = errors.New("no way to reach the workspace")
+
 func Working(ctx context.Context, workspaces Executor, workspace string) string {
+	task, _ := ActiveTask(ctx, workspaces, workspace)
+	return task
+}
+
+func ActiveTask(ctx context.Context, workspaces Executor, workspace string) (string, error) {
 	if workspaces == nil {
-		return ""
+		return "", errNoExecutor
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -45,12 +54,12 @@ func Working(ctx context.Context, workspaces Executor, workspace string) string 
 	})
 	reply, err := agenttask.ReadReply(stdout.Bytes())
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("read agent task status: %w", err)
 	}
 	for _, task := range reply.Tasks {
 		if task.Active() {
-			return task.Name
+			return task.Name, nil
 		}
 	}
-	return ""
+	return "", nil
 }

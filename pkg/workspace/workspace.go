@@ -183,12 +183,18 @@ func applyDevContainerFields(workspace *providerpkg.Workspace, params ResolvePar
 		workspace.DevContainerFeatures = params.DevContainerFeatures
 		changed = true
 	}
-	if params.Worktree != nil &&
+	if params.Worktree != nil && sameFolder(workspace.Source.LocalFolder, params.Worktree.Path) &&
 		(workspace.Worktree == nil || workspace.Worktree.Branch != params.Worktree.Branch) {
 		workspace.Worktree = params.Worktree
 		changed = true
 	}
 	return changed
+}
+
+func sameFolder(a, b string) bool {
+	first, firstErr := os.Stat(a)
+	second, secondErr := os.Stat(b)
+	return a == b || firstErr == nil && secondErr == nil && os.SameFile(first, second)
 }
 
 func applyDevContainerSelection(workspace *providerpkg.Workspace, params ResolveParams) bool {

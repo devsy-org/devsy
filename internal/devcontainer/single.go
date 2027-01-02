@@ -177,7 +177,7 @@ func (r *runner) resolveContainer(
 
 	substitutionContext := params.substitutionContext
 	actual := workspaceMountDestination(
-		containerDetails, substitutionContext.ContainerWorkspaceFolder,
+		containerDetails, substitutionContext.ContainerWorkspaceFolder, r.localWorkspaceFolder,
 	)
 	if actual != substitutionContext.ContainerWorkspaceFolder {
 		log.Debugf(
@@ -964,21 +964,35 @@ const (
 // actual container mount path over the recomputed one after a rename.
 func workspaceMountDestination(
 	containerDetails *config.ContainerDetails,
-	computed string,
+	computed, localFolder string,
 ) string {
-	var candidates []string
+	candidates := workspaceBinds(containerDetails)
+	destinations := make([]string, 0, len(candidates))
+	for _, mount := range candidates {
+		destinations = append(destinations, mount.Destination)
+	}
+	if len(destinations) == 0 || slices.Contains(destinations, computed) {
+		return computed
+	}
+	for _, mount := range candidates {
+		if mount.Source == localFolder {
+			return mount.Destination
+		}
+	}
+	return slices.MinFunc(destinations, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
+	})
+}
+
+func workspaceBinds(containerDetails *config.ContainerDetails) []config.ContainerMount {
+	var binds []config.ContainerMount
 	for _, mount := range containerDetails.Mounts {
 		if mount.Type == mountTypeBind && strings.HasPrefix(mount.Destination, workspacesPrefix) &&
 			path.Base(mount.Destination) != gitPointerName {
-			candidates = append(candidates, mount.Destination)
+			binds = append(binds, mount)
 		}
 	}
-	if len(candidates) == 0 || slices.Contains(candidates, computed) {
-		return computed
-	}
-	return slices.MinFunc(candidates, func(a, b string) int {
-		return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
-	})
+	return binds
 }
 
 func (r *runner) buildRunOptionsForDelivery(

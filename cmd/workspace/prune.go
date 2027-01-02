@@ -154,7 +154,8 @@ func (cmd *PruneCmd) runMerged(ctx context.Context, out io.Writer, mode string) 
 }
 
 func printRemoveCommands(out io.Writer, results []branchworktree.Result) error {
-	heading := "\nTo remove a kept workspace yourself, once you don't need its work:\n"
+	heading := "\nTo remove a kept workspace yourself, once you don't need its work. Git refuses " +
+		"a folder with uncommitted changes unless you add --force, which deletes them:\n"
 	for _, result := range results {
 		if result.Remove == "" {
 			continue
