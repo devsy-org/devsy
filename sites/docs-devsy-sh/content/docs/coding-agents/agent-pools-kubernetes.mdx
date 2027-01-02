@@ -1,0 +1,128 @@
+---
+title: "Agent pools on Kubernetes"
+sidebar_label: "Pools on Kubernetes"
+---
+
+Run an [agent pool](./agent-pools.mdx) inside a Kubernetes cluster. A controller
+in your cluster starts each job in its own pods, and you send jobs to it through
+the Kubernetes API.
+
+<Callout type="warn" title="Experimental">
+This first version needs Devsy 1.46.0 or later. It has been tested on a local cluster only, not on a cloud provider's cluster. Commands, the pool file and the chart can change between releases.
+</Callout>
+
+## How a job is isolated
+
+Each job gets two pods. The proxy pod enforces `spec.egress` and holds the
+keys. The job pod has no DNS and no service account token, drops all Linux
+capabilities, and a NetworkPolicy lets it reach nothing but its own proxy.
+
+The cluster's network plugin must enforce NetworkPolicy. Before each job the
+pool starts a test pod and tries to get out. If anything gets through, the job
+is refused. Calico enforces policies; some default plugins accept them and do
+nothing.
+
+## Requirements
+
+- A cluster with a network plugin that enforces NetworkPolicy, and a namespace
+  used only by this pool.
+- `kubectl` and `helm`.
+- A private image registry the cluster can pull from. The workspace image holds
+  your source code.
+- A Linux machine with Docker and `git` to build the images, with the same CPU
+  architecture as the cluster.
+
+## Build and push the images
+
+Write a [pool file](./agent-pools.mdx#write-a-pool-file), then on the build
+machine:
+
+```sh
+devsy pool build -f pool.yaml --push registry.example.com/team/my-agents
+```
+
+The command prints a `provider` block. Replace `spec.provider` in your pool file
+with it. Run it again to pick up new commits, and then update only the fields it
+prints, so that `pullSecret` or `runtimeClassName` stay in place.
+
+| Option | Meaning |
+|---|---|
+| `image`, `sidecarImage`, `controllerImage` | The pushed images. |
+| `workspaceFolder`, `commit` | Where the checkout is in the image, and its commit. |
+| `pullSecret` | An image pull secret in the pool's namespace. |
+| `runtimeClassName` | A runtime class for job pods, such as gVisor or Kata Containers. |
+
+## Install the controller
+
+Put the pool file under `pool:` in a values file, then install the chart from a
+checkout of the Devsy repository:
+
+```yaml
+pool:
+  apiVersion: devsy.sh/v1alpha1
+  kind: Pool
+  # the rest of your pool.yaml
+```
+
+```sh
+kubectl create namespace agents
+helm install my-agents ./charts/devsy-pool -n agents -f values.yaml
+```
+
+Run `helm upgrade` with the same arguments after you change the pool file. An
+upgrade restarts the controller, which interrupts running jobs.
+
+## Send jobs
+
+Run the usual pool commands inside the controller:
+
+```sh
+echo "fix the failing test" |
+  kubectl exec -i -n agents deploy/my-agents -- \
+  /devsy pool run my-agents --agent claude --prompt-file -
+```
+
+`pool list`, `status`, `wait`, `cancel` and `logs` work the same way, and so does
+`--detach`. A file written with `--patch` stays in the controller, so write it
+under `/tmp` and read it back:
+
+```sh
+kubectl exec -n agents deploy/my-agents -- \
+  /devsy pool run my-agents --agent test --patch /tmp/changes.patch
+kubectl exec -n agents deploy/my-agents -- cat /tmp/changes.patch > changes.patch
+```
+
+Anyone who can `exec` into the controller can run jobs and use the pool's keys.
+Limit that with Kubernetes RBAC.
+
+## Give an agent an API key
+
+Create a Secret and name it in the values file:
+
+```sh
+kubectl create secret generic pool-keys -n agents --from-file=ANTHROPIC_API_KEY=key.txt
+```
+
+```yaml
+credentialsSecret: pool-keys
+pool:
+  spec:
+    credentials:
+      - name: anthropic
+        mode: inject
+        secret: local:local/ANTHROPIC_API_KEY
+        route:
+          name: anthropic
+          upstream: https://api.anthropic.com
+          header: x-api-key
+```
+
+The last part of `secret` is the key's name in the Secret. Routes work as they
+do [on Docker](./agent-pools.mdx#give-an-agent-an-api-key).
+
+## Differences from a Docker pool
+
+- Jobs cannot reach private network addresses, even with a `cidr` rule.
+- `spec.workspace.limits` sets CPU and memory. The process limit is not applied;
+  set it on the kubelet if you need one.
+- The controller is a single replica and keeps records on its volume.

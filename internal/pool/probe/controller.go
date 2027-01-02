@@ -26,7 +26,10 @@ var ErrProxyAddress = errors.New("--proxy must be a private IP address with a no
 var ErrRefused = errors.New("egress probe exec refused")
 
 // Host describes an exception to enforcement verification. The zero value can verify.
-type Host struct{ Unverifiable bool }
+type Host struct {
+	Unverifiable bool
+	Isolated     bool
+}
 
 type Verdict struct {
 	Status       string
@@ -79,6 +82,13 @@ func Request(binaryPath string, proxy netip.AddrPort) (provider.ExecRequest, err
 	return req, provider.CheckExec(req)
 }
 
+func (h Host) checkName(i int) string {
+	if h.Isolated && checkNames[i] == DNSEmbedded {
+		return ProxyClosed
+	}
+	return checkNames[i]
+}
+
 // Judge fails closed even if called with a report that did not go through Parse.
 func Judge(report Report, host Host) Verdict {
 	if !report.valid() {
@@ -90,10 +100,10 @@ func Judge(report Report, host Host) Verdict {
 	}
 	for i, check := range report.Checks {
 		expected := Blocked
-		if i < 2 {
+		if check.Name == ProxyTCP || check.Name == DNSEmbedded {
 			expected = Reached
 		}
-		if check.Result != expected {
+		if check.Name != host.checkName(i) || check.Result != expected {
 			verdict.Status = Failed
 			verdict.FailedChecks = append(verdict.FailedChecks, check.Name)
 		}

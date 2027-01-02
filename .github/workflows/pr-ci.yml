@@ -53,6 +53,7 @@ jobs:
       gh_credentials: ${{ steps.components.outputs.gh_credentials != 'false' }}
       provider_update: ${{ steps.components.outputs.provider_update != 'false' }}
       pool_docker: ${{ steps.components.outputs.pool_docker != 'false' }}
+      pool_kubernetes: ${{ steps.components.outputs.pool_kubernetes != 'false' }}
       shared_logging: ${{ steps.components.outputs.shared_logging != 'false' }}
       sdk: ${{ steps.components.outputs.sdk != 'false' }}
       signals: ${{ steps.components.outputs.signals != 'false' }}
@@ -768,6 +769,26 @@ jobs:
       - name: Verify DNS packet capture
         if: always()
         run: go run ./hack/ci pool-dns verify
+
+  pool-kubernetes:
+    name: Pool on Kubernetes
+    needs: [changes]
+    if: needs.changes.outputs.pool_kubernetes == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DEVSY_POOL_CLUSTER: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Install kind
+        run: go install sigs.k8s.io/kind@v0.32.0
+      - name: Run a pool on a cluster that enforces network policy
+        run: go test ./internal/pool/provider/kube -run TestPoolOnACluster -count=1 -timeout 25m -v
 
   provider-update-windows:
     name: Provider Update Tests (windows-latest)
@@ -1600,6 +1621,7 @@ jobs:
       - mask-scan
       - unit-tests
       - pool-docker
+      - pool-kubernetes
       - github-credential-host-tests
       - provider-update-windows
       - licenses

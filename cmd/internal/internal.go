@@ -19,6 +19,7 @@ func NewInternalCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd.AddCommand(NewRuntimeSupervisorCmd())
 	cmd.AddCommand(NewEgressProxyCmd())
 	cmd.AddCommand(NewEgressProbeCmd())
+	cmd.AddCommand(NewPoolEventsRelayCmd())
 	cmd.AddCommand(NewProviderShellCmd())
 	cmd.AddCommand(NewDaemonLocalCmd(globalFlags))
 	cmd.AddCommand(NewLogsDaemonCmd(globalFlags))

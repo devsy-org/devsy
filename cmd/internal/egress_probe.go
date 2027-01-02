@@ -22,6 +22,7 @@ func NewEgressProbeCmd() *cobra.Command {
 
 func newEgressProbeCmd(run func(context.Context, probe.Config) probe.Report) *cobra.Command {
 	var proxy string
+	var isolated bool
 	cmd := &cobra.Command{
 		Use:               probe.CommandName,
 		Short:             "Check pool workspace egress",
@@ -37,11 +38,12 @@ func newEgressProbeCmd(run func(context.Context, probe.Config) probe.Report) *co
 				return ErrEgressProbeArgs
 			}
 			return json.NewEncoder(cmd.OutOrStdout()).
-				Encode(run(cmd.Context(), probe.Config{Proxy: addr}))
+				Encode(run(cmd.Context(), probe.Config{Proxy: addr, Isolated: isolated}))
 		},
 	}
 	cmd.SetFlagErrorFunc(func(*cobra.Command, error) error { return ErrEgressProbeArgs })
 	cmd.Flags().StringVar(&proxy, "proxy", "", "private sidecar proxy address")
+	cmd.Flags().BoolVar(&isolated, "isolated", false, "check a closed sidecar port, not Docker DNS")
 	return cmd
 }
 

@@ -1,0 +1,102 @@
+{{- $pool := required "set pool to the contents of your pool.yaml" .Values.pool }}
+{{- if .Values.credentialsSecret }}
+{{- $pool = mergeOverwrite (deepCopy $pool) (dict "spec" (dict "provider" (dict "options" (dict "secretsDir" "/etc/devsy-pool-secrets")))) }}
+{{- end }}
+{{- $image := .Values.image | default $pool.spec.provider.options.controllerImage }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+data:
+  pool.yaml: |
+    {{- toYaml $pool | nindent 4 }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.storage.className }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        checksum/pool: {{ toYaml $pool | sha256sum }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      enableServiceLinks: false
+      {{- with $pool.spec.provider.options.pullSecret }}
+      imagePullSecrets:
+        - name: {{ . }}
+      {{- end }}
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: controller
+          image: {{ $image | quote }}
+          command: ["/devsy", "pool", "up"]
+          workingDir: /etc/devsy-pool-file
+          env:
+            - name: HOME
+              value: /data
+            - name: DEVSY_DISABLE_TELEMETRY
+              value: "true"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: pool
+              mountPath: /etc/devsy-pool-file
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.credentialsSecret }}
+            - name: credentials
+              mountPath: /etc/devsy-pool-secrets
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: pool
+          configMap:
+            name: {{ .Release.Name }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.credentialsSecret }}
+        - name: credentials
+          secret:
+            secretName: {{ .Values.credentialsSecret }}
+        {{- end }}

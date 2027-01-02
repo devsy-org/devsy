@@ -51,8 +51,8 @@ type Config struct {
 // Run reconciles and serves a pool until ctx ends. Run requires the caller to
 // have checked that the host can enforce egress.
 func Run(ctx context.Context, cfg Config) (err error) {
-	if cfg.Pool == nil || cfg.Pool.Spec.Provider.Name != "docker" {
-		return errors.New("pool up requires the docker provider")
+	if !supported(cfg) {
+		return errors.New("pool up requires the docker or kubernetes provider")
 	}
 	name := cfg.Pool.Metadata.Name
 	layout, err := session.NewLayout(cfg.Root, name)
@@ -77,6 +77,20 @@ func Run(ctx context.Context, cfg Config) (err error) {
 	return serve(ctx, runtimeConfig{cfg, lock, store, writer, layout.SocketPath()})
 }
 
+func supported(cfg Config) bool {
+	if cfg.Pool == nil {
+		return false
+	}
+	switch cfg.Pool.Spec.Provider.Name {
+	case "docker":
+		return true
+	case "kubernetes":
+		return cfg.NewBackend != nil
+	default:
+		return false
+	}
+}
+
 type runtimeConfig struct {
 	Config
 	lock   *session.Lock
@@ -97,6 +111,7 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	eng, err := engine.New(engine.Config{
 		Pool: cfg.lock.Pool(), Store: cfg.store, Audit: cfg.writer,
 		Provider: backend, Channels: channels, SpawnSpec: cfg.SpawnSpec,
+		ProviderName: cfg.Pool.Spec.Provider.Name,
 		SpawnTimeout: lifecycle.SpawnTimeout.Duration,
 		IdleTimeout:  lifecycle.IdleTimeout.Duration,
 		TTL:          lifecycle.TTL.Duration,

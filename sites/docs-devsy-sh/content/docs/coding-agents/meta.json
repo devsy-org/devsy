@@ -9,6 +9,7 @@
     "deliver-a-goal",
     "land-agent-results",
     "agent-pools",
+    "agent-pools-kubernetes",
     "pool-file",
     "use-with-paseo",
     "use-with-orca"

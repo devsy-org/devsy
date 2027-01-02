@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/pool/provider"
@@ -424,14 +425,25 @@ func (e *Engine) startWorkspace(
 	if e.isStopping() {
 		return cur, ErrShuttingDown
 	}
-	if err := e.audit(envelope.AuditSessionReady, cur.ID, map[string]any{
-		attrkey.ProviderName:     "docker",
-		attrkey.ContainerImageID: spec.Image,
-		attrkey.DurationMS:       max(e.now().Sub(started).Milliseconds(), 0),
-	}); err != nil {
+	if err := e.audit(envelope.AuditSessionReady, cur.ID,
+		e.readyData(spec.Image, e.now().Sub(started))); err != nil {
 		return cur, err
 	}
 	return e.markRunBusy(cur, observe)
+}
+
+func (e *Engine) readyData(image string, took time.Duration) map[string]any {
+	data := map[string]any{
+		attrkey.ProviderName: e.providerName,
+		attrkey.DurationMS:   max(took.Milliseconds(), 0),
+	}
+	if _, digest, pinned := strings.Cut(image, "@"); pinned {
+		image = digest
+	}
+	if strings.HasPrefix(image, "sha256:") {
+		data[attrkey.ContainerImageID] = image
+	}
+	return data
 }
 
 func (e *Engine) startProvider(ctx context.Context, cur session.Session, spec provider.Spec) error {

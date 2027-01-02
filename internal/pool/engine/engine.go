@@ -25,6 +25,7 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"sync"
@@ -85,12 +86,13 @@ type Store interface {
 // The engine owns each opened channel until the provider confirms the
 // session's resources are gone.
 type Config struct {
-	Pool     string
-	Store    Store
-	Audit    Auditor
-	Provider provider.Provider
-	Now      func() time.Time
-	Channels ChannelOpener
+	Pool         string
+	Store        Store
+	Audit        Auditor
+	Provider     provider.Provider
+	ProviderName string
+	Now          func() time.Time
+	Channels     ChannelOpener
 	// SpawnSpec is the legacy Run fallback and bypasses preparation.
 	// Production callers must use RunWithSpec with a specbuild.Built.
 	SpawnSpec    func(session.Session) provider.Spec
@@ -112,6 +114,7 @@ type Engine struct {
 	store         Store
 	auditor       Auditor
 	provider      provider.Provider
+	providerName  string
 	now           func() time.Time
 	channels      ChannelOpener
 	openChannels  map[string]SessionChannel
@@ -145,6 +148,7 @@ func New(cfg Config) (*Engine, error) {
 	return &Engine{
 		pool: cfg.Pool, store: cfg.Store, auditor: cfg.Audit,
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
+		providerName:  cmp.Or(cfg.ProviderName, "docker"),
 		openChannels:  make(map[string]SessionChannel),
 		runOwners:     make(map[string]bool),
 		unlocked:      make(map[string]chan struct{}),

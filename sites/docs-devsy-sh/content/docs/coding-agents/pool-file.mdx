@@ -44,4 +44,4 @@ devsy pool validate -f pool.yaml
 
 The editor checks the shape of the file. Devsy also checks how fields work together. For example, a `jobTimeout` of `2h` is a duration, but Devsy rejects it if you set `ttl` to `1h`.
 
-Validation does not start a workspace or check the host. For `pool up`, use the Docker provider on Linux and `inject` credentials only. Keep keys out of the file. See [Agent pools](./agent-pools.mdx) for the host requirements and how to reference a stored key.
+Validation does not start a workspace or check the host. For `pool up`, use the Docker provider on Linux or the [Kubernetes provider](./agent-pools-kubernetes.mdx), and `inject` credentials only. Keep keys out of the file. See [Agent pools](./agent-pools.mdx) for the host requirements and how to reference a stored key.

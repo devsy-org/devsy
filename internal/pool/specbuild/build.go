@@ -58,6 +58,11 @@ type Built struct {
 	execPrefix []string
 }
 
+func Prebuilt(spec provider.Spec, execPrefix []string) Built {
+	spec.Egress = cloneEgress(spec.Egress)
+	return Built{spec: spec, execPrefix: slices.Clone(execPrefix)}
+}
+
 func (b Built) WorkspaceFolder() string { return b.spec.WorkspaceFolder }
 
 func (b Built) WithRoutes(routes []egress.Route) Built {
