@@ -63,7 +63,7 @@ Any Unix user in the same container can block idle stop through a live activity 
 
 ## Docker, Podman, and Apple
 
-The timeout is off when it is empty or `0`, when `shutdownAction` is `none`, or when `devsy workspace up` runs with `--disable-daemon`. The shortest timeout is 30 seconds, and Devsy uses 30 seconds for a smaller value. A new value applies from the next `devsy workspace up`. The timeout stays in effect when the container restarts without `up`. After a restart, the container stays up for at least 5 minutes unless something connects and disconnects first.
+The timeout is off when it is empty or `0`, when `shutdownAction` is `none`, or when `devsy workspace up` runs with `--disable-daemon`. The shortest timeout is 30 seconds, and Devsy uses 30 seconds for a smaller value. A new value passed to `devsy workspace up` applies from that run. The timeout stays in effect when the container restarts without `up`. After a restart, the container stays up for at least 5 minutes unless something connects and disconnects first.
 
 The timeout does not apply in these cases, and Devsy warns you during `up`:
 
@@ -75,7 +75,7 @@ A restart policy such as `--restart always` or `unless-stopped` in `runArgs` sta
 
 A container created before Devsy 1.45.0 needs one restart. Run `devsy workspace up`, then `devsy workspace stop`, then `devsy workspace up`.
 
-The Apple provider follows the same rules, but it has not been tested on a Mac with Apple `container`.
+The Apple provider follows the same rules.
 
 ## Kubernetes
 
