@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/machine"
@@ -18,6 +19,7 @@ import (
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/restricted"
+	"github.com/devsy-org/devsy/internal/terminal"
 	"github.com/devsy-org/devsy/internal/transport"
 	"github.com/devsy-org/devsy/internal/tunnel"
 	client2 "github.com/devsy-org/devsy/pkg/client"
@@ -75,6 +77,8 @@ type SSHCmd struct {
 	resume               *stdioResume
 
 	forwardingOnly bool
+	Session        string
+	forwards       *forwardAttempt
 	noActivity     bool
 
 	limited     bool
@@ -200,6 +204,13 @@ func (cmd *SSHCmd) registerEnvFlags(sshCmd *cobra.Command) {
 func (cmd *SSHCmd) registerSessionFlags(sshCmd *cobra.Command) {
 	cliflags.Add(
 		sshCmd,
+		cliflags.String(
+			&cmd.Session,
+			names.Session,
+			"",
+			"Open a named terminal that keeps running after you close it. "+
+				"Use the same name to come back.",
+		),
 		cliflags.String(
 			&cmd.Command,
 			names.Command,
@@ -376,7 +387,33 @@ func (cmd *SSHCmd) startProxyTunnel(
 	})
 }
 
+func (cmd *SSHCmd) remoteCommand(agent provider.ProviderAgentConfig) string {
+	if cmd.Session == "" {
+		return cmd.Command
+	}
+	return strings.Join([]string{
+		"exec",
+		shellescape.Quote(agent.ContainerInstallPath()),
+		cmdInternal,
+		terminal.Command,
+		cmd.Session,
+	}, " ")
+}
+
+func (cmd *SSHCmd) validateNamedSession() error {
+	if cmd.Session == "" {
+		return nil
+	}
+	if cmd.Command != "" || cmd.Stdio || len(cmd.ForwardPorts) > 0 || cmd.standaloneReverse() {
+		return fmt.Errorf("--session opens a terminal, so it takes no --command, --stdio, -L or -R")
+	}
+	return terminal.ValidateName(cmd.Session)
+}
+
 func (cmd *SSHCmd) prepareSession() error {
+	if err := cmd.validateNamedSession(); err != nil {
+		return err
+	}
 	if cmd.Command != "" && (len(cmd.ForwardPorts) > 0 || cmd.standaloneReverse()) {
 		return fmt.Errorf("run --command and standalone -L or -R forwards in separate SSH sessions")
 	}
@@ -510,6 +547,7 @@ func (cmd *SSHCmd) startTunnel(
 		command:         command,
 		envVars:         envVars,
 		writer:          writer,
+		remoteCommand:   cmd.remoteCommand(server.Agent),
 	}
 	if cmd.resume != nil {
 		return cmd.runInteractiveResumable(ctx, server, params)
@@ -546,6 +584,7 @@ type runInteractiveTunnelSessionParams struct {
 	command         string
 	envVars         map[string]string
 	writer          io.Writer
+	remoteCommand   string
 }
 
 func (cmd *SSHCmd) runInteractiveTunnelSession(
@@ -553,8 +592,9 @@ func (cmd *SSHCmd) runInteractiveTunnelSession(
 	params runInteractiveTunnelSessionParams,
 ) error {
 	return machine.StartSSHSession(ctx, machine.StartSSHSessionOptions{
-		User:    cmd.User,
-		Command: cmd.Command,
+		User:     cmd.User,
+		Command:  params.remoteCommand,
+		Terminal: cmd.Session != "",
 		AgentForwarding: cmd.AgentForwarding &&
 			params.devsyConfig.ContextOption(
 				config.ContextOptionSSHAgentForwarding,

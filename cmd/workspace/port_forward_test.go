@@ -38,7 +38,13 @@ func TestRunPortForwardsStopsOtherMappingsOnError(t *testing.T) {
 	stopped := make(chan struct{})
 	failure := errors.New("cannot bind")
 	dir := forwardDirection{
-		forward: func(ctx context.Context, _ *ssh.Client, mapping port.Mapping, _ time.Duration) error {
+		forward: func(
+			ctx context.Context,
+			_ *ssh.Client,
+			mapping port.Mapping,
+			_ time.Duration,
+			_ func(net.Addr),
+		) error {
 			if mapping.Host.Address == "localhost:8000" {
 				close(started)
 				<-ctx.Done()

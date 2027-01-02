@@ -175,6 +175,27 @@ curl --cacert dev-ca.pem https://api-fix.localhost:3102/
 
 This doesn't change browser trust. If your login provider allows only one callback URL, keep that exact hostname, port and path on one workspace. Register another callback before using the second workspace for login.
 
+### Keep a terminal after you close it
+
+Give a terminal a name to come back to it:
+
+```sh
+devsy workspace ssh my-workspace --session work
+```
+
+Close the window and the shell keeps running in the workspace, along with whatever you started in
+it. Run the same command to return. Devsy shows the recent output first, up to 128 KiB of it.
+Typing `exit` ends the session.
+
+- Opening a session that is already open elsewhere moves it to the new terminal.
+- A session ends when the workspace stops. A session with no terminal attached does not keep the
+  workspace running.
+- The shell keeps the environment from when the session started, so a forwarded SSH agent or
+  credential helper may stop working after you return. Start a new session if that happens.
+- Names use letters, digits, dots, dashes and underscores, up to 40 characters.
+- `--session` needs a terminal,
+  and cannot be combined with `--command`, `--stdio`, `-L` or `-R`.
+
 ### Lost connections
 
 An SSH session survives a lost connection, such as a network change or a sleeping laptop.
@@ -192,6 +213,12 @@ shorter than the wait, the workspace stops on time and the session ends with it.
 If Devsy cannot resume a session, `devsy workspace ssh` exits with code `76` and the error code
 `connection_lost`.
 
+Port forwards started with `-L` or `-R` also reconnect. Devsy opens the same ports again once the
+workspace is reachable. Connections that were open through them close, so the app on the other end
+has to connect again. Devsy keeps trying for one hour. If the workspace has stopped, the command
+exits with code `76` instead of starting it. `DEVSY_SSH_RESUME` and `DEVSY_SSH_SESSION_GRACE` on
+your computer apply to forwards too.
+
 | Variable | Where to set it | Effect |
 | --- | --- | --- |
 | `DEVSY_SSH_RESUME=false` | Your computer | Turns recovery off. |
@@ -200,8 +227,7 @@ If Devsy cannot resume a session, `devsy workspace ssh` exits with code `76` and
 | `DEVSY_SSH_SESSION_MAX_WAITING` | The workspace (`containerEnv`) | How many sessions can wait at once. |
 
 A workspace needs a Devsy agent that supports recovery. A workspace with an older agent connects
-as before; run `devsy workspace up` to update it. Local and remote port forwarding (`-L`, `-R`)
-does not recover yet.
+as before; run `devsy workspace up` to update it.
 
 ## IDE options
 
