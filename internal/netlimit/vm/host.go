@@ -102,11 +102,7 @@ func (h Host) Shutdown(ctx context.Context) error {
 		case <-time.After(pollInterval):
 		}
 	}
-	err := os.Remove(h.Socket)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	return h.removeSocket()
 }
 
 // Running reports whether something answers on the socket.
@@ -135,7 +131,7 @@ func (h Host) Stop(ctx context.Context) error {
 		case <-time.After(pollInterval):
 		}
 	}
-	return nil
+	return h.removeSocket()
 }
 
 // Log returns what the proxy refused.
@@ -175,4 +171,12 @@ func (h Host) await(ctx context.Context, exited <-chan error) error {
 		}
 	}
 	return nil
+}
+
+func (h Host) removeSocket() error {
+	err := os.Remove(h.Socket)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }

@@ -33,14 +33,32 @@ func (cmd *LimitCmd) applySandbox(
 		log.Info("restarting the sandbox without a network; running processes stop")
 	}
 	if err := sandbox.Limit(ctx, state, routes); err != nil {
-		return errors.Join(err, fmt.Errorf(
-			"run 'devsy workspace limit %s --off' to restore the network", id))
+		return cmd.abandonSandboxLimit(ctx, target, sandbox, err)
 	}
 	if err := setSSHAgentForwarding(target.client, "no"); err != nil {
 		return fmt.Errorf("the workspace is limited, but SSH agent forwarding is still on: %w", err)
 	}
 	log.Infof("workspace %s is limited to %s", id, describeLimit(state))
 	return nil
+}
+
+// A first limit that fails is undone, so status never claims a limit that is
+// not there. A failed change to an existing limit leaves it in place.
+func (cmd *LimitCmd) abandonSandboxLimit(
+	ctx context.Context,
+	target limitTarget,
+	sandbox *workspace2.Sandbox,
+	cause error,
+) error {
+	id := target.client.Workspace()
+	recovery := fmt.Errorf("run 'devsy workspace limit %s --off' to restore the network", id)
+	if target.state != nil {
+		return errors.Join(cause, recovery)
+	}
+	if err := sandbox.Lift(context.WithoutCancel(ctx)); err != nil {
+		return errors.Join(cause, err, recovery)
+	}
+	return errors.Join(cause, netlimit.Forget(target.client.Context(), id))
 }
 
 func (cmd *LimitCmd) removeSandbox(ctx context.Context, target limitTarget) error {

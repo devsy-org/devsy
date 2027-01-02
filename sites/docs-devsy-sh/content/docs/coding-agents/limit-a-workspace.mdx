@@ -93,9 +93,10 @@ Devsy refuses to limit a workspace if its settings let it bypass the limit. For 
 
 ## MicroSandbox workspaces
 
-The same command limits a MicroSandbox workspace when its provider supports it. The sandbox then has no network at all. Its only way out is a proxy process on your computer, which applies your allow list and adds your keys, so the keys never enter the sandbox.
+The same command limits a MicroSandbox workspace when its provider supports it. The sandbox's own network then denies everything. Its only way out is a proxy process on your computer, which applies your allow list and adds your keys, so the keys never enter the sandbox.
 
 - Setting or removing the limit restarts the sandbox, so running processes stop. Your files are kept.
+- Each change keeps a copy of the sandbox's disk until you delete the workspace.
 - Programs that ignore `HTTPS_PROXY` have no network, and SSH to other hosts does not work.
 - After a restart of your computer, run `devsy workspace up` to start the proxy again. Devsy reads the keys again from your environment or from Devsy secrets.
 - Recreate a workspace that was made with an older provider before you limit it.

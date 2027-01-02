@@ -71,6 +71,11 @@ func StopWorkspace(
 ) error {
 	s := &stopper{config: devsyConfig, client: workspaceClient, opts: opts}
 	err := s.stop(ctx)
+	if err == nil {
+		if proxyErr := workspace.StopSandboxProxy(ctx, workspaceClient); proxyErr != nil {
+			log.Warnf("stop the network proxy: %v", proxyErr)
+		}
+	}
 	activity.Record(
 		activity.WorkspaceStop,
 		workspaceClient.WorkspaceConfig(),

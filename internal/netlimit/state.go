@@ -36,6 +36,9 @@ func (s *State) ComposeProject() string {
 }
 
 func (s *State) Environment() map[string]string {
+	if s.Sandbox {
+		return LocalEnvironment(s.Keys, SandboxPort)
+	}
 	env := Environment(s.Keys)
 	if s.Compose != nil && len(s.Compose.Direct) != 0 {
 		direct := env["NO_PROXY"] + "," + strings.Join(s.Compose.Direct, ",")

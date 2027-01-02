@@ -9,6 +9,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/egressproxy"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/inworkspace"
+	"github.com/devsy-org/devsy/cmd/vsockforward"
 	"github.com/devsy-org/devsy/internal/clihelp"
 	"github.com/devsy-org/devsy/internal/version"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -62,6 +63,7 @@ func buildRoot() (*cobra.Command, *flags.GlobalFlags) {
 	agentCmd.AddCommand(workspaceCmd)
 	inworkspace.AddInternalCommands(internalCmd, globalFlags)
 	internalCmd.AddCommand(egressproxy.NewCommand())
+	internalCmd.AddCommand(vsockforward.NewCommand())
 	internalCmd.AddCommand(agentCmd)
 	rootCmd.AddCommand(
 		container.NewContainerCmd(globalFlags, rootCmd.PersistentPreRunE),

@@ -19,8 +19,10 @@ const (
 	Placeholder = "devsy-holds-this-key"
 
 	proxyPort = 3128
-	routePort = proxyPort + 1
-	httpsPort = 443
+	// SandboxPort is the loopback and vsock port of a microVM limit.
+	SandboxPort = proxyPort
+	routePort   = proxyPort + 1
+	httpsPort   = 443
 )
 
 type preset struct {

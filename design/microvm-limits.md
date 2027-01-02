@@ -19,7 +19,7 @@ what was refused.
 
 ## Shape
 
-The limited sandbox has no network at all. Its only way out is one vsock port,
+The limited sandbox's network denies everything. Its only way out is one vsock port,
 which msb connects to a Unix socket on the computer. Behind the socket is the
 egress proxy Devsy already uses for Docker limits (`internal/pool/egress`), so
 the allow list, key routes, private address refusal and refusal records are the

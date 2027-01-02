@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/agent"
 	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/driver/drivercreate"
 	"github.com/devsy-org/devsy/internal/netlimit"
@@ -65,6 +66,11 @@ func confinableRuntime(
 	if info.Agent.IsDockerDriver() || info.Agent.Local != config.BoolTrue {
 		return nil, nil //nolint:nilnil // not a sandbox
 	}
+	info.Origin, err = agent.GetAgentWorkspaceDir(
+		info.Agent.DataPath, info.Workspace.Context, info.Workspace.ID)
+	if err != nil {
+		return nil, err
+	}
 	bundle, err := drivercreate.New(ctx, info)
 	if err != nil {
 		return nil, err
@@ -92,6 +98,20 @@ func limitProxy(contextName, workspaceID, uid string) (vm.Host, error) {
 	}, nil
 }
 
+// StopSandboxProxy ends the proxy of a stopped microVM workspace, which holds
+// its keys. The next up starts it again.
+func StopSandboxProxy(ctx context.Context, client client2.BaseWorkspaceClient) error {
+	limits := limitsOf(client)
+	if limits == nil || !limits.Sandbox {
+		return nil
+	}
+	proxy, err := limitProxy(client.Context(), client.Workspace(), limits.UID)
+	if err != nil {
+		return err
+	}
+	return proxy.Stop(ctx)
+}
+
 // StopLimitProxy ends the proxy of a workspace that is being deleted.
 func StopLimitProxy(ctx context.Context, uid string) error {
 	run, err := config.DefaultPathManager().RunDir()
@@ -111,7 +131,7 @@ func (s *Sandbox) Limit(
 	if err := s.proxy.Start(ctx, state.Allow, routes); err != nil {
 		return err
 	}
-	if err := s.runtime.Confine(ctx, s.id, s.proxy.Socket, vm.Port); err != nil {
+	if err := s.runtime.Confine(ctx, s.id, s.proxy.Socket, netlimit.SandboxPort); err != nil {
 		return errors.Join(err, s.proxy.Stop(context.WithoutCancel(ctx)))
 	}
 	return s.Enter(ctx, state)
@@ -119,7 +139,7 @@ func (s *Sandbox) Limit(
 
 // Enter points a limited sandbox at the proxy. It is safe to repeat.
 func (s *Sandbox) Enter(ctx context.Context, state *netlimit.State) error {
-	env := netlimit.LocalEnvironment(state.Keys, vm.Port)
+	env := netlimit.LocalEnvironment(state.Keys, netlimit.SandboxPort)
 	if err := netlimit.WriteEnvironment(ctx, s.shell, env); err != nil {
 		return err
 	}

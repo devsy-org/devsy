@@ -18,8 +18,6 @@ import (
 )
 
 const (
-	Port = 3128
-
 	sessionID   = "sandbox"
 	unusedBind  = "127.0.0.1:0"
 	markerCheck = 500 * time.Millisecond

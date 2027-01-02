@@ -366,3 +366,12 @@ func TestXAIKeyIsAddedOutsideTheWorkspace(t *testing.T) {
 	assert.Equal(t, "GROK_XAI_API_BASE_URL", presets["xai"].baseURL)
 	assert.Equal(t, "/v1", presets["xai"].basePath)
 }
+
+func TestSandboxStatePointsAtTheLoopbackForwarder(t *testing.T) {
+	state := &State{Sandbox: true, Keys: []Key{{Provider: "openai"}}}
+
+	env := state.Environment()
+
+	assert.Equal(t, "http://127.0.0.1:3128", env["HTTPS_PROXY"])
+	assert.Equal(t, "http://127.0.0.1:3128/openai/v1", env["OPENAI_BASE_URL"])
+}

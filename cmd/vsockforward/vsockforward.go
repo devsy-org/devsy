@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/detach"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/netlimit/vm"
 	"github.com/devsy-org/devsy/internal/telemetry"
 	"github.com/spf13/cobra"
@@ -39,7 +40,7 @@ func NewCommand() *cobra.Command {
 			return serve(cmd.Context(), port)
 		},
 	}
-	cmd.Flags().Uint32Var(&port, "port", vm.Port, "loopback and vsock port")
+	cmd.Flags().Uint32Var(&port, "port", netlimit.SandboxPort, "loopback and vsock port")
 	cmd.Flags().BoolVar(&background, "background", false, "keep running after this command")
 	return cmd
 }
