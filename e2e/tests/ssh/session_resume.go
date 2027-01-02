@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/creack/pty"
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/onsi/ginkgo/v2"
@@ -63,7 +64,95 @@ var _ = ginkgo.Describe("devsy ssh session recovery", ginkgo.Label("ssh"), ginkg
 			gomega.Expect(session.cmd.ProcessState.ExitCode()).To(gomega.Equal(143))
 		},
 	)
+
+	ginkgo.It(
+		"should reopen port forwards when the transport is cut",
+		ginkgo.SpecTimeout(framework.TimeoutModerate()),
+		func(ctx ginkgo.SpecContext) {
+			f, tempDir := setupSSHWorkspace(ctx, initialDir, "tests/ssh/testdata/local-test")
+			framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+
+			//nolint:gosec // G204: runs the devsy binary under test
+			cmd := exec.CommandContext(ctx, filepath.Join(f.DevsyBinDir, f.DevsyBinName),
+				cmdWorkspace, cmdSSH, names.Flag(names.LogLevel), "info",
+				"-L", "127.0.0.1:0:127.0.0.1:3000", tempDir)
+			stderr, err := cmd.StderrPipe()
+			framework.ExpectNoError(err)
+			framework.ExpectNoError(cmd.Start())
+			ginkgo.DeferCleanup(func() { _ = cmd.Process.Kill() })
+			log := bufio.NewReader(stderr)
+
+			awaitText(log, forwardingMessage)
+			gomega.Eventually(func() int {
+				return killDockerExec(cmd.Process.Pid)
+			}).WithContext(ctx).Should(gomega.BeNumerically(">", 0))
+			awaitText(log, forwardingMessage)
+		},
+	)
+
+	ginkgo.It(
+		"should keep a named session for the next terminal",
+		ginkgo.SpecTimeout(framework.TimeoutModerate()),
+		func(ctx ginkgo.SpecContext) {
+			f, tempDir := setupSSHWorkspace(ctx, initialDir, "tests/ssh/testdata/local-test")
+			framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+
+			first := openNamedSession(ctx, f, tempDir)
+			first.run("kept=yes; echo set-$((1+1))", "set-2")
+			framework.ExpectNoError(first.terminal.Close())
+			_ = first.cmd.Wait()
+
+			second := openNamedSession(ctx, f, tempDir)
+			second.run("echo again-$kept", "again-yes")
+			second.run("exit", "exit")
+			framework.ExpectNoError(second.cmd.Wait())
+		},
+	)
 })
+
+const forwardingMessage = "Forwarding local"
+
+type terminalSession struct {
+	cmd      *exec.Cmd
+	terminal *os.File
+	output   *bufio.Reader
+}
+
+func openNamedSession(
+	ctx context.Context,
+	f *framework.Framework,
+	workspace string,
+) terminalSession {
+	ginkgo.GinkgoHelper()
+	//nolint:gosec // G204: runs the devsy binary under test
+	cmd := exec.CommandContext(ctx, filepath.Join(f.DevsyBinDir, f.DevsyBinName),
+		cmdWorkspace, cmdSSH, names.Flag(names.Session), "work", workspace)
+	terminal, err := pty.Start(cmd)
+	framework.ExpectNoError(err)
+	ginkgo.DeferCleanup(func() {
+		_ = terminal.Close()
+		_ = cmd.Process.Kill()
+	})
+	return terminalSession{cmd: cmd, terminal: terminal, output: bufio.NewReader(terminal)}
+}
+
+func (s terminalSession) run(command, want string) {
+	ginkgo.GinkgoHelper()
+	_, err := s.terminal.WriteString(command + "\n")
+	framework.ExpectNoError(err)
+	awaitText(s.output, want)
+}
+
+func awaitText(output *bufio.Reader, want string) {
+	ginkgo.GinkgoHelper()
+	var seen strings.Builder
+	for !strings.Contains(seen.String(), want) {
+		next, err := output.ReadByte()
+		framework.ExpectNoError(err, seen.String())
+		_ = seen.WriteByte(next)
+	}
+	_, _ = ginkgo.GinkgoWriter.Write([]byte(seen.String()))
+}
 
 type runningSession struct {
 	cmd    *exec.Cmd
