@@ -38,6 +38,10 @@ func (cmd *UpCmd) validate() error {
 		return err
 	}
 
+	if err := cmd.resolveAllowedImages(); err != nil {
+		return err
+	}
+
 	if err := cmd.validateWaitFor(); err != nil {
 		return err
 	}

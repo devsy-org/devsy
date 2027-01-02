@@ -1,0 +1,47 @@
+---
+title: "Allow only certain images"
+sidebar_label: "Allowed images"
+---
+
+Give `devsy workspace up` a list of images, and Devsy refuses to make the workspace from anything else. It checks before it pulls or builds.
+
+```bash
+devsy workspace up ./my-app \
+  --allow-image 'mcr.microsoft.com/devcontainers/**' \
+  --allow-image 'ghcr.io/acme/*'
+```
+
+The workspace keeps the list, so later starts are held to it. A new list replaces the old one. You can also set `DEVSY_ALLOWED_IMAGES` to a comma-separated list.
+
+## Patterns
+
+| Pattern | Matches |
+| --- | --- |
+| `alpine` | `alpine` from Docker Hub, any tag |
+| `alpine:3.20` | Only that tag |
+| `ghcr.io/acme/*` | Images one level below `ghcr.io/acme` |
+| `ghcr.io/acme/**` | Every image below `ghcr.io/acme` |
+| `ghcr.io/acme/app@sha256:…` | Only that digest |
+
+Short names mean Docker Hub, as they do in Docker.
+
+## What is checked
+
+- The dev container image, including a fallback or detected image.
+- Every image a Dockerfile uses: each `FROM`, `COPY --from`, `RUN --mount` and a custom `# syntax` line.
+- Every Compose service, its image volumes and its build contexts.
+- Build cache images. A prebuild repository that is not on the list is not used.
+
+A refusal has the error code `image_not_allowed`, and its message contains `image not allowed:`.
+
+## What Devsy refuses because it cannot check it
+
+- An existing container (`containerId`).
+- `build.options`.
+- A `runArgs` entry that is not written as `--flag=value` or a flag without a value, such as `--init`.
+- A Compose service with both `image` and `build`, unless the image is allowed or the service sets `pull_policy: build`.
+- A remote build context.
+
+Providers that build the workspace on another service cannot enforce a list, so Devsy refuses the list for them.
+
+The list controls what a workspace is made from. It does not stop programs inside the workspace from downloading things. To limit that, see [Limit a workspace](../coding-agents/limit-a-workspace).

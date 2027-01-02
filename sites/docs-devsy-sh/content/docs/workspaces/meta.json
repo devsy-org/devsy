@@ -10,6 +10,7 @@
     "stop-and-delete-a-workspace",
     "devcontainer-json",
     "workspace-trust",
+    "allowed-images",
     "credentials",
     "secrets",
     "dotfiles-in-a-workspace",

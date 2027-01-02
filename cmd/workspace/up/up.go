@@ -55,6 +55,7 @@ type UpCmd struct {
 	MachineProfile  string
 	ExpiresAfter    time.Duration
 	Isolation       string
+	AllowImages     []string
 	OnExpiry        string
 
 	FromSnapshot string // snapshot ref to restore from, e.g. ghcr.io/acme/s:my-ws-20260731150405-abcxyz

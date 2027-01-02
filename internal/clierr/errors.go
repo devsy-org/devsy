@@ -9,6 +9,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/imagepolicy"
 	"github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/command"
 )
@@ -38,6 +39,7 @@ const (
 	CodeProviderRetired            Code = "provider_retired"
 	CodeAgentTaskWaiting           Code = "agent_task_waiting"
 	CodeAgentTaskNotDone           Code = "agent_task_not_done"
+	CodeImageNotAllowed            Code = "image_not_allowed"
 )
 
 type CLIError struct {
@@ -207,6 +209,7 @@ var classifiers = []func(error) *CLIError{
 	classifyNotRunning,
 	classifyConnectionLost,
 	classifyNotFound,
+	classifyImageNotAllowed,
 	classifyVersionListUnsupported,
 	classifyContextError,
 	classifyDockerDaemonError,
@@ -277,6 +280,20 @@ func classifyVersionListUnsupported(err error) *CLIError {
 		return nil
 	}
 	return &CLIError{Code: CodeVersionListUnsupported, Message: err.Error(), wrapped: err}
+}
+
+// classifyImageNotAllowed matches by text because the refusal is raised by the
+// agent and reaches the CLI as a message.
+func classifyImageNotAllowed(err error) *CLIError {
+	if !strings.Contains(err.Error(), imagepolicy.ErrorPrefix) {
+		return nil
+	}
+	return &CLIError{
+		Code:    CodeImageNotAllowed,
+		Message: err.Error(),
+		Hint:    "Use an image on the workspace's allowed list, or ask whoever set the list.",
+		wrapped: err,
+	}
 }
 
 func classifyContextError(err error) *CLIError {
