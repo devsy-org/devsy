@@ -12,6 +12,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
+	"github.com/devsy-org/devsy/internal/codingagent"
 	"github.com/devsy-org/devsy/internal/compare"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
@@ -43,7 +44,7 @@ func newRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Long: `Start a comparison, or resume one.
 
 To start, give the task and at least one agent. An agent is a built-in name
-(` + strings.Join(compare.PresetNames(), ", ") + `) or name=command. The command
+(` + strings.Join(codingagent.Names(), ", ") + `) or name=command. The command
 runs inside each copy with DEVSY_TASK, DEVSY_CANDIDATE and DEVSY_TRY set and no
 input. The built-in command lines are not yet tested against the real agents.
 

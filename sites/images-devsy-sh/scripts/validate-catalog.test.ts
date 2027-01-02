@@ -10,6 +10,53 @@ const OK = {
 }
 
 describe("validateCatalog", () => {
+  it("flags an agent whose command is not a plain name", () => {
+    const errors = validateCatalog({
+      ...OK,
+      agents: [
+        {
+          id: "a",
+          name: "A",
+          publisher: "community",
+          maintainer: "A",
+          url: "https://example.com",
+          command: "a; true",
+          task: "a=b",
+          features: { "ghcr.io/x/a:1": {} },
+        },
+      ],
+    })
+    expect(errors).toEqual([
+      "agent a needs a plain command name",
+      "agent a has an invalid task name",
+      "agent a needs a signIn hint",
+    ])
+  })
+
+  it("rejects launch fields that are not strings", () => {
+    const errors = validateCatalog({
+      ...OK,
+      agents: [
+        {
+          id: "a",
+          name: "A",
+          publisher: "community",
+          maintainer: "A",
+          url: "https://example.com",
+          command: ["claude"],
+          task: "",
+          signIn: {},
+          features: { "ghcr.io/x/a:1": {} },
+        },
+      ],
+    })
+    expect(errors).toEqual([
+      "agent a needs a plain command name",
+      "agent a has an invalid task name",
+      "agent a needs a signIn hint",
+    ])
+  })
+
   it("returns no errors for a valid catalog", () => {
     expect(validateCatalog(OK)).toEqual([])
   })
@@ -47,6 +94,8 @@ describe("validateCatalog", () => {
   it("flags agents that cannot be installed together", () => {
     const agent = {
       name: "A",
+      command: "a",
+      signIn: "Sign in.",
       publisher: "community",
       maintainer: "A",
       url: "https://example.com",

@@ -10,6 +10,8 @@ const agent = (
   name: id,
   publisher: "official",
   maintainer: "x",
+  command: { "claude-code": "claude", codex: "codex" }[id],
+  signIn: "Sign in.",
   features,
 })
 

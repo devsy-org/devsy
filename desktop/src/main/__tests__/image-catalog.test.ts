@@ -221,4 +221,28 @@ describe("resolveCatalogUrl", () => {
     })
     expect(result.catalog.agents).toEqual([agent])
   })
+
+  it("fills launch fields for older catalogs without reading the seed", async () => {
+    const agent = {
+      id: "claude-code",
+      name: "Claude Code",
+      publisher: "official",
+      maintainer: "Anthropic",
+      features: { "ghcr.io/x/a:1": {} },
+    }
+    __setFetchForTest(
+      async () => new Response(JSON.stringify({ ...REMOTE, agents: [agent] })),
+    )
+    const result = await loadCatalog({
+      url: "https://example/catalog.json",
+      cachePath,
+      seedPath: join(cachePath, "missing.json"),
+      ttlMs: 1000,
+      force: true,
+    })
+    expect(result.catalog.agents?.[0]).toMatchObject({
+      command: "claude",
+      task: "claude",
+    })
+  })
 })

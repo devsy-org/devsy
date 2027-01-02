@@ -71,16 +71,5 @@ jobs:
             --id agent-check --features "$features" --ide none
       - name: Run the agent
         run: |
-          case "$AGENT" in
-            claude-code) command=claude ;;
-            copilot-cli) command=copilot ;;
-            codex) command=codex ;;
-            gemini-cli) command=gemini ;;
-            opencode) command=opencode ;;
-            grok) command=grok ;;
-            *)
-              echo "::error::Add the command for $AGENT to this workflow"
-              exit 1
-              ;;
-          esac
+          command="$(jq -re --arg id "$AGENT" '.agents[] | select(.id == $id) | .command' "$CATALOG")"
           "$RUNNER_TEMP/devsy" workspace exec agent-check -- "$command" --version

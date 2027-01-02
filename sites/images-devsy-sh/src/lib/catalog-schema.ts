@@ -18,6 +18,9 @@ export interface CatalogAgent {
   name: string
   description?: string
   publisher: "official" | "community"
+  command?: string
+  task?: string
+  signIn?: string
   maintainer: string
   url: string
   features: Record<string, Record<string, unknown>>

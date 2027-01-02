@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/codingagent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -33,7 +34,7 @@ func startStandIn(t *testing.T, store Store) {
 	t.Helper()
 	_, err := store.Start(t.Context(), Request{
 		Name: talk, Task: "first task", Command: standInFirst,
-		ResumeCommand: standInResume, SessionFormat: SessionCodex,
+		ResumeCommand: standInResume, SessionFormat: codingagent.Codex,
 	})
 	require.NoError(t, err)
 	require.Equal(t, StatusDone, finished(t, store, talk).Status)
@@ -128,7 +129,7 @@ func TestSignInFailureStartsTheTaskAgain(t *testing.T) {
 printf '%s' "$DEVSY_TASK" > task.txt`
 	_, err := store.Start(t.Context(), Request{
 		Name: talk, Task: "first task", Command: command, LoginExit: 41,
-		ResumeCommand: standInResume, SessionFormat: SessionCodex,
+		ResumeCommand: standInResume, SessionFormat: codingagent.Codex,
 	})
 	require.NoError(t, err)
 	require.Equal(t, StatusNoLogin, finished(t, store, talk).Status)
@@ -147,7 +148,7 @@ END`
 	resume := `[ "$TASK_REVIEW_TEST_TOKEN" = test ] || exit 41
 printf '%s' "$DEVSY_PROMPT" > delivered.txt`
 	_, err := store.Start(t.Context(), Request{
-		Name: talk, Command: command, ResumeCommand: resume, SessionFormat: SessionCodex,
+		Name: talk, Command: command, ResumeCommand: resume, SessionFormat: codingagent.Codex,
 		LoginExit: 41,
 	})
 	require.NoError(t, err)
@@ -206,7 +207,10 @@ cat <<'END'
 ` + codexSays(t, askedBlock) + `
 END`
 	_, err := store.Start(t.Context(), Request{
-		Name: talk, Command: command, ResumeCommand: standInResume, SessionFormat: SessionCodex,
+		Name:          talk,
+		Command:       command,
+		ResumeCommand: standInResume,
+		SessionFormat: codingagent.Codex,
 	})
 	require.NoError(t, err)
 	waiting := finished(t, store, talk)
@@ -250,12 +254,12 @@ func TestFailedSessionInvalidationDoesNotCreateMarker(t *testing.T) {
 
 func TestSessionIDs(t *testing.T) {
 	lines := map[string]string{
-		SessionClaude:   `{"type":"system","subtype":"init","session_id":"abc"}`,
-		SessionCodex:    `{"type":"thread.started","thread_id":"abc"}`,
-		SessionGemini:   `{"type":"init","session_id":"abc"}`,
-		SessionCopilot:  `{"type":"session.start","data":{"sessionId":"abc"}}`,
-		SessionOpenCode: `{"type":"text","sessionID":"abc"}`,
-		SessionGrok:     `{"type":"end","stopReason":"end_turn","sessionId":"abc"}`,
+		codingagent.Claude:   `{"type":"system","subtype":"init","session_id":"abc"}`,
+		codingagent.Codex:    `{"type":"thread.started","thread_id":"abc"}`,
+		codingagent.Gemini:   `{"type":"init","session_id":"abc"}`,
+		codingagent.Copilot:  `{"type":"session.start","data":{"sessionId":"abc"}}`,
+		codingagent.OpenCode: `{"type":"text","sessionID":"abc"}`,
+		codingagent.Grok:     `{"type":"end","stopReason":"end_turn","sessionId":"abc"}`,
 	}
 	for format, line := range lines {
 		log := "not json\n" + line + "\n{\"type\":\"tool\",\"session_id\":\"other\"}\n"
@@ -274,7 +278,7 @@ func TestGrokFinalMessage(t *testing.T) {
 {"type":"end","stopReason":"end_turn","sessionId":"abc"}
 `
 	supervisor := Supervisor{Store: writtenLog(t, log)}
-	state := &State{Name: "one", SessionFormat: SessionGrok}
+	state := &State{Name: "one", SessionFormat: codingagent.Grok}
 
 	assert.Equal(t, "Do you want tabs?", supervisor.finalMessage(state, 0))
 	assert.Equal(t, "abc", supervisor.session(state))

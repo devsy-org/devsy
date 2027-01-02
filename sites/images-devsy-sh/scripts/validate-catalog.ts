@@ -21,8 +21,13 @@ export function validateCatalog(data: unknown): string[] {
   return errors
 }
 
+const PLAIN_NAME = /^[a-z][a-z0-9-]*$/
 const TAGGED_REF = /^[^/\s]+\.[^/\s]+\/\S+:[^/:\s]+$/
 const FEATURE_TARBALL = /^https:\/\/\S+\/devcontainer-feature-[\w-]+\.tgz$/
+
+function isPlainName(value: unknown): boolean {
+  return typeof value === "string" && PLAIN_NAME.test(value)
+}
 
 function validateAgents(agents: CatalogAgent[]): string[] {
   const errors: string[] = []
@@ -32,6 +37,15 @@ function validateAgents(agents: CatalogAgent[]): string[] {
   for (const agent of agents) {
     if (seen.has(agent.id)) errors.push(`duplicate agent id: ${agent.id}`)
     seen.add(agent.id)
+    if (!isPlainName(agent.command)) {
+      errors.push(`agent ${agent.id} needs a plain command name`)
+    }
+    if (agent.task !== undefined && !isPlainName(agent.task)) {
+      errors.push(`agent ${agent.id} has an invalid task name`)
+    }
+    if (typeof agent.signIn !== "string" || !agent.signIn) {
+      errors.push(`agent ${agent.id} needs a signIn hint`)
+    }
     for (const [ref, value] of Object.entries(agent.features)) {
       if (!TAGGED_REF.test(ref) && !FEATURE_TARBALL.test(ref)) {
         errors.push(`agent ${agent.id} has an untagged feature: ${ref}`)

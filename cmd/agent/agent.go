@@ -20,6 +20,7 @@ import (
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/codingagent"
 	"github.com/devsy-org/devsy/internal/compare"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
@@ -217,7 +218,7 @@ func (cmd *startCmd) request() (agenttask.Request, error) {
 func (cmd *startCmd) parseAgent() (compare.Agent, error) {
 	if cmd.agent == "" {
 		return compare.Agent{}, fmt.Errorf("choose an agent with %s: one of %s, or name=command",
-			names.Flag(names.Agent), strings.Join(compare.PresetNames(), ", "))
+			names.Flag(names.Agent), strings.Join(codingagent.Names(), ", "))
 	}
 	agent, err := compare.ParseAgent(cmd.agent)
 	if err != nil {

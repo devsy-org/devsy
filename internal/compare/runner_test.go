@@ -382,8 +382,10 @@ func TestNewRejectsBadInput(t *testing.T) {
 	parsed, err := ParseAgent(`mine=./agent.sh "$DEVSY_TASK" --flag=1`)
 	require.NoError(t, err)
 	assert.Equal(t, `./agent.sh "$DEVSY_TASK" --flag=1`, parsed.Command)
+	builtIn, err := ParseAgent("claude")
+	require.NoError(t, err)
 	assert.Equal(t, []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
-		MissingLogin(Agent{Name: "claude", Command: presets["claude"].Command}, nil))
+		MissingLogin(builtIn, nil))
 }
 
 func TestReviewPointsAtRiskyChanges(t *testing.T) {

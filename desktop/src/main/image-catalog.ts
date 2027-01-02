@@ -7,6 +7,7 @@ import type {
   ImageCatalog,
   LoadCatalogResult,
 } from "../shared/image-catalog-types.js"
+import { shippedAgents } from "../shared/shipped-agents.js"
 import { mainLog } from "./logging.js"
 
 const FETCH_TIMEOUT_MS = 10_000
@@ -64,6 +65,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
+const PLAIN_NAME = /^[a-z][a-z0-9-]*$/
+
+function isOptionalName(value: unknown): boolean {
+  return (
+    value === undefined || (typeof value === "string" && PLAIN_NAME.test(value))
+  )
+}
+
 function isCatalogAgent(value: unknown): value is CatalogAgent {
   if (!isPlainObject(value)) return false
   const v = value as Partial<CatalogAgent>
@@ -72,6 +81,9 @@ function isCatalogAgent(value: unknown): value is CatalogAgent {
     typeof v.name === "string" &&
     typeof v.maintainer === "string" &&
     (v.publisher === "official" || v.publisher === "community") &&
+    isOptionalName(v.command) &&
+    isOptionalName(v.task) &&
+    (v.signIn === undefined || typeof v.signIn === "string") &&
     (v.description === undefined || typeof v.description === "string") &&
     isPlainObject(v.features) &&
     Object.keys(v.features).length > 0 &&
@@ -140,7 +152,22 @@ export async function loadCatalog(
   opts: LoadCatalogOptions,
 ): Promise<LoadCatalogResult> {
   const result = await loadRawCatalog(opts)
-  return { ...result, catalog: withValidAgents(result.catalog) }
+  const catalog = withValidAgents(result.catalog)
+  return { ...result, catalog: withShippedLaunch(catalog) }
+}
+
+function withShippedLaunch(catalog: ImageCatalog): ImageCatalog {
+  const shipped = new Map(
+    shippedAgents.map((agent) => [agent.id, agent] as const),
+  )
+  return {
+    ...catalog,
+    agents: catalog.agents?.map((agent) => {
+      if (agent.command) return agent
+      const { command, task, signIn } = shipped.get(agent.id) ?? {}
+      return { ...agent, command, task, signIn }
+    }),
+  }
 }
 
 async function loadRawCatalog(
