@@ -131,6 +131,8 @@ func (r *runner) runSingleContainer(
 
 	// Overlaps with the container build/start below instead of waiting.
 	go r.prefetchAgentBinary(ctx)
+	stop := r.prefetchImage(ctx, params, containerDetails)
+	defer stop()
 
 	// Resolve container: ensure we have a running container with merged config.
 	var resolved *resolvedContainer

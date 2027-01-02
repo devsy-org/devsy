@@ -8,7 +8,15 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
-func (r *runner) prefetchImage(ctx context.Context, conf *config.DevContainerConfig) func() {
+func (r *runner) prefetchImage(
+	ctx context.Context,
+	params *resolveParams,
+	existing *config.ContainerDetails,
+) func() {
+	if existing != nil && !params.options.Recreate {
+		return func() {}
+	}
+	conf := params.parsedConfig.Config
 	prefetcher, ok := r.driver.(driver.ImagePrefetcher)
 	if !ok || conf.Image == "" || isDockerFileConfig(conf) || isDockerComposeConfig(conf) {
 		return func() {}

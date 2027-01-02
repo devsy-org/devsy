@@ -30,12 +30,24 @@ func TestPrefetchImagePullsOnlyPlainImageConfigs(t *testing.T) {
 
 	image := &config.DevContainerConfig{}
 	image.Image = testImage
-	stop := r.prefetchImage(t.Context(), image)
+	stop := r.prefetchImage(t.Context(), prefetchParams(image, false), nil)
 	assert.Equal(t, testImage+" linux/amd64", <-pulled)
 	stop()
 
+	existing := &config.ContainerDetails{}
+	r.prefetchImage(t.Context(), prefetchParams(image, true), existing)()
+	assert.Equal(t, testImage+" linux/amd64", <-pulled)
+
 	built := &config.DevContainerConfig{}
 	built.Image, built.Dockerfile = testImage, structuralDockerfile
-	r.prefetchImage(t.Context(), built)()
+	r.prefetchImage(t.Context(), prefetchParams(built, false), nil)()
+	r.prefetchImage(t.Context(), prefetchParams(image, false), existing)()
 	assert.Empty(t, pulled)
+}
+
+func prefetchParams(conf *config.DevContainerConfig, recreate bool) *resolveParams {
+	return &resolveParams{
+		parsedConfig: &config.SubstitutedConfig{Config: conf},
+		options:      UpOptions{CLIOptions: provider2.CLIOptions{Recreate: recreate}},
+	}
 }

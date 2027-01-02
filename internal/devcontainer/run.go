@@ -320,8 +320,6 @@ func (r *runner) runContainerWithStatus(
 	params *runContainerParams,
 	selectionWarning string,
 ) (*config.Result, error) {
-	stop := r.prefetchImage(ctx, params.parsedConfig.Config)
-	defer stop()
 	result, err := runReportedPhase(
 		ctx,
 		r.reporter,
