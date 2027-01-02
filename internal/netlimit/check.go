@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -96,7 +95,17 @@ func CheckStart(ctx context.Context, d Docker, id string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(found.escapes(), found.checkOwnBinds())
+	return found.safe(ctx, d)
+}
+
+// safe refuses a container that could get around a limit.
+func (c *container) safe(ctx context.Context, d Docker) error {
+	files := filesOf(d)
+	sockets, err := files.sockets(ctx)
+	if err != nil {
+		return fmt.Errorf("find this computer's container sockets: %w", err)
+	}
+	return errors.Join(c.escapes(sockets...), c.checkOwnBinds(ctx, files))
 }
 
 func inspect(ctx context.Context, d Docker, id string) (*container, error) {
@@ -111,9 +120,9 @@ func inspect(ctx context.Context, d Docker, id string) (*container, error) {
 	return &found[0], nil
 }
 
-func (c *container) escapes() error {
+func (c *container) escapes(known ...string) error {
 	reasons := slices.Concat(
-		c.HostConfig.sharing(), c.HostConfig.permissions(), c.sockets())
+		c.HostConfig.sharing(), c.HostConfig.permissions(), c.sockets(known))
 	if len(reasons) == 0 {
 		return nil
 	}
@@ -156,9 +165,9 @@ func (h hostConfig) permissions() []string {
 	return reasons
 }
 
-func (c *container) sockets() []string {
+func (c *container) sockets(known []string) []string {
 	for _, m := range c.Mounts {
-		if exposesSocket(m.Source) || isRuntimeSocket(m.Destination) {
+		if exposesSocket(m.Source, known...) || isRuntimeSocket(m.Destination) {
 			return []string{"it can control Docker through " + m.Destination}
 		}
 	}
@@ -170,7 +179,7 @@ func isRuntimeSocket(name string) bool {
 		strings.HasSuffix(name, "podman.sock") || name == "/var/run" || name == "/run"
 }
 
-func exposesSocket(source string) bool {
+func exposesSocket(source string, known ...string) bool {
 	if source == "" {
 		return false
 	}
@@ -184,7 +193,7 @@ func exposesSocket(source string) bool {
 		return true
 	}
 	prefix := strings.TrimSuffix(clean, "/") + "/"
-	return slices.ContainsFunc(runtimeSockets(), func(socket string) bool {
+	return slices.ContainsFunc(append(runtimeSockets(), known...), func(socket string) bool {
 		return strings.HasPrefix(socket, prefix)
 	})
 }
@@ -194,22 +203,12 @@ func isUserRuntimeRoot(name string) bool {
 }
 
 func runtimeSockets() []string {
-	sockets := []string{
+	return []string{
 		"/var/run/docker.sock", "/run/docker.sock", "/run/user/0/docker.sock",
 		"/var/run/user/0/docker.sock", "/run/containerd/containerd.sock",
 		"/var/run/containerd/containerd.sock", "/run/podman/podman.sock",
 		"/var/run/podman/podman.sock",
 	}
-	if host, found := strings.CutPrefix(os.Getenv("DOCKER_HOST"), "unix://"); found {
-		sockets = append(sockets, path.Clean(host))
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		home = filepath.ToSlash(home)
-		sockets = append(sockets,
-			path.Join(home, ".docker/run/docker.sock"),
-			path.Join(home, ".docker/desktop/docker.sock"))
-	}
-	return sockets
 }
 
 func (c *container) holds(routes []egress.Route) error {

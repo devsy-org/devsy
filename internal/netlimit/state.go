@@ -26,6 +26,8 @@ type State struct {
 	Compose *composeState          `json:"compose,omitempty"`
 	// Sandbox marks a microVM limit, whose proxy is a process on this computer.
 	Sandbox bool `json:"sandbox,omitempty"`
+	// Remote marks a limit on the machine the workspace is on, not this computer.
+	Remote bool `json:"remote,omitempty"`
 }
 
 func (s *State) ComposeProject() string {

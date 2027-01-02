@@ -1,6 +1,8 @@
 package imagebuild
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"debug/elf"
@@ -57,6 +59,54 @@ func (b Builder) Sidecar(ctx context.Context, binary string) (string, error) {
 		return "", err
 	}
 	return details.ID, nil
+}
+
+// SidecarArchive is the build context of the sidecar image, for a Docker that
+// cannot read this computer's files.
+func (b Builder) SidecarArchive(binary string) (archive []byte, tag string, err error) {
+	if err := checkStatic(binary); err != nil {
+		return nil, "", err
+	}
+	contextDir := filepath.Join(b.Dir, "sidecar")
+	dockerfile, tag, err := stageSidecar(contextDir, binary)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"),
+		[]byte(dockerfile), 0o600); err != nil {
+		return nil, "", err
+	}
+	archive, err = archiveContext(contextDir)
+	return archive, tag, err
+}
+
+func archiveContext(contextDir string) ([]byte, error) {
+	entries, err := os.ReadDir(contextDir)
+	if err != nil {
+		return nil, err
+	}
+	var buffer bytes.Buffer
+	writer := tar.NewWriter(&buffer)
+	for _, entry := range entries {
+		content, err := os.ReadFile(filepath.Clean(filepath.Join(contextDir, entry.Name())))
+		if err != nil {
+			return nil, err
+		}
+		header := &tar.Header{Name: entry.Name(), Mode: 0o644, Size: int64(len(content))}
+		if entry.Name() == "devsy" {
+			header.Mode = 0o755
+		}
+		if err := writer.WriteHeader(header); err != nil {
+			return nil, err
+		}
+		if _, err := writer.Write(content); err != nil {
+			return nil, err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
 }
 
 func stageSidecar(contextDir, binary string) (dockerfile, tag string, err error) {

@@ -10,6 +10,7 @@ import (
 	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/restricted"
 	client2 "github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
@@ -58,15 +59,33 @@ func (cmd *UpCmd) runLimited(
 	if state.Sandbox {
 		return cmd.runLimitedSandbox(ctx, devsyConfig, client, state)
 	}
+	if err := reachLimitedMachine(ctx, client, state); err != nil {
+		return nil, err
+	}
 	if err := requireLimitedContainer(ctx, client); err != nil {
 		return nil, err
 	}
-	if err := netlimit.StartProxy(ctx, netlimit.CLI{Path: state.Docker}, state); err != nil {
+	docker := workspace2.DockerFor(client, state)
+	if err := netlimit.StartProxy(ctx, docker, state); err != nil {
 		return nil, err
 	}
 	result, upErr := cmd.dispatchTrusted(ctx, devsyConfig, client)
 	limitErr := restoreLimit(context.WithoutCancel(ctx), client, state)
 	return result, errors.Join(upErr, limitErr)
+}
+
+// reachLimitedMachine starts a stopped machine before Devsy asks its Docker
+// about the limit.
+func reachLimitedMachine(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	state *netlimit.State,
+) error {
+	full, ok := client.(client2.WorkspaceClient)
+	if !state.Remote || !ok {
+		return nil
+	}
+	return clientimplementation.StartExistingWait(ctx, full)
 }
 
 func requireLimitedContainer(ctx context.Context, client client2.BaseWorkspaceClient) error {
