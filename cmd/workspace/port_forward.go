@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/port"
@@ -57,7 +58,7 @@ func (cmd *SSHCmd) forwardPortsIfRequested(
 		mappings, direction = cmd.ReverseForwardPorts, directionReverse
 	}
 	run := portForwardRun{portMappings: mappings, timeout: timeout, dir: direction}
-	if cmd.forwardsLost == nil {
+	if cmd.forwards == nil {
 		return true, runPortForwards(ctx, sshClient, run)
 	}
 	return true, cmd.watchForwards(ctx, sshClient, run)
@@ -65,18 +66,25 @@ func (cmd *SSHCmd) forwardPortsIfRequested(
 
 type forwardDirection struct {
 	logLabel string
-	forward  func(ctx context.Context, client *ssh.Client, mapping port.Mapping, timeout time.Duration) error
+	forward  func(context.Context, *ssh.Client, port.Mapping, time.Duration, func(net.Addr)) error
 }
 
 var (
 	directionForward = forwardDirection{
 		logLabel: "port-forward",
-		forward: func(ctx context.Context, client *ssh.Client, mapping port.Mapping, timeout time.Duration) error {
+		forward: func(
+			ctx context.Context,
+			client *ssh.Client,
+			mapping port.Mapping,
+			timeout time.Duration,
+			listening func(net.Addr),
+		) error {
 			var config net.ListenConfig
 			listener, err := config.Listen(ctx, mapping.Host.Protocol, mapping.Host.Address)
 			if err != nil {
 				return err
 			}
+			listening(listener.Addr())
 			log.Infof(
 				"Forwarding local %s/%s to remote %s/%s",
 				mapping.Host.Protocol,
@@ -93,7 +101,13 @@ var (
 	}
 	directionReverse = forwardDirection{
 		logLabel: "reverse port-forward",
-		forward: func(ctx context.Context, client *ssh.Client, mapping port.Mapping, timeout time.Duration) error {
+		forward: func(
+			ctx context.Context,
+			client *ssh.Client,
+			mapping port.Mapping,
+			timeout time.Duration,
+			listening func(net.Addr),
+		) error {
 			listener, err := devssh.ReverseListen(
 				client,
 				mapping.Host.Protocol,
@@ -102,6 +116,7 @@ var (
 			if err != nil {
 				return err
 			}
+			listening(listener.Addr())
 			bound := boundReverseForward{mapping: mapping, listener: listener}
 			return bound.run(ctx, client, timeout)
 		},
@@ -112,6 +127,7 @@ type portForwardRun struct {
 	portMappings []string
 	timeout      time.Duration
 	dir          forwardDirection
+	bound        *sync.Map
 }
 
 // runPortForwards starts one forwarding goroutine per mapping and blocks
@@ -135,6 +151,7 @@ func runPortForwards(ctx context.Context, containerClient *ssh.Client, run portF
 			portMapping: portMapping,
 			mapping:     mapping,
 			errChan:     errChan,
+			bound:       run.bound,
 		})
 	}
 
@@ -159,13 +176,25 @@ type singlePortForward struct {
 	portMapping string
 	mapping     port.Mapping
 	errChan     chan<- error
+	bound       *sync.Map
+}
+
+func (f singlePortForward) listening(address net.Addr) {
+	if f.bound != nil {
+		f.bound.Store(f.portMapping, address.String())
+	}
 }
 
 // runPortForward runs a single mapping's forward and reports its outcome on
 // f.errChan: nil for a clean exit (idle timeout or EOF), the wrapped error
 // otherwise.
 func runPortForward(ctx context.Context, containerClient *ssh.Client, f singlePortForward) {
-	err := f.dir.forward(ctx, containerClient, f.mapping, f.timeout)
+	if f.bound != nil {
+		if address, ok := f.bound.Load(f.portMapping); ok {
+			f.mapping.Host.Address, _ = address.(string)
+		}
+	}
+	err := f.dir.forward(ctx, containerClient, f.mapping, f.timeout, f.listening)
 	if errors.Is(err, devssh.ErrIdleTimeout) {
 		log.Infof("%s %s exited due to idle timeout", f.dir.logLabel, f.portMapping)
 		f.errChan <- nil

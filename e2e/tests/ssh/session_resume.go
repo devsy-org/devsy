@@ -82,11 +82,11 @@ var _ = ginkgo.Describe("devsy ssh session recovery", ginkgo.Label("ssh"), ginkg
 			ginkgo.DeferCleanup(func() { _ = cmd.Process.Kill() })
 			log := bufio.NewReader(stderr)
 
-			awaitText(log, forwardingMessage)
+			first := forwardedAddress(log)
 			gomega.Eventually(func() int {
 				return killDockerExec(cmd.Process.Pid)
 			}).WithContext(ctx).Should(gomega.BeNumerically(">", 0))
-			awaitText(log, forwardingMessage)
+			gomega.Expect(forwardedAddress(log)).To(gomega.Equal(first))
 		},
 	)
 
@@ -110,7 +110,13 @@ var _ = ginkgo.Describe("devsy ssh session recovery", ginkgo.Label("ssh"), ginkg
 	)
 })
 
-const forwardingMessage = "Forwarding local"
+func forwardedAddress(log *bufio.Reader) string {
+	ginkgo.GinkgoHelper()
+	awaitText(log, "Forwarding local ")
+	line, err := log.ReadString(' ')
+	framework.ExpectNoError(err)
+	return line
+}
 
 type terminalSession struct {
 	cmd      *exec.Cmd

@@ -1,8 +1,8 @@
 package workspace
 
 import (
+	"context"
 	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,8 +32,8 @@ func TestReconnectForwards(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			calls := 0
 			err := reconnectForwards(t.Context(), resumeRetry{giveUp: time.Minute},
-				func(lost *atomic.Bool) error {
-					lost.Store(tt.lost[calls])
+				func(_ context.Context, state *forwardAttempt) error {
+					state.lost.Store(tt.lost[calls])
 					calls++
 					return tt.errs[calls-1]
 				})
@@ -41,4 +41,19 @@ func TestReconnectForwards(t *testing.T) {
 			assert.Equal(t, len(tt.errs), calls)
 		})
 	}
+}
+
+func TestReconnectForwardsBoundsASetupThatHangs(t *testing.T) {
+	calls := 0
+	err := reconnectForwards(t.Context(), resumeRetry{giveUp: 600 * time.Millisecond},
+		func(ctx context.Context, state *forwardAttempt) error {
+			calls++
+			if calls == 1 {
+				state.lost.Store(true)
+				return nil
+			}
+			<-ctx.Done()
+			return nil
+		})
+	require.ErrorIs(t, err, clierr.ErrConnectionLost)
 }

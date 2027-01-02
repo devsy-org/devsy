@@ -7,9 +7,9 @@ import (
 	"maps"
 	"os"
 	"strings"
-	"sync/atomic"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/machine"
@@ -78,7 +78,7 @@ type SSHCmd struct {
 
 	forwardingOnly bool
 	Session        string
-	forwardsLost   *atomic.Bool
+	forwards       *forwardAttempt
 	noActivity     bool
 
 	limited     bool
@@ -392,7 +392,11 @@ func (cmd *SSHCmd) remoteCommand(agent provider.ProviderAgentConfig) string {
 		return cmd.Command
 	}
 	return strings.Join([]string{
-		"exec", agent.ContainerInstallPath(), cmdInternal, terminal.Command, cmd.Session,
+		"exec",
+		shellescape.Quote(agent.ContainerInstallPath()),
+		cmdInternal,
+		terminal.Command,
+		cmd.Session,
 	}, " ")
 }
 

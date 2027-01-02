@@ -84,6 +84,9 @@ func Host(name string) error {
 }
 
 func Attach(name string, hostArgs []string) error {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return errors.New("a named session needs a terminal")
+	}
 	path, err := socketPath(name)
 	if err != nil {
 		return err
