@@ -40,6 +40,10 @@ type ImageDriver interface {
 	ContainerUserUpdater
 }
 
+type ImagePrefetcher interface {
+	PrefetchImage(ctx context.Context, image, platform string) error
+}
+
 // ComposeDriver is a capability interface implemented by drivers that can run
 // docker-compose based devcontainers. Not every container runtime has a compose
 // engine (e.g. Apple's `container`), so callers detect support via a type
