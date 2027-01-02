@@ -4,7 +4,7 @@ set -euo pipefail
 export DISPLAY="${DEVSY_DESKTOP_DISPLAY:-:99}"
 
 usage() {
-	cat >&2 <<'USAGE'
+    cat >&2 <<'USAGE'
 Usage: devsy-desktop <action>
   screenshot [file]       write the screen as PNG to a file, or to standard output
   click <x> <y> [button]  click at a point
@@ -13,7 +13,7 @@ Usage: devsy-desktop <action>
   key <keys>...           press keys, such as Return or ctrl+l
   size                    print the screen size
 USAGE
-	exit 2
+    exit 2
 }
 
 [ $# -ge 1 ] || usage
@@ -21,29 +21,29 @@ action=$1
 shift
 
 xdpyinfo >/dev/null 2>&1 || {
-	echo "The desktop is not running. See /tmp/devsy-desktop.log." >&2
-	exit 1
+    echo "The desktop is not running. See /tmp/devsy-desktop.log." >&2
+    exit 1
 }
 touch -c /tmp/devsy.activity 2>/dev/null || true
 
 case $action in
-screenshot) import -window root "png:${1:--}" ;;
-click)
-	[ $# -ge 2 ] || usage
-	xdotool mousemove --sync "$1" "$2" click "${3:-1}"
-	;;
-move)
-	[ $# -eq 2 ] || usage
-	xdotool mousemove --sync "$1" "$2"
-	;;
-type)
-	[ $# -eq 1 ] || usage
-	xdotool type --delay 12 -- "$1"
-	;;
-key)
-	[ $# -ge 1 ] || usage
-	xdotool key -- "$@"
-	;;
-size) xdotool getdisplaygeometry | tr ' ' x ;;
-*) usage ;;
+    screenshot) import -window root "png:${1:--}" ;;
+    click)
+        [ $# -ge 2 ] || usage
+        xdotool mousemove --sync "$1" "$2" click "${3:-1}"
+        ;;
+    move)
+        [ $# -eq 2 ] || usage
+        xdotool mousemove --sync "$1" "$2"
+        ;;
+    type)
+        [ $# -eq 1 ] || usage
+        xdotool type --delay 12 -- "$1"
+        ;;
+    key)
+        [ $# -ge 1 ] || usage
+        xdotool key -- "$@"
+        ;;
+    size) xdotool getdisplaygeometry | tr ' ' x ;;
+    *) usage ;;
 esac

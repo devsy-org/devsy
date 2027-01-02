@@ -5,10 +5,10 @@ share=/usr/local/share/devsy-desktop
 
 log=/tmp/devsy-desktop.log
 if [ "$(id -u)" = "0" ] && [ "$DESKTOP_USER" != "root" ]; then
-	touch "$log" && chown "$DESKTOP_USER" "$log"
-	su "$DESKTOP_USER" -s /bin/bash -c "setsid '$share/session.sh' >>'$log' 2>&1 </dev/null &"
+    touch "$log" && chown "$DESKTOP_USER" "$log"
+    su "$DESKTOP_USER" -s /bin/bash -c "setsid '$share/session.sh' >>'$log' 2>&1 </dev/null &"
 else
-	setsid "$share/session.sh" >>"$log" 2>&1 </dev/null &
+    setsid "$share/session.sh" >>"$log" 2>&1 </dev/null &
 fi
 
 exec "$@"
