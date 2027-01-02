@@ -14,6 +14,7 @@ import (
 
 	"charm.land/huh/v2"
 	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/desktop"
 	"github.com/devsy-org/devsy/internal/file"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/git"
@@ -59,6 +60,7 @@ type ResolveParams struct {
 	ReconfigureProvider  bool
 	DevContainerImage    string
 	DevContainerFeatures string
+	Desktop              bool
 	DevContainerPath     string
 	DevContainerID       string
 	DevContainerSource   string
@@ -161,6 +163,11 @@ func ValidateID(desiredID string) error {
 
 func applyDevContainerOverrides(workspace *providerpkg.Workspace, params ResolveParams) error {
 	changed := applyDevContainerFields(workspace, params)
+	desktopAdded, err := applyDesktop(workspace, params)
+	if err != nil {
+		return err
+	}
+	changed = changed || desktopAdded
 
 	if !changed && workspace.Source.Container == "" {
 		return nil
@@ -196,6 +203,19 @@ func sameFolder(a, b string) bool {
 	first, firstErr := os.Stat(a)
 	second, secondErr := os.Stat(b)
 	return a == b || firstErr == nil && secondErr == nil && os.SameFile(first, second)
+}
+
+func applyDesktop(workspace *providerpkg.Workspace, params ResolveParams) (bool, error) {
+	if !params.Desktop {
+		return false, nil
+	}
+	features, err := desktop.WithFeature(workspace.DevContainerFeatures)
+	if err != nil {
+		return false, err
+	}
+	changed := features != workspace.DevContainerFeatures
+	workspace.DevContainerFeatures = features
+	return changed, nil
 }
 
 func applyDevContainerSelection(workspace *providerpkg.Workspace, params ResolveParams) bool {

@@ -1,4 +1,4 @@
-import { dialog, ipcMain, type MessageBoxOptions } from "electron"
+import { dialog, ipcMain, type MessageBoxOptions, shell } from "electron"
 import type { CLIError } from "../../shared/cli-error.js"
 import {
   normalizeOperationStatus,
@@ -279,6 +279,20 @@ export function registerWorkspaceIpc(
         args.workspaceId,
         args.newWorkspaceId,
       ])
+    },
+  )
+
+  ipcMain.handle(
+    "workspace_desktop_open",
+    async (_event, args: { workspaceId: string }) => {
+      trackEvent("workspace_desktop_open")
+      const result = await cli.run<{ url: string }>([
+        "workspace",
+        "desktop",
+        "open",
+        args.workspaceId,
+      ])
+      await shell.openExternal(result.url)
     },
   )
 

@@ -3,6 +3,7 @@ package workspaceaddress
 import (
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/desktop"
 	"github.com/devsy-org/devsy/internal/types"
 	devcontainer "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/stretchr/testify/assert"
@@ -129,4 +130,10 @@ func TestLocalhostAttributeWinsOverOtherPorts(t *testing.T) {
 	target, ok := ports.Detected([]int{3000, 4000})
 	require.True(t, ok)
 	assert.Equal(t, Target{Host: localhost, Port: 3000}, target)
+}
+
+func TestDesktopNameReachesTheVirtualDesktopPort(t *testing.T) {
+	target, ok := NewPortConfig(nil).Named("desktop")
+	assert.True(t, ok)
+	assert.Equal(t, Target{Host: "localhost", Port: desktop.Port}, target)
 }

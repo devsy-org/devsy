@@ -495,7 +495,7 @@ func checkFeatures(raw string) error {
 }
 
 func (cmd *UpCmd) restoreFeatures(workspace *provider2.Workspace) {
-	if cmd.AdditionalFeatures == "" && workspace != nil {
+	if (cmd.AdditionalFeatures == "" || cmd.Desktop) && workspace != nil {
 		cmd.AdditionalFeatures = workspace.DevContainerFeatures
 	}
 }
@@ -519,6 +519,7 @@ func (cmd *UpCmd) resolveParams(
 		ReconfigureProvider:  cmd.Reconfigure,
 		DevContainerImage:    cmd.DevContainerImage,
 		DevContainerFeatures: cmd.AdditionalFeatures,
+		Desktop:              cmd.Desktop,
 		DevContainerPath:     cmd.DevContainerPath,
 		DevContainerID:       cmd.DevContainerID,
 		DevContainerSource:   cmd.DevContainerSource,

@@ -42,6 +42,7 @@ type UpCmd struct {
 	provider2.CLIOptions
 	*flags.GlobalFlags
 
+	Desktop       bool
 	secretOptions *secrets.StoreOptions
 
 	Machine string

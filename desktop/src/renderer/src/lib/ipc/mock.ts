@@ -776,6 +776,7 @@ const COMMANDS: Record<string, Handler> = {
 
   get_app_settings: () => MOCK_APP_SETTINGS,
   wsl_supported: () => false,
+  workspace_desktop_open: () => undefined,
   addresses_https_status: () => mockAddressesHttps,
   addresses_https_set: (args) => {
     mockAddressesHttps = args?.enabled === true
