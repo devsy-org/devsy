@@ -3,6 +3,7 @@ package devcontainer
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -159,8 +160,12 @@ func (r *runner) checkComposeImages(
 }
 
 func checkComposeProject(policy imagepolicy.Policy, project *composetypes.Project) error {
-	for _, name := range project.ServiceNames() {
-		service := project.Services[name]
+	// A service behind a profile still starts when runServices names it.
+	services := composetypes.Services{}
+	maps.Copy(services, project.DisabledServices)
+	maps.Copy(services, project.Services)
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		service := services[name]
 		if err := checkComposeService(policy, &service); err != nil {
 			return fmt.Errorf("compose service %s: %w", name, err)
 		}

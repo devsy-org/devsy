@@ -38,12 +38,25 @@ func (p Policy) Dockerfile(content []byte, buildArgs map[string]string) error {
 		names: map[string]bool{},
 	}
 	walk.declare(metaArgs, buildArgs)
+	return walk.stages(stages)
+}
+
+type walker struct {
+	policy Policy
+	lexer  *shell.Lex
+	args   []string
+	names  map[string]bool
+}
+
+func (w *walker) stages(stages []instructions.Stage) error {
 	for index, stage := range stages {
-		if err := walk.stage(stage); err != nil {
+		if err := w.stage(stage); err != nil {
 			return err
 		}
-		walk.names[strings.ToLower(stage.Name)] = true
-		walk.names[strconv.Itoa(index)] = true
+		if stage.Name != "" {
+			w.names[strings.ToLower(stage.Name)] = true
+		}
+		w.names[strconv.Itoa(index)] = true
 	}
 	return nil
 }
@@ -61,13 +74,6 @@ func (p Policy) frontend(content []byte) error {
 		return nil
 	}
 	return p.Check(syntax)
-}
-
-type walker struct {
-	policy Policy
-	lexer  *shell.Lex
-	args   []string
-	names  map[string]bool
 }
 
 func (w *walker) declare(metaArgs []instructions.ArgCommand, buildArgs map[string]string) {

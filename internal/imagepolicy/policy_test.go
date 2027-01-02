@@ -63,6 +63,8 @@ func TestDockerfile(t *testing.T) {
 		"FROM later\nFROM ghcr.io/acme/base AS later",
 		"ARG BASE\nFROM ${BASE}",
 		"FROM ghcr.io/acme/base:${TAG}",
+		"FROM ghcr.io/acme/base\nFROM ${UNSET}",
+		"ARG B=ghcr.io/acme/base\nARG B=ubuntu\nFROM $B",
 	}
 	for _, content := range refused {
 		require.ErrorIs(t, policy.Dockerfile([]byte(content), nil), ErrNotAllowed, content)

@@ -57,6 +57,11 @@ func TestCheckComposeProject(t *testing.T) {
 		Services: composetypes.Services{"db": allowed, "worker": built},
 	}))
 
+	require.Error(t, checkComposeProject(policy, &composetypes.Project{
+		Services:         composetypes.Services{"db": allowed},
+		DisabledServices: composetypes.Services{"profiled": {Image: publicImage}},
+	}))
+
 	refused := map[string]composetypes.ServiceConfig{
 		"public image": {Image: "postgres"},
 		"tag of a build": {
