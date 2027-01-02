@@ -47,7 +47,7 @@ func ActiveTask(ctx context.Context, workspaces Executor, workspace string) (str
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stdout bytes.Buffer
-	_ = workspaces.Exec(ctx, workspace, batch.Streams{
+	execErr := workspaces.Exec(ctx, workspace, batch.Streams{
 		Script: "exec " + config.ContainerDevsyHelperLocation +
 			" internal agent-task status </dev/null\n",
 		Stdout: &stdout, Stderr: io.Discard,
@@ -60,6 +60,9 @@ func ActiveTask(ctx context.Context, workspaces Executor, workspace string) (str
 		if task.Active() {
 			return task.Name, nil
 		}
+	}
+	if execErr != nil {
+		return "", fmt.Errorf("run agent task status: %w", execErr)
 	}
 	return "", nil
 }

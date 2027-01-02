@@ -31,3 +31,18 @@ func TestWorkingNamesTheRunningTaskOnly(t *testing.T) {
 	assert.Empty(t, Working(t.Context(), fake{}, "ws"))
 	assert.Empty(t, Working(t.Context(), nil, "ws"))
 }
+
+type failsAfterReply struct{ fake }
+
+func (f failsAfterReply) Exec(ctx context.Context, id string, streams batch.Streams) error {
+	if err := f.fake.Exec(ctx, id, streams); err != nil {
+		return err
+	}
+	return context.DeadlineExceeded
+}
+
+func TestActiveTaskIsUnknownWhenTheCommandFails(t *testing.T) {
+	done := &agenttask.Reply{Tasks: []*agenttask.State{{Name: "old", Status: agenttask.StatusDone}}}
+	_, err := ActiveTask(t.Context(), failsAfterReply{fake{reply: done}}, "ws")
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
