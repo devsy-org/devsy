@@ -5,6 +5,7 @@ import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
 import { Switch } from "$lib/components/ui/switch/index.js"
 import { Spinner } from "$lib/components/ui/spinner/index.js"
+import { imageCatalog, loadImageCatalog } from "$lib/stores/imageCatalog.js"
 import LoadError from "$lib/components/LoadError.svelte"
 import CandidateState from "$lib/components/compare/CandidateState.svelte"
 import CompareLaunchSummary from "$lib/components/compare/CompareLaunchSummary.svelte"
@@ -30,14 +31,11 @@ import {
   validateCompareName,
 } from "$shared/compare.js"
 
-const BUILT_IN = [
-  { id: "claude", label: "Claude Code" },
-  { id: "codex", label: "Codex" },
-  { id: "gemini", label: "Gemini CLI" },
-  { id: "copilot", label: "Copilot CLI" },
-  { id: "opencode", label: "OpenCode" },
-  { id: "grok", label: "Grok Build" },
-]
+let builtIn = $derived(
+  $imageCatalog.agents.flatMap((agent) =>
+    agent.task ? [{ id: agent.task, label: agent.name }] : [],
+  ),
+)
 
 let comparisons = $state<Comparison[]>([])
 let loading = $state(true)
@@ -224,6 +222,7 @@ async function start() {
 }
 
 onMount(() => {
+  void loadImageCatalog()
   const params = new URLSearchParams($querystring)
   const prefill = params.get("source")
   if (prefill) {
@@ -303,7 +302,7 @@ onDestroy(() => {
       <fieldset class="space-y-2">
         <legend class="text-sm font-medium">Agents</legend>
         <div class="flex flex-wrap gap-2">
-          {#each BUILT_IN as agent (agent.id)}
+          {#each builtIn as agent (agent.id)}
             <button
               type="button"
               aria-pressed={picked.includes(agent.id)}

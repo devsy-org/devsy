@@ -64,6 +64,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
+const PLAIN_NAME = /^[a-z][a-z0-9-]*$/
+
+function isOptionalName(value: unknown): boolean {
+  return (
+    value === undefined || (typeof value === "string" && PLAIN_NAME.test(value))
+  )
+}
+
 function isCatalogAgent(value: unknown): value is CatalogAgent {
   if (!isPlainObject(value)) return false
   const v = value as Partial<CatalogAgent>
@@ -72,6 +80,9 @@ function isCatalogAgent(value: unknown): value is CatalogAgent {
     typeof v.name === "string" &&
     typeof v.maintainer === "string" &&
     (v.publisher === "official" || v.publisher === "community") &&
+    isOptionalName(v.command) &&
+    isOptionalName(v.task) &&
+    (v.signIn === undefined || typeof v.signIn === "string") &&
     (v.description === undefined || typeof v.description === "string") &&
     isPlainObject(v.features) &&
     Object.keys(v.features).length > 0 &&
@@ -140,7 +151,26 @@ export async function loadCatalog(
   opts: LoadCatalogOptions,
 ): Promise<LoadCatalogResult> {
   const result = await loadRawCatalog(opts)
-  return { ...result, catalog: withValidAgents(result.catalog) }
+  const catalog = withValidAgents(result.catalog)
+  return { ...result, catalog: await withShippedLaunch(catalog, opts.seedPath) }
+}
+
+async function withShippedLaunch(
+  catalog: ImageCatalog,
+  seedPath: string,
+): Promise<ImageCatalog> {
+  if (catalog.agents?.every((agent) => agent.command)) return catalog
+  const seed = withValidAgents(await readSeed(seedPath))
+  const shipped = new Map(seed.agents?.map((agent) => [agent.id, agent]))
+  return {
+    ...catalog,
+    agents: catalog.agents?.map((agent) => {
+      if (agent.command) return agent
+      const known = shipped.get(agent.id)
+      const { command, task, signIn } = known ?? {}
+      return { ...agent, command, task, signIn }
+    }),
+  }
 }
 
 async function loadRawCatalog(

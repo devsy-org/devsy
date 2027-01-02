@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/codingagent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,7 +43,7 @@ END`
 END`
 	_, err := store.Start(t.Context(), Request{
 		Name: talk, Task: "change the format", Command: command,
-		ResumeCommand: resume, SessionFormat: SessionCodex,
+		ResumeCommand: resume, SessionFormat: codingagent.Codex,
 	})
 	require.NoError(t, err)
 
@@ -181,7 +182,7 @@ func TestStreamedSecretsAreMaskedInSavedMessages(t *testing.T) {
 			command := "cat <<'END'\n" + geminiMessage(t, test.first) + "\n" +
 				geminiMessage(t, test.second) + "\nEND"
 			_, err := store.Start(t.Context(), Request{
-				Name: talk, Command: command, SessionFormat: SessionGemini,
+				Name: talk, Command: command, SessionFormat: codingagent.Gemini,
 				Env: []string{"TOKEN=" + secret},
 			})
 			require.NoError(t, err)
@@ -239,19 +240,19 @@ func TestQuestionOnlyCountsAtTheEndOfTheFinalMessage(t *testing.T) {
 
 func TestFinalMessagePerAgent(t *testing.T) {
 	logs := map[string]string{
-		SessionClaude: `{"type":"assistant","message":{}}
+		codingagent.Claude: `{"type":"assistant","message":{}}
 {"type":"result","result":"last words"}`,
-		SessionCodex: `{"type":"item.completed","item":{"type":"agent_message","text":"first"}}
+		codingagent.Codex: `{"type":"item.completed","item":{"type":"agent_message","text":"first"}}
 {"type":"item.completed","item":{"type":"agent_message","text":"last words"}}`,
-		SessionGemini: `{"type":"message","role":"user","content":"task"}
+		codingagent.Gemini: `{"type":"message","role":"user","content":"task"}
 {"type":"message","role":"assistant","content":"first","delta":true}
 {"type":"tool_use"}
 {"type":"message","role":"assistant","content":"last ","delta":true}
 {"type":"message","role":"assistant","content":"words","delta":true}
 {"type":"result","status":"success"}`,
-		SessionCopilot: `{"type":"assistant.message","data":{"content":"last words"}}
+		codingagent.Copilot: `{"type":"assistant.message","data":{"content":"last words"}}
 {"type":"assistant.message","data":{"content":""}}`,
-		SessionOpenCode: `{"type":"step_start"}
+		codingagent.OpenCode: `{"type":"step_start"}
 {"type":"text","part":{"type":"text","text":"first"}}
 {"type":"step_start"}
 {"type":"text","part":{"type":"text","text":"last words"}}

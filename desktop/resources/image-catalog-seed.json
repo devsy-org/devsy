@@ -92,6 +92,9 @@
   "agents": [
     {
       "id": "claude-code",
+      "command": "claude",
+      "task": "claude",
+      "signIn": "First time: open the link it prints, sign in, and paste the code back.",
       "name": "Claude Code",
       "description": "Anthropic's coding agent for the terminal. Needs a Debian or Ubuntu image.",
       "publisher": "official",
@@ -104,6 +107,9 @@
     },
     {
       "id": "copilot-cli",
+      "command": "copilot",
+      "task": "copilot",
+      "signIn": "First time: type /login and follow the link.",
       "name": "GitHub Copilot CLI",
       "description": "GitHub's coding agent for the terminal. Needs a Debian or Ubuntu image.",
       "publisher": "official",
@@ -115,6 +121,9 @@
     },
     {
       "id": "codex",
+      "command": "codex",
+      "task": "codex",
+      "signIn": "First time: if browser sign-in does not finish, run codex login --device-auth.",
       "name": "Codex",
       "description": "OpenAI's coding agent, installed from its npm package. Needs a Debian or Ubuntu image.",
       "publisher": "community",
@@ -129,6 +138,9 @@
     },
     {
       "id": "gemini-cli",
+      "command": "gemini",
+      "task": "gemini",
+      "signIn": "First time: choose a sign-in option, or set GEMINI_API_KEY.",
       "name": "Gemini CLI",
       "description": "Google's coding agent. Needs a paid Gemini API key or a Code Assist Standard or Enterprise license.",
       "publisher": "community",
@@ -140,6 +152,9 @@
     },
     {
       "id": "opencode",
+      "command": "opencode",
+      "task": "opencode",
+      "signIn": "First time: run opencode auth login to pick a model provider.",
       "name": "OpenCode",
       "description": "Open-source coding agent that works with many model providers. Needs a Debian or Ubuntu image.",
       "publisher": "community",
@@ -151,6 +166,9 @@
     },
     {
       "id": "grok",
+      "command": "grok",
+      "task": "grok",
+      "signIn": "First time: run grok login --device-auth, or set XAI_API_KEY.",
       "name": "Grok Build",
       "description": "xAI's coding agent. Its released program (checked in 1.0.122) contains repository upload code that is not in xAI's published source. Needs a Debian or Ubuntu image.",
       "publisher": "community",

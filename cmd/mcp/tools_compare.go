@@ -18,6 +18,7 @@ import (
 	comparecmd "github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
+	"github.com/devsy-org/devsy/internal/codingagent"
 	"github.com/devsy-org/devsy/internal/compare"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -178,7 +179,7 @@ func (cmd *ServeCmd) compareStart(
 
 func checkAgentSecrets(specs []string) error {
 	var allowed []string
-	for _, agent := range compare.PresetNames() {
+	for _, agent := range codingagent.Names() {
 		allowed = append(allowed, compare.LoginVariables(agent)...)
 	}
 	for _, spec := range specs {
@@ -373,8 +374,11 @@ func registerCompareTools(s *sdkmcp.Server, cmd *ServeCmd) {
 			"workspace; the person's working folder and branches are not touched. Returns at " +
 			"once: poll compare_status, then read changes with compare_diff.\n" +
 			"\n" +
-			"source: path of a local git repository. agents: built-in names (claude, codex, " +
-			"gemini, copilot, opencode, grok) or name=command; the command runs in the copy with " +
+			"source: path of a local git repository. agents: built-in names (" +
+			strings.Join(
+				codingagent.Names(),
+				", ",
+			) + ") or name=command; the command runs in the copy with " +
 			"DEVSY_TASK, DEVSY_CANDIDATE and DEVSY_TRY set and no input.\n" +
 			"candidate_providers: map candidate IDs (such as claude-2 for try 2) to installed " +
 			"provider names. Omit to use the server default. A fixed server provider wins.\n" +

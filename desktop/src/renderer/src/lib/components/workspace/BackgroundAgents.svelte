@@ -57,14 +57,6 @@ let {
   agents: LaunchableAgent[]
 } = $props()
 
-const COMMANDS: Record<string, string> = {
-  "claude-code": "claude",
-  "copilot-cli": "copilot",
-  codex: "codex",
-  "gemini-cli": "gemini",
-  opencode: "opencode",
-  grok: "grok",
-}
 const OWN = "own"
 const HISTORY_LIMIT = 3
 
@@ -79,9 +71,9 @@ let tasks = $derived(
 )
 let busyTask = $derived(tasks.some((task) => task.status === "running"))
 let choices = $derived(
-  agents
-    .filter((agent) => COMMANDS[agent.id])
-    .map((agent) => ({ value: COMMANDS[agent.id], label: agent.name })),
+  agents.flatMap((agent) =>
+    agent.task ? [{ value: agent.task, label: agent.name }] : [],
+  ),
 )
 
 let creating = $state(false)

@@ -42,6 +42,27 @@ vi.mock("$lib/ipc/commands.js", () => ({
   compareCancel: vi.fn(),
   compareDelete: vi.fn(),
   comparePickRepository: vi.fn(),
+  imageCatalogRefresh: vi.fn(),
+  imageCatalogGet: vi.fn(async () => ({
+    origin: "seed",
+    catalog: {
+      version: 1,
+      categories: [],
+      images: [],
+      agents: [
+        ["claude-code", "claude", "Claude Code"],
+        ["codex", "codex", "Codex"],
+      ].map(([id, task, name]) => ({
+        id,
+        task,
+        name,
+        command: task,
+        publisher: "official",
+        maintainer: "x",
+        features: { [`ghcr.io/x/${id}:1`]: {} },
+      })),
+    },
+  })),
 }))
 vi.mock("$lib/router.js", async () => {
   const { readable } = await import("svelte/store")

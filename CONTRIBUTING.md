@@ -225,6 +225,17 @@ mise run desktop:act:build:flatpak
 mise run cli:test:e2e:act:focus "test-pattern"
 ```
 
+## Adding a coding agent
+
+1. Add an entry to `sites/images-devsy-sh/src/catalog.json` and copy it to
+   `desktop/resources/image-catalog-seed.json`: the dev container features that
+   install it, its `command`, and a `signIn` hint. This is enough for the app to
+   offer and open the agent.
+2. To let `devsy agent` run it by name, set `task` to that name and add one file
+   under `internal/codingagent`: how to start and resume it, and how to read its
+   session ID and last message. Register it in `codingagent.go`.
+3. The Agent Catalog workflow installs every catalog entry and runs its command.
+
 ## Developing providers
 
 See [the docs](https://devsy.sh/docs/developing-providers/quickstart) to learn how to build a provider.
