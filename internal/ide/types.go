@@ -56,6 +56,21 @@ type Option struct {
 	ValidationMessage string `json:"validationMessage,omitempty"`
 }
 
+const (
+	ServerHostOption  = "SERVER_HOST"
+	AllInterfacesHost = "0.0.0.0"
+	LoopbackHost      = "127.0.0.1"
+)
+
+func ServerHost() Option {
+	return Option{
+		Name:        ServerHostOption,
+		Description: "The address the IDE server listens on inside the workspace",
+		Default:     AllInterfacesHost,
+		Enum:        []string{AllInterfacesHost, LoopbackHost},
+	}
+}
+
 func (o Options) GetValue(values map[string]config.OptionValue, key string) string {
 	if values != nil && values[key].Value != "" {
 		return values[key].Value

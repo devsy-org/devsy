@@ -34,6 +34,7 @@ const (
 )
 
 var Options = ide.Options{
+	ide.ServerHostOption: ide.ServerHost(),
 	ForwardPortsOption: {
 		Name:        ForwardPortsOption,
 		Description: "If Devsy should automatically do port-forwarding",
