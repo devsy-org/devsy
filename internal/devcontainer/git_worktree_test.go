@@ -78,6 +78,7 @@ func TestLinkedWorktreeLimitedMounts(t *testing.T) {
 		filepath.Join(gitDir, "commondir"):       "ro",
 		filepath.Join(gitDir, "gitdir"):          "ro",
 		filepath.Join(gitDir, "config.worktree"): "ro",
+		filepath.Join(gitDir, "modules"):         "ro",
 		"/workspaces/linked/.git":                "ro",
 	}, mounts)
 }
@@ -127,4 +128,29 @@ func TestFindLinkedWorktreeRefusesForgedPointer(t *testing.T) {
 	_, err := findLinkedWorktree(forged)
 
 	assert.ErrorContains(t, err, "belongs to another folder")
+}
+
+func TestLinkedWorktreeRefusesPlantedLink(t *testing.T) {
+	main, linked := newWorktree(t)
+	gitDir := filepath.Join(main, ".git", "worktrees", "linked")
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(gitDir, "modules")))
+	worktree, err := findLinkedWorktree(linked)
+	require.NoError(t, err)
+	targets, err := worktree.targets("/workspaces/linked")
+	require.NoError(t, err)
+
+	mounts, err := worktree.mounts(targets, provider.GitWorktreeAccessLimited)
+
+	require.ErrorContains(t, err, "is a link")
+	assert.Empty(t, mounts)
+}
+
+func TestRemoveGitWorktreePlaceholderLetsGitRemoveTheWorktree(t *testing.T) {
+	main, linked := newWorktree(t)
+	describeMounts(t, linked, provider.GitWorktreeAccessLimited)
+
+	removeGitWorktreePlaceholder(linked)
+
+	worktreeGit(t, "-C", main, "worktree", "remove", linked)
+	assert.NoDirExists(t, linked)
 }

@@ -29,6 +29,8 @@ attempt 'mv %[3]s %[3]s.old'
 attempt 'mv %[2]s/worktrees %[2]s/moved'
 attempt 'rm %[3]s/commondir'
 attempt 'echo gitdir: /tmp >.git'
+attempt 'mkdir %[3]s/modules/planted'
+attempt 'mv %[3]s/modules %[3]s/moved'
 attempt 'git config --file %[2]s/config core.hooksPath /tmp'
 attempt 'git config core.fsmonitor /bin/true'
 sudo git -c safe.directory='*' worktree prune >/dev/null 2>&1
@@ -76,6 +78,8 @@ func checkAutomaticWorktree(ctx context.Context, f *framework.Framework) {
 	framework.ExpectNoError(f.DevsyWorkspaceDelete(ctx, workspaceID))
 	gomega.Expect(linkedGit(ctx, "-C", fixture.main, "log", "-1", "--format=%s", "first-branch")).
 		To(gomega.Equal("from-container"))
+	linkedGit(ctx, "-C", fixture.first, "checkout", "--", ".")
+	linkedGit(ctx, "-C", fixture.main, "worktree", "remove", fixture.first)
 }
 
 const worktreeFullAccess = `cd %[1]s

@@ -23,6 +23,7 @@ const (
 	gitCommonDirFile  = "commondir"
 	gitBackPointer    = "gitdir"
 	gitWorktreeConfig = "config.worktree"
+	gitModulesDir     = "modules"
 )
 
 type linkedWorktree struct {
@@ -201,6 +202,29 @@ func (w *linkedWorktree) targets(containerFolder string) (worktreeTargets, error
 
 type worktreeMounts struct {
 	mounts []*config.Mount
+	err    error
+}
+
+func (m *worktreeMounts) protectFile(source, target string) {
+	m.protect(source, target, fs.FileMode.IsRegular)
+}
+
+func (m *worktreeMounts) protectDir(source, target string) {
+	m.protect(source, target, fs.FileMode.IsDir)
+}
+
+func (m *worktreeMounts) protect(source, target string, expected func(fs.FileMode) bool) {
+	info, err := os.Lstat(source)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return
+	case err != nil:
+		m.err = errors.Join(m.err, err)
+	case !expected(info.Mode()):
+		m.err = errors.Join(m.err, fmt.Errorf("%s is a link or the wrong type of file", source))
+	default:
+		m.readOnly(source, target)
+	}
 }
 
 func (m *worktreeMounts) writable(source, target string) {
@@ -216,21 +240,33 @@ func (w *linkedWorktree) mounts(
 	targets worktreeTargets,
 	access provider.GitWorktreeAccess,
 ) ([]*config.Mount, error) {
-	if err := createIfMissing(filepath.Join(w.gitDir, gitWorktreeConfig)); err != nil {
+	if err := w.createPlaceholders(); err != nil {
 		return nil, err
 	}
 	result := &worktreeMounts{}
-	var err error
+	addAccessMounts := w.addLimitedMounts
 	if access == provider.GitWorktreeAccessFull {
-		err = w.addFullMounts(result, targets)
-	} else {
-		err = w.addLimitedMounts(result, targets)
+		addAccessMounts = w.addFullMounts
 	}
-	if err != nil {
+	if err := addAccessMounts(result, targets); err != nil {
 		return nil, err
 	}
 	w.addProtectedMounts(result, targets)
+	if result.err != nil {
+		return nil, result.err
+	}
 	return result.mounts, nil
+}
+
+func (w *linkedWorktree) createPlaceholders() error {
+	if err := createIfMissing(filepath.Join(w.gitDir, gitWorktreeConfig)); err != nil {
+		return err
+	}
+	err := os.Mkdir(filepath.Join(w.gitDir, gitModulesDir), 0o750)
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("create the submodule folder: %w", err)
+	}
+	return nil
 }
 
 func (w *linkedWorktree) addLimitedMounts(result *worktreeMounts, targets worktreeTargets) error {
@@ -252,26 +288,35 @@ func (w *linkedWorktree) addFullMounts(result *worktreeMounts, targets worktreeT
 		return fmt.Errorf("create the hooks folder: %w", err)
 	}
 	result.writable(w.commonDir, targets.common)
-	result.readOnly(
-		filepath.Join(w.commonDir, gitWorktreesDir),
-		path.Join(targets.common, gitWorktreesDir),
-	)
-	result.writable(w.gitDir, targets.gitDir)
-	for _, name := range []string{"config", gitWorktreeConfig, "hooks", "modules"} {
-		if source := filepath.Join(w.commonDir, name); exists(source) {
-			result.readOnly(source, path.Join(targets.common, name))
-		}
+	for _, name := range []string{"config", gitWorktreeConfig} {
+		result.protectFile(filepath.Join(w.commonDir, name), path.Join(targets.common, name))
 	}
+	for _, name := range []string{"hooks", gitModulesDir, gitWorktreesDir} {
+		result.protectDir(filepath.Join(w.commonDir, name), path.Join(targets.common, name))
+	}
+	result.writable(w.gitDir, targets.gitDir)
 	return nil
 }
 
 func (w *linkedWorktree) addProtectedMounts(result *worktreeMounts, targets worktreeTargets) {
-	for _, name := range []string{gitCommonDirFile, gitBackPointer, gitWorktreeConfig, "modules"} {
-		if source := filepath.Join(w.gitDir, name); exists(source) {
-			result.readOnly(source, path.Join(targets.gitDir, name))
-		}
+	for _, name := range []string{gitCommonDirFile, gitBackPointer, gitWorktreeConfig} {
+		result.protectFile(filepath.Join(w.gitDir, name), path.Join(targets.gitDir, name))
 	}
-	result.readOnly(filepath.Join(w.folder, ".git"), targets.pointer)
+	result.protectDir(
+		filepath.Join(w.gitDir, gitModulesDir),
+		path.Join(targets.gitDir, gitModulesDir),
+	)
+	result.protectFile(filepath.Join(w.folder, ".git"), targets.pointer)
+}
+
+func removeGitWorktreePlaceholder(folder string) {
+	worktree, err := findLinkedWorktree(folder)
+	if err != nil || worktree == nil {
+		return
+	}
+	if err := os.Remove(filepath.Join(worktree.gitDir, gitModulesDir)); err != nil {
+		log.Debugf("keeping the worktree submodule folder: %v", err)
+	}
 }
 
 func coversTarget(mounts []*config.Mount, target string) bool {
@@ -312,11 +357,6 @@ func sameFile(first, second string) bool {
 	a, errA := os.Stat(first)
 	b, errB := os.Stat(second)
 	return errA == nil && errB == nil && os.SameFile(a, b)
-}
-
-func exists(file string) bool {
-	_, err := os.Stat(file)
-	return err == nil
 }
 
 func isFile(file string) bool {

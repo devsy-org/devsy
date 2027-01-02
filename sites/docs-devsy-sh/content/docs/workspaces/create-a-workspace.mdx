@@ -135,6 +135,10 @@ Git also decides which configuration to read from other files in that directory,
 devsy workspace up ./my-feature --git-worktree-access full
 ```
 
+In both modes, Git on your machine still reads and writes files that the container can change. A program in the container can replace a reflog or a commit message file with a symbolic link, and your next Git command then writes through it to another file on your machine. An ordinary repository in a dev container has the same exposure. Use `none` for a container you don't trust at all.
+
+Delete the workspace before you run `git worktree remove`. Devsy creates an empty `modules` folder for the worktree so that the container can't plant submodule hooks there, and removes it when you delete the workspace. Until then Git refuses to remove the worktree without `--force`.
+
 In both modes the container can read the repository's whole history and configuration, and can move or rewrite any branch. It can also write anything in the worktree folder, as in any workspace. Review a rebase you didn't start before you continue it on your machine. A privileged container isn't held back by read-only mounts.
 
 **Image**
