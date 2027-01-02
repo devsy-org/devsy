@@ -19,6 +19,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/provider"
 )
 
 const (
@@ -189,6 +190,11 @@ func (r *runner) runDockerCompose(
 	}
 	if runParams.options.NoBuild {
 		return r.runResumedDockerCompose(ctx, runParams, composeHelper)
+	}
+	if err := r.checkAllowedImages(
+		ctx, parsedConfig, provider.BuildOptions{CLIOptions: runParams.options.CLIOptions},
+	); err != nil {
+		return nil, err
 	}
 
 	projFiles, err := r.dockerComposeProjectFiles(parsedConfig)

@@ -57,6 +57,9 @@ func (cmd *UpCmd) registerBuildFlags(upCmd *cobra.Command) {
 		flags.String(&cmd.Isolation, names.Isolation, "",
 			"Require isolation for the workspace: \"strong\" runs it in a microVM "+
 				"or fails, and the workspace keeps the requirement"),
+		flags.StringArray(&cmd.AllowImages, names.AllowImage, nil,
+			"Allow the workspace to be made only from matching images, such as "+
+				`"ghcr.io/acme/**" (repeatable; also `+envAllowedImages+`); the workspace keeps the list`),
 		flags.String(&cmd.DevContainerSource, names.DevContainer, "",
 			"Select the devcontainer config source, overriding project discovery: "+
 				`"none" (ignore the project config), "image:<ref>" (use only that image), `+

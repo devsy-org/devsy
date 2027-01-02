@@ -28,6 +28,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/provider"
 )
 
 // dockerlessImage must be a debug variant of kaniko, the agent needs its shell.
@@ -112,6 +113,12 @@ func (r *runner) runSingleContainer(
 	substitutionContext.Userns = options.Userns
 	substitutionContext.UidMap = options.UidMap
 	substitutionContext.GidMap = options.GidMap
+
+	if err := r.checkAllowedImages(
+		ctx, parsedConfig, provider.BuildOptions{CLIOptions: options.CLIOptions},
+	); err != nil {
+		return nil, err
+	}
 
 	containerDetails, err := r.findExistingDevContainer(ctx)
 	if err != nil {

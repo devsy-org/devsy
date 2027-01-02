@@ -33,6 +33,10 @@ func (r *runner) build(
 	substitutionContext *config.SubstitutionContext,
 	options provider.BuildOptions,
 ) (*config.BuildInfo, error) {
+	if err := r.checkAllowedImages(ctx, parsedConfig, options); err != nil {
+		return nil, err
+	}
+
 	var buildInfo *config.BuildInfo
 	var err error
 
@@ -410,7 +414,15 @@ func (r *runner) findPrebuildImage(
 		params.prebuildHash,
 		strings.Join(options.PrebuildRepositories, ","),
 	)
+	policy, err := r.imagePolicy()
+	if err != nil {
+		return nil, err
+	}
 	for _, prebuildRepo := range options.PrebuildRepositories {
+		if err := policy.CheckRepository(prebuildRepo); err != nil {
+			log.Warnf("prebuild not used: %v", err)
+			continue
+		}
 		prebuildImage := prebuildRepo + ":" + params.prebuildHash
 		imageDetails, err := r.lookupPrebuildImage(ctx, prebuildImage, params.targetArch)
 		if ctx.Err() != nil {

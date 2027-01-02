@@ -64,6 +64,8 @@ type Workspace struct {
 	// restarts reuse the same override instead of falling back to discovery.
 	DevContainerSource string `json:"devContainerSource,omitempty"`
 
+	AllowedImages []string `json:"allowedImages,omitempty"`
+
 	// DevContainerConfig holds the config for the devcontainer.json.
 	DevContainerConfig *devcontainerconfig.DevContainerConfig `json:"devContainerConfig,omitempty"`
 

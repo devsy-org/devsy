@@ -74,6 +74,7 @@ type ResolveParams struct {
 	Expiry               *ExpiryRequest
 	Worktree             *providerpkg.WorkspaceWorktree
 	Isolation            string
+	AllowImages          []string
 	ProviderNamed        bool
 }
 
@@ -114,6 +115,10 @@ func Resolve(
 	}
 
 	if err := keepIsolation(devsyConfig, resolved, workspace, params.Isolation); err != nil {
+		return nil, err
+	}
+
+	if err := keepAllowedImages(resolved.provider, workspace, params.AllowImages); err != nil {
 		return nil, err
 	}
 
