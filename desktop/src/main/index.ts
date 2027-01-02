@@ -14,6 +14,7 @@ import {
   workspaceLogsRoute,
   workspaceRoute,
 } from "../shared/app-route.js"
+import { openLinkRoute } from "../shared/open-link.js"
 import { AgentTaskMonitor } from "./agent-tasks.js"
 import { initAnalytics, shutdownAnalytics, trackEvent } from "./analytics.js"
 import { isAppQuitting, markAppQuitting } from "./app-lifecycle.js"
@@ -72,8 +73,7 @@ import { WorkspaceJobs } from "./workspace-jobs.js"
 const PROTOCOL = "devsy"
 
 let mainWindow: BrowserWindow | null = null
-const pendingDeepLinks: string[] = []
-let rendererReady = false
+let startupRoute: string | undefined
 let appTray: AppTray | null = null
 let stopAgentTasks: (() => void) | undefined
 let watcher: Watcher | null = null
@@ -85,17 +85,9 @@ const appNavigation = new AppNavigationController({
 })
 
 function handleDeepLink(url: string): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
-    if (rendererReady) mainWindow.webContents.send("deep-link", url)
-    else pendingDeepLinks.push(url)
-  } else {
-    pendingDeepLinks.push(url)
-    // A login launch can start without a window; open one to deliver the link.
-    if (app.isReady()) createWindow()
-  }
+  const route = openLinkRoute(url)
+  if (app.isReady()) showDevsy(route)
+  else startupRoute = route
 }
 
 function showDevsy(route?: string): void {
@@ -128,7 +120,6 @@ app.on("open-url", (event, url) => {
 function createWindow(): void {
   // A deep link can open the window while startup is still probing the tray.
   if (mainWindow && !mainWindow.isDestroyed()) return
-  rendererReady = false
   windowStateStore ??= new WindowStateStore(
     join(app.getPath("userData"), "window-state.json"),
     (error) => mainLog.warn("Could not save the window position:", error),
@@ -175,7 +166,6 @@ function createWindow(): void {
     "did-start-navigation",
     (_event, _url, isInPlace, isMainFrame) => {
       if (isInPlace || !isMainFrame) return
-      rendererReady = false
       appNavigation.rendererDidStartLoading()
     },
   )
@@ -216,7 +206,7 @@ app.whenReady().then(async () => {
   const startupUrl = process.argv.find((arg) =>
     arg.startsWith(`${PROTOCOL}://`),
   )
-  if (startupUrl) pendingDeepLinks.push(startupUrl)
+  if (startupUrl) startupRoute = openLinkRoute(startupUrl)
 
   // Apply Content Security Policy to all web responses.
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -422,10 +412,7 @@ app.whenReady().then(async () => {
       ) {
         return
       }
-      rendererReady = true
       appNavigation.rendererDidBecomeReady()
-      for (const url of pendingDeepLinks.splice(0))
-        sender.send("deep-link", url)
     },
     workspaceSnapshot: () => watcher?.workspaceSnapshot(),
     refreshWorkspaces: () => watcher?.refreshWorkspaces() ?? Promise.resolve(),
@@ -514,6 +501,7 @@ app.whenReady().then(async () => {
   ) {
     createWindow()
   }
+  if (startupRoute) appNavigation.open(startupRoute)
 
   void linuxDesktopIntegration.refreshOwned().then(({ error }) => {
     if (error) mainLog.warn("Could not update the Devsy launcher:", error)

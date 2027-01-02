@@ -1,0 +1,33 @@
+---
+title: Open in Devsy Links
+sidebar_label: Open in Devsy links
+description: Add an Open in Devsy badge to a repository's README.
+---
+
+An **Open in Devsy** link takes someone from your README to a new workspace for your repository in the Devsy desktop app.
+
+## Add the badge
+
+Paste this into your README and replace the repository address with your own:
+
+```markdown
+[![Open in Devsy](https://img.shields.io/badge/open_in-devsy-7c3aed)](https://www.devsy.sh/open#https://github.com/your-org/your-repo)
+```
+
+The part after `#` is the repository to open. It must be an `https://` address without a username, query or `#`. The usual source suffixes work:
+
+| Open | Address |
+| --- | --- |
+| A branch | `https://github.com/your-org/your-repo@main` |
+| A pull request | `https://github.com/your-org/your-repo@pull/12/head` |
+| A folder in the repository | `https://github.com/your-org/your-repo@subpath:path/to/folder` |
+
+The address stays in the browser. The part of a link after `#` is not sent to devsy.sh.
+
+## What happens on a click
+
+1. The page shows the repository and an **Open in Devsy** button.
+2. The button opens the desktop app on the new workspace form with the repository filled in.
+3. Nothing is created until you choose **Create**. Devsy's [workspace trust](/docs/workspaces/workspace-trust) checks still apply.
+
+These links need the desktop app, version 1.46.0 or later. Tools can also open `devsy://open?source=<address>` directly, with the address URL-encoded.

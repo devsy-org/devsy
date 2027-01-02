@@ -61,12 +61,17 @@ import { timeAgo } from "$lib/utils/time.js"
 import { workspaceView } from "$lib/stores/workspace-view.js"
 import { setupFailures } from "$lib/stores/workspace-health.js"
 import { workspaceLogsRoute } from "$shared/app-route.js"
+import { isLinkableSource } from "$shared/open-link.js"
 import {
   workspaceLabel,
   workspaceMatchesQuery,
 } from "$lib/utils/workspaceLabel.js"
 
 let createSheetOpen = $state(false)
+let linkedSource = $state("")
+$effect(() => {
+  if (!createSheetOpen) linkedSource = ""
+})
 const PAGE_SIZE = 50
 let search = $state($workspaceView.search)
 
@@ -74,6 +79,8 @@ $effect(() => {
   const params = new URLSearchParams($querystring ?? "")
   if (params.get("create") !== "true") return
   createSheetOpen = true
+  const source = params.get("source")
+  linkedSource = isLinkableSource(source) ? source : ""
   const provider = params.get("provider")
   const query = provider ? `?${new URLSearchParams({ provider })}` : ""
   void replace(`/workspaces${query}`)
@@ -442,4 +449,4 @@ async function handleDelete() {
   onconfirm={handleDelete}
 />
 
-<WorkspaceWizard bind:open={createSheetOpen} />
+<WorkspaceWizard bind:open={createSheetOpen} {linkedSource} />

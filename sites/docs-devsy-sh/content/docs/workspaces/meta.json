@@ -2,6 +2,7 @@
   "title": "Workspaces",
   "pages": [
     "create-a-workspace",
+    "open-in-devsy",
     "connect-to-a-workspace",
     "local-addresses",
     "desktop-app",
