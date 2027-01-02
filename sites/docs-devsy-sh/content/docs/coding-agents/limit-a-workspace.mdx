@@ -6,7 +6,7 @@ sidebar_label: "Limit what an agent can reach"
 Use `devsy workspace limit` to let an agent reach only the hosts you approve. You can also let the agent use a supported API key without giving it the key itself.
 
 <Callout type="warn" title="Experimental">
-Workspace limits need Devsy 1.35.0 or later and Docker Engine 28 or later. The workspace must run on your computer, in Docker or in [MicroSandbox](#microsandbox-workspaces). Docker Compose support needs Devsy 1.36.0 and later.
+Workspace limits need Devsy 1.35.0 or later and Docker Engine 28 or later. The workspace must run in Docker, on your computer or on [another machine](#workspaces-on-another-machine), or in [MicroSandbox](#microsandbox-workspaces) on your computer. Docker Compose support needs Devsy 1.36.0 and later.
 </Callout>
 
 ## Set a limit
@@ -68,6 +68,14 @@ In Devsy 1.35.0, recreating a limited workspace builds and sets up the new conta
 - For a single-container workspace, `devsy workspace up` refuses [settings that reach your computer](../workspaces/workspace-trust#when-devsy-asks).
 - Ports the dev container publishes with `appPort` stop working. Forwarded ports still work.
 - Remove the limit before moving the workspace or taking a snapshot.
+
+## Workspaces on another machine
+
+You can limit a Docker workspace that runs on a machine you reach through a provider, such as SSH or a cloud virtual machine. The commands are the same. Devsy runs Docker on that machine, and the proxy runs there next to the workspace.
+
+- The keys you give the workspace are copied to that machine, into the proxy container. The workspace cannot read them, but whoever controls Docker on that machine can.
+- Docker Compose workspaces on another machine cannot be limited yet.
+- The first limit on a machine sends the proxy there, which can take a while on a slow connection.
 
 ## Docker Compose workspaces
 

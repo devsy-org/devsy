@@ -153,7 +153,7 @@ func (p ComposeContainers) networkOf(id string) string {
 func (p ComposeContainers) checkStart(ctx context.Context, network string) ([]string, error) {
 	writable := make(map[string]string)
 	for i := range p.found {
-		writableBindSources(writable, &p.found[i])
+		writableBindSources(filesOf(p.project.Docker), writable, &p.found[i])
 	}
 	var stopped []string
 	for i := range p.found {
@@ -179,7 +179,7 @@ func (m *composeMember) checkLimitedStart(
 	if len(m.NetworkSettings.Networks) != 1 {
 		return errors.New("it also belongs to a network outside the limit")
 	}
-	return errors.Join(m.check(ctx, d, nil), m.checkBindSources(writable))
+	return errors.Join(m.check(ctx, d, nil), m.checkBindSources(ctx, filesOf(d), writable))
 }
 
 func (c Compose) resourceIDs(ctx context.Context, resource string) ([]string, error) {

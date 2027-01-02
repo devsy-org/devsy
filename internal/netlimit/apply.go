@@ -58,11 +58,7 @@ func Check(ctx context.Context, d Docker, r Request) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(
-		found.escapes(),
-		found.holds(r.Routes),
-		found.checkOwnBinds(),
-	); err != nil {
+	if err := errors.Join(found.safe(ctx, d), found.holds(r.Routes)); err != nil {
 		return err
 	}
 	if err := readable(ctx, d, r.Container, r.Routes); err != nil {
@@ -121,7 +117,7 @@ func Attach(ctx context.Context, d Docker, state *State, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(found.escapes(), found.holds(routes), found.checkOwnBinds()); err != nil {
+	if err := errors.Join(found.safe(ctx, d), found.holds(routes)); err != nil {
 		return err
 	}
 	if err := readable(ctx, d, id, routes); err != nil {

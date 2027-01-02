@@ -120,7 +120,11 @@ func limitsOf(client client2.BaseWorkspaceClient) *netlimit.State {
 	return limits
 }
 
-func discardLimits(ctx context.Context, limits *netlimit.State) {
+func discardLimits(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	limits *netlimit.State,
+) {
 	if limits == nil {
 		return
 	}
@@ -130,7 +134,7 @@ func discardLimits(ctx context.Context, limits *netlimit.State) {
 		}
 		return
 	}
-	if err := netlimit.Discard(ctx, netlimit.CLI{Path: limits.Docker}, limits); err != nil {
+	if err := netlimit.Discard(ctx, DockerFor(client, limits), limits); err != nil {
 		log.Warnf("remove the workspace's network proxy: %v", err)
 	}
 }
@@ -185,7 +189,7 @@ func deleteImportedLocal(
 		return id, err
 	}
 	revokeGatewayAccess(ctx, client)
-	discardLimits(ctx, limits)
+	discardLimits(ctx, client, limits)
 
 	return id, nil
 }
@@ -227,10 +231,14 @@ func removeImportedLocalWorkspace(
 	return id, err
 }
 
-func discardManagedLimits(ctx context.Context, limits *netlimit.State) {
+func discardManagedLimits(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	limits *netlimit.State,
+) {
 	if limits != nil && limits.ComposeProject() != "" {
 		project := netlimit.Compose{
-			Docker:  netlimit.CLI{Path: limits.Docker},
+			Docker:  DockerFor(client, limits),
 			Project: limits.ComposeProject(),
 		}
 		if err := project.RequireEmpty(ctx); err != nil {
@@ -238,7 +246,7 @@ func discardManagedLimits(ctx context.Context, limits *netlimit.State) {
 			return
 		}
 	}
-	discardLimits(ctx, limits)
+	discardLimits(ctx, client, limits)
 }
 
 func removeWorkspaceResources(
@@ -261,12 +269,12 @@ func removeWorkspaceResources(
 	if err != nil {
 		revokeIfRecordRemoved(ctx, client)
 		if recordRemoved(client.Context(), client.Workspace()) {
-			discardManagedLimits(ctx, limits)
+			discardManagedLimits(ctx, client, limits)
 		}
 		return id, err
 	}
 	revokeGatewayAccess(ctx, client)
-	discardManagedLimits(ctx, limits)
+	discardManagedLimits(ctx, client, limits)
 	return id, nil
 }
 

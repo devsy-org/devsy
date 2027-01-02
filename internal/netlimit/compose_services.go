@@ -88,7 +88,7 @@ func (p *composePlan) addMembers(containers []container) {
 }
 
 func (p *composePlan) prepare(ctx context.Context, routes []egress.Route) error {
-	if err := p.checkBindSources(); err != nil {
+	if err := p.checkBindSources(ctx); err != nil {
 		return err
 	}
 	for i := range p.members {
@@ -103,14 +103,15 @@ func (p *composePlan) prepare(ctx context.Context, routes []egress.Route) error 
 	return p.remember()
 }
 
-func (p *composePlan) checkBindSources() error {
+func (p *composePlan) checkBindSources(ctx context.Context) error {
+	files := filesOf(p.Docker)
 	writable := make(map[string]string)
 	for i := range p.members {
-		writableBindSources(writable, &p.members[i].container)
+		writableBindSources(files, writable, &p.members[i].container)
 	}
 	for i := range p.members {
 		m := &p.members[i]
-		if err := m.checkBindSources(writable); err != nil {
+		if err := m.checkBindSources(ctx, files, writable); err != nil {
 			return m.wrap(err)
 		}
 	}

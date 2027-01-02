@@ -1,6 +1,8 @@
 package imagebuild
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"debug/elf"
@@ -57,6 +59,32 @@ func (b Builder) Sidecar(ctx context.Context, binary string) (string, error) {
 		return "", err
 	}
 	return details.ID, nil
+}
+
+// SidecarArchive is the build context of the sidecar image, for a Docker that
+// cannot read this computer's files.
+func (b Builder) SidecarArchive(binary string) (archive []byte, tag string, err error) {
+	if err := checkStatic(binary); err != nil {
+		return nil, "", err
+	}
+	contextDir := filepath.Join(b.Dir, "sidecar")
+	dockerfile, tag, err := stageSidecar(contextDir, binary)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"),
+		[]byte(dockerfile), 0o600); err != nil {
+		return nil, "", err
+	}
+	var buffer bytes.Buffer
+	writer := tar.NewWriter(&buffer)
+	if err := writer.AddFS(os.DirFS(contextDir)); err != nil {
+		return nil, "", err
+	}
+	if err := writer.Close(); err != nil {
+		return nil, "", err
+	}
+	return buffer.Bytes(), tag, nil
 }
 
 func stageSidecar(contextDir, binary string) (dockerfile, tag string, err error) {

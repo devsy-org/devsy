@@ -82,7 +82,7 @@ func (c Compose) Lift(ctx context.Context, state *State) error {
 	if err != nil {
 		return err
 	}
-	if err := p.checkBindSources(); err != nil {
+	if err := p.checkBindSources(ctx); err != nil {
 		return err
 	}
 	if err := p.openAndForget(ctx); err != nil {

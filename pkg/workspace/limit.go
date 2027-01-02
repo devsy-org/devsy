@@ -2,8 +2,11 @@ package workspace
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/netlimit"
@@ -13,12 +16,15 @@ import (
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
-var errNotLocalDocker = errors.New(
-	"only workspaces in Docker or MicroSandbox on this computer can be limited for now",
+var errNotLimitable = errors.New(
+	"only workspaces in Docker, or in MicroSandbox on this computer, can be limited for now",
 )
 
 type Limitable struct {
-	Docker      netlimit.CLI
+	Docker     netlimit.Docker
+	DockerPath string
+	// Remote marks a workspace on another machine.
+	Remote      bool
 	Container   string
 	Project     string
 	Running     bool
@@ -32,23 +38,22 @@ func FindLimitable(
 	var found Limitable
 	full, ok := client.(client2.WorkspaceClient)
 	if !ok {
-		return found, errNotLocalDocker
+		return found, errNotLimitable
 	}
 	_, info, err := full.AgentInfo(provider.CLIOptions{})
 	if err != nil {
 		return found, err
 	}
-	if !info.Agent.IsDockerDriver() || info.Agent.Local != config.BoolTrue {
-		return found, errNotLocalDocker
+	if !info.Agent.IsDockerDriver() {
+		return found, errNotLimitable
 	}
-	found.Docker = netlimit.CLI{Path: info.Agent.Docker.Path}
+	found.DockerPath = info.Agent.Docker.Path
+	found.Remote = info.Agent.Local != config.BoolTrue
+	found.Docker = DockerFor(client, &netlimit.State{
+		Docker: found.DockerPath, Remote: found.Remote,
+	})
 	found.DownloadURL = info.Agent.DownloadURL
-	runtime := NewDockerRuntime(client.WorkspaceConfig(), "")
-	runtime.localAgentDataPath = &info.Agent.DataPath
-	details, err := runtime.helper.FindDevContainer(
-		ctx, []string{config.DevcontainerIDLabel + "=" +
-			devcontainer.GetRunnerIDFromWorkspace(client.WorkspaceConfig())},
-	)
+	details, err := findContainer(ctx, client, info, found)
 	if err != nil {
 		return found, fmt.Errorf("find the workspace container: %w", err)
 	}
@@ -58,6 +63,67 @@ func FindLimitable(
 		found.Running = details.State.Status == devcconfig.ContainerStatusRunning
 	}
 	return found, nil
+}
+
+func findContainer(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	info *provider.AgentWorkspaceInfo,
+	found Limitable,
+) (*devcconfig.ContainerDetails, error) {
+	label := config.DevcontainerIDLabel + "=" +
+		devcontainer.GetRunnerIDFromWorkspace(client.WorkspaceConfig())
+	if !found.Remote {
+		runtime := NewDockerRuntime(client.WorkspaceConfig(), "")
+		runtime.localAgentDataPath = &info.Agent.DataPath
+		return runtime.helper.FindDevContainer(ctx, []string{label})
+	}
+	return findRemoteContainer(ctx, found.Docker, label)
+}
+
+func findRemoteContainer(
+	ctx context.Context,
+	docker netlimit.Docker,
+	label string,
+) (*devcconfig.ContainerDetails, error) {
+	listed, err := docker.Run(ctx, nil, "ps", "-a", "-q", "--no-trunc", "--filter", "label="+label)
+	if err != nil {
+		return nil, err
+	}
+	ids := strings.Fields(string(listed))
+	if len(ids) == 0 {
+		return nil, nil //nolint:nilnil // the workspace has no container
+	}
+	raw, err := docker.Run(ctx, nil, "container", "inspect", ids[0])
+	if err != nil {
+		return nil, err
+	}
+	var details []*devcconfig.ContainerDetails
+	if err := json.Unmarshal(raw, &details); err != nil || len(details) != 1 {
+		return nil, fmt.Errorf("read the settings of container %s", ids[0])
+	}
+	return details[0], nil
+}
+
+// DockerFor returns the Docker that holds a workspace's limit.
+func DockerFor(client client2.BaseWorkspaceClient, state *netlimit.State) netlimit.Docker {
+	if !state.Remote {
+		return netlimit.CLI{Path: state.Docker}
+	}
+	return netlimit.Remote{Path: state.Docker, Exec: func(
+		ctx context.Context,
+		command string,
+		stdin io.Reader,
+		stdout, stderr io.Writer,
+	) error {
+		full, ok := client.(client2.WorkspaceClient)
+		if !ok {
+			return errNotLimitable
+		}
+		return full.Command(ctx, client2.CommandOptions{
+			Command: command, Stdin: stdin, Stdout: stdout, Stderr: stderr,
+		})
+	}}
 }
 
 func DetectComposeLimit(ctx context.Context, client client2.BaseWorkspaceClient) (string, error) {
@@ -74,7 +140,7 @@ func DetectComposeLimit(ctx context.Context, client client2.BaseWorkspaceClient)
 
 func ComposeLimit(
 	client client2.BaseWorkspaceClient,
-	docker netlimit.CLI,
+	docker netlimit.Docker,
 	project string,
 ) netlimit.Compose {
 	return netlimit.Compose{
@@ -90,7 +156,7 @@ func LiftLimit(
 	state *netlimit.State,
 ) error {
 	if project := state.ComposeProject(); project != "" {
-		compose := ComposeLimit(client, netlimit.CLI{Path: state.Docker}, project)
+		compose := ComposeLimit(client, DockerFor(client, state), project)
 		return compose.Lift(ctx, state)
 	}
 	found, err := FindLimitable(ctx, client)

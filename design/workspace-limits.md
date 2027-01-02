@@ -53,6 +53,18 @@ the whole file system.
 
 A new limit replaces the proxy only after the new one is ready.
 
+## Another machine
+
+The limit is the same Docker objects, made on the machine that runs the
+workspace. Devsy runs each `docker` command there through the provider's
+command, so no new agent command or protocol is needed, and the record of the
+limit stays on the computer that set it. The checks of bind sources and runtime
+sockets read that machine's files. The proxy image's build context is sent to
+that Docker.
+
+A limit needs no process on the computer that set it: the internal network and
+the proxy container stay across restarts of the machine.
+
 ## Docker Compose projects
 
 All running services in the project join the same internal network and leave
@@ -89,7 +101,7 @@ ports do not work on the internal network. Devsy warns when it finds them.
 
 ## Not in this version
 
-- Remote machines, Kubernetes and Apple containers. MicroSandbox is covered in
+- Kubernetes, Apple containers, and Compose projects on another machine. MicroSandbox is covered in
   [microvm-limits.md](microvm-limits.md).
 - Git over HTTPS or SSH with a held key.
 - Keys for Codex and Gemini: neither takes its API address from a variable alone.
