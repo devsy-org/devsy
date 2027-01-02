@@ -10,12 +10,12 @@ if ! command -v npm >/dev/null 2>&1; then
 fi
 
 case "$(uname -m)" in
-x86_64 | amd64) arch=x64 ;;
-aarch64 | arm64) arch=arm64 ;;
-*)
-    echo "Grok Build has no Linux build for $(uname -m)." >&2
-    exit 1
-    ;;
+    x86_64 | amd64) arch=x64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *)
+        echo "Grok Build has no Linux build for $(uname -m)." >&2
+        exit 1
+        ;;
 esac
 
 version="${VERSION:-latest}"
