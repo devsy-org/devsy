@@ -255,12 +255,25 @@ func contains(ctx context.Context, repository, target, tip string) bool {
 	); drivers != "" {
 		return false
 	}
+	if !changesSomething(ctx, repository, target, tip) {
+		return false
+	}
 	merged, err := run(ctx, repository, "merge-tree", "--write-tree", target, tip)
 	if err != nil {
 		return false
 	}
 	current, err := resolve(ctx, repository, target+"^{tree}")
 	return err == nil && merged == current
+}
+
+func changesSomething(ctx context.Context, repository, target, tip string) bool {
+	fork, err := run(ctx, repository, "merge-base", target, tip)
+	if err != nil {
+		return false
+	}
+	_, err = run(ctx, repository, "diff", "--quiet", "--no-ext-diff", fork, tip)
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1
 }
 
 func committedOn(ctx context.Context, worktree Worktree) bool {

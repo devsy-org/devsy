@@ -132,9 +132,21 @@ func (o CleanOptions) clean(
 		return kept(reason), err
 	}
 	if o.DryRun {
-		return outcome{result: WouldRemove}, nil
+		return o.preview(state), nil
 	}
 	return o.remove(ctx, entry)
+}
+
+func (o CleanOptions) preview(state State) outcome {
+	would := outcome{result: WouldRemove}
+	switch {
+	case state.Ignored == "":
+	case o.IncludeIgnored:
+		would.detail = "including ignored files (" + state.Ignored + ")"
+	default:
+		would.detail = "the folder would be kept for its ignored files (" + state.Ignored + ")"
+	}
+	return would
 }
 
 func unsafeFolder(entry *provider.Workspace, all []*provider.Workspace) string {
@@ -234,5 +246,9 @@ func (o CleanOptions) removeFolder(ctx context.Context, worktree Worktree) (outc
 	if err := Remove(ctx, worktree); err != nil {
 		return outcome{}, fmt.Errorf("the workspace is removed but its folder is not: %w", err)
 	}
-	return outcome{result: Removed}, nil
+	done := outcome{result: Removed}
+	if state.Ignored != "" {
+		done.detail = "deleted ignored files (" + state.Ignored + ")"
+	}
+	return done, nil
 }

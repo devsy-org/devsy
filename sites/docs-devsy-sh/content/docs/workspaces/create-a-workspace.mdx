@@ -130,7 +130,7 @@ A merged branch includes one that was squashed or rebased: Devsy checks that mer
 Add `--dry-run` to see what it would do. For everything kept, `prune --merged` shows why and the command to remove it yourself. The branch itself is never deleted. Devsy keeps everything when it can't be sure the work is safe:
 
 - The branch has no commit made on it on this computer.
-- Its changes aren't provably in the default branch.
+- Its changes aren't provably in the default branch, or its commits cancel out and aren't merged.
 - The folder has uncommitted or untracked files, an unfinished merge or rebase, submodules, or files Git is told to skip.
 - The workspace is busy, an agent task is working in it, or its files may live in the container rather than in the folder.
 

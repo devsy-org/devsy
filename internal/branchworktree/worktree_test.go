@@ -66,6 +66,13 @@ func (s *WorktreeSuite) TestNewBranchIsNotMerged() {
 	s.False(s.inspect(worktree).Merged)
 }
 
+func (s *WorktreeSuite) TestNewTaskStaysWhenMainHasMovedAhead() {
+	worktree := s.ensure("fresh")
+	s.write(s.repository, "other", "x")
+	s.commit(s.repository, "main moves on")
+	s.False(s.inspect(worktree).Merged)
+}
+
 func (s *WorktreeSuite) TestMergedAndCleanThenRemoved() {
 	worktree := s.ensure("done")
 	s.work(worktree)
@@ -99,6 +106,11 @@ func (s *WorktreeSuite) TestSquashAndRebaseMergesAreProven() {
 
 func (s *WorktreeSuite) TestUnprovableMergesAreKept() {
 	for name, change := range map[string]func(Worktree){
+		"commits cancel out": func(w Worktree) {
+			s.git(w.Path, "revert", "--no-edit", "HEAD")
+			s.write(s.repository, "other", "x")
+			s.commit(s.repository, "main moves on")
+		},
 		"reverted": func(Worktree) {
 			s.squash("task")
 			s.git(s.repository, "revert", "--no-edit", "HEAD")
