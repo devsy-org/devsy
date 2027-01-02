@@ -27,6 +27,7 @@ import (
 	_ "github.com/devsy-org/devsy/e2e/tests/goal"
 	_ "github.com/devsy-org/devsy/e2e/tests/ide"
 	_ "github.com/devsy-org/devsy/e2e/tests/integration"
+	_ "github.com/devsy-org/devsy/e2e/tests/isolation"
 	_ "github.com/devsy-org/devsy/e2e/tests/land"
 	_ "github.com/devsy-org/devsy/e2e/tests/limit"
 	_ "github.com/devsy-org/devsy/e2e/tests/logs"
