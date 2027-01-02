@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 
 	"github.com/devsy-org/devsy/pkg/config"
@@ -29,6 +30,14 @@ type SupervisedStartOptions struct {
 // command already has Stdout/Stderr configured. The PID is recorded in
 // TMPDIR/commandName.pid. These files are not cleaned up on exit.
 func StartBackgroundOnce(commandName string, createCommand CreateCommand) error {
+	return startOnce(commandName, "", createCommand)
+}
+
+func StartBackgroundOnceOn(commandName, listenHost string, createCommand CreateCommand) error {
+	return startOnce(commandName, listenHost, createCommand)
+}
+
+func startOnce(commandName, listenHost string, createCommand CreateCommand) error {
 	paths, err := resolveProcessPaths(commandName)
 	if err != nil {
 		return err
@@ -43,23 +52,14 @@ func StartBackgroundOnce(commandName string, createCommand CreateCommand) error 
 	} else if !locked {
 		return nil
 	}
-	defer func() {
-		if unlockErr := fileLock.Unlock(); unlockErr != nil {
-			fmt.Fprintf(
-				os.Stderr,
-				"warning: failed to release lock %s: %v\n",
-				paths.lockFile,
-				unlockErr,
-			)
-		}
-	}()
+	defer unlockProcess(fileLock, paths.lockFile)
 
 	running, err := isProcessRunning(paths.pidFile)
 	if err != nil {
 		return err
 	}
 	if running {
-		return nil
+		return sameListenHost(commandName, paths.pidFile+hostRecordSuffix, listenHost)
 	}
 
 	cmd, err := createCommand()
@@ -67,7 +67,48 @@ func StartBackgroundOnce(commandName string, createCommand CreateCommand) error 
 		return err
 	}
 
-	return startCommand(cmd, paths.pidFile, paths.streamsFile)
+	if err := startCommand(cmd, paths.pidFile, paths.streamsFile); err != nil {
+		return err
+	}
+	return recordListenHost(paths.pidFile+hostRecordSuffix, listenHost)
+}
+
+const (
+	hostRecordSuffix = ".host"
+	unrecordedHost   = "0.0.0.0"
+)
+
+func recordListenHost(record, listenHost string) error {
+	if listenHost == "" {
+		return nil
+	}
+	if err := os.WriteFile(record, []byte(listenHost), 0o600); err != nil {
+		return fmt.Errorf("record listen address: %w", err)
+	}
+	return nil
+}
+
+func sameListenHost(commandName, record, listenHost string) error {
+	if listenHost == "" {
+		return nil
+	}
+	running := unrecordedHost
+	if raw, err := os.ReadFile(filepath.Clean(record)); err == nil {
+		running = string(raw)
+	}
+	if running != listenHost {
+		return fmt.Errorf(
+			"%s is already listening on %s, not %s: stop the workspace and start it again",
+			commandName, running, listenHost,
+		)
+	}
+	return nil
+}
+
+func unlockProcess(fileLock *flock.Flock, lockFile string) {
+	if err := fileLock.Unlock(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: failed to release lock %s: %v\n", lockFile, err)
+	}
 }
 
 type processPaths struct {

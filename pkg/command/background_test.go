@@ -3,6 +3,7 @@ package command
 import (
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -64,4 +65,20 @@ func TestStartBackgroundOnceSkipsSecondCall(t *testing.T) {
 	err = StartBackgroundOnce(commandName, createCmd)
 	require.NoError(t, err)
 	assert.Equal(t, 1, callCount, "StartBackgroundOnce must skip when process is already running")
+}
+
+func TestSameListenHostRefusesAChangedAddress(t *testing.T) {
+	record := filepath.Join(t.TempDir(), "ide.host")
+	if err := sameListenHost("ide", record, "0.0.0.0"); err != nil {
+		t.Fatalf("a server started before addresses were recorded: %v", err)
+	}
+	if err := sameListenHost("ide", record, "127.0.0.1"); err == nil {
+		t.Fatal("expected a server on all interfaces to be refused")
+	}
+	if err := recordListenHost(record, "127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sameListenHost("ide", record, "127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
 }

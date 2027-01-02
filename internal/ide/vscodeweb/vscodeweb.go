@@ -176,7 +176,7 @@ func (v *VSCodeWeb) Start() error {
 		return fmt.Errorf("find binary: %w", err)
 	}
 
-	return command.StartBackgroundOnce("vscode-web", func() (*exec.Cmd, error) {
+	return command.StartBackgroundOnceOn("vscode-web", v.host, func() (*exec.Cmd, error) {
 		log.Infof("Starting VS Code Web (serve-web) in background")
 		// serve-web downloads the VS Code server payload on the first browser
 		// connect, so the container needs outbound network access. Surfaced
