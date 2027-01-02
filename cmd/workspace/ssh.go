@@ -13,6 +13,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/machine"
+	"github.com/devsy-org/devsy/internal/activity"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/credentials"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
@@ -310,7 +311,11 @@ func (cmd *SSHCmd) execute(ctx context.Context, args []string) error {
 	if err := cmd.withholdFromLimited(ctx, devsyConfig, client); err != nil {
 		return err
 	}
-	return cmd.Run(ctx, devsyConfig, client)
+	err = cmd.Run(ctx, devsyConfig, client)
+	if cmd.Command != "" && !cmd.Stdio {
+		activity.RecordCommand(client.WorkspaceConfig(), cmd.Command, err)
+	}
+	return err
 }
 
 func (cmd *SSHCmd) applyForwardingOnly(

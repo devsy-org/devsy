@@ -114,6 +114,7 @@ type PathManager interface {
 	// State sub-paths.
 	LogDir() (string, error)
 	TaskDir() (string, error)
+	ActivityDir() (string, error)
 	WorkspaceLogsDir() (string, error)
 }
 
@@ -283,6 +284,10 @@ func (b *basePathManager) ProcessStreamsFile(name string) (string, error) {
 
 func (b *basePathManager) LogDir() (string, error) {
 	return joinUnder(b.pm.StateDir, "logs")
+}
+
+func (b *basePathManager) ActivityDir() (string, error) {
+	return joinUnder(b.pm.StateDir, "activity")
 }
 
 // TaskDir holds state files for detached background tasks.

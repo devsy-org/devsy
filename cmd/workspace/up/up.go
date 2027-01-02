@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/activity"
 	"github.com/devsy-org/devsy/internal/agent/tunnel"
 	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
 	"github.com/devsy-org/devsy/internal/clierr"
@@ -764,6 +765,7 @@ func (cmd *UpCmd) executeDevsyUp(
 	defer cmd.setupHop.Close()
 	wctx, err := cmd.runDevsyUp(run.Context(ctx), devsyConfig, client)
 	run.Finish(err, true)
+	cmd.recordActivity(client.WorkspaceConfig(), err)
 	if err != nil {
 		return nil, clierr.WithContext(err, run.FailureContext())
 	}
@@ -772,6 +774,13 @@ func (cmd *UpCmd) executeDevsyUp(
 	}
 
 	return wctx, nil
+}
+
+func (cmd *UpCmd) recordActivity(ws *provider2.Workspace, err error) {
+	if cmd.createdWorkspace {
+		activity.Record(activity.WorkspaceCreate, ws, err, activity.Detail{})
+	}
+	activity.Record(activity.WorkspaceStart, ws, err, activity.Detail{})
 }
 
 func (cmd *UpCmd) runDevsyUp(

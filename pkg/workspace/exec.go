@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/activity"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/docker"
@@ -594,6 +595,7 @@ func ExecOneShot(ctx context.Context, opts ExecOneShotOptions) (*ExecOneShotResu
 		Stderr:  opts.Stderr,
 	})
 	duration := time.Since(start)
+	recordOneShot(resolved.config, opts.Command[0], exitCode, runErr)
 
 	res := &ExecOneShotResult{
 		ExitCode:       exitCode,
@@ -614,6 +616,13 @@ func ExecOneShot(ctx context.Context, opts ExecOneShotOptions) (*ExecOneShotResu
 		return res, runErr
 	}
 	return res, nil
+}
+
+func recordOneShot(ws *provider2.Workspace, program string, code int, err error) {
+	if err == nil && code != 0 {
+		err = &CommandExitError{Code: code}
+	}
+	activity.RecordCommand(ws, program, err)
 }
 
 // execOneShotWithRuntime is the testable seam: takes an already-resolved
@@ -649,6 +658,7 @@ type resolvedExecTarget struct {
 	workdir string
 	envMap  map[string]string
 	unlock  func()
+	config  *provider2.Workspace
 }
 
 func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedExecTarget, error) {
@@ -699,6 +709,7 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 		workdir: workdir,
 		envMap:  envMap,
 		unlock:  unlock,
+		config:  workspaceConfig,
 	}, nil
 }
 

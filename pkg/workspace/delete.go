@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/devsy-org/devsy/internal/activity"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/ide/opener"
 	"github.com/devsy-org/devsy/internal/netlimit"
@@ -49,7 +50,17 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		}
 		client = loaded
 	}
+	deleted := client.WorkspaceConfig()
+	id, err := quiesceAndDelete(ctx, client, opts)
+	activity.Record(activity.WorkspaceDelete, deleted, err, activity.Detail{})
+	return id, err
+}
 
+func quiesceAndDelete(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	opts DeleteOptions,
+) (string, error) {
 	quiesceIfWanted := func() error {
 		return GuardedQuiesce{
 			Context:     client.Context(),

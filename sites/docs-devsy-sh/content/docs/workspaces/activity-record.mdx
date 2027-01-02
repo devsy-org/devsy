@@ -1,0 +1,17 @@
+---
+title: "Activity record"
+sidebar_label: "Activity record"
+---
+
+Devsy keeps a summary of what happened in the workspaces on your computer: when each one was created, started, stopped and deleted, and which programs `devsy workspace exec`, `devsy workspace ssh --command` and the MCP server ran in them.
+
+```sh
+devsy activity list
+devsy activity list --workspace my-app --result-format json
+```
+
+The record stays on your computer. It holds program names and exit codes, never command arguments, output or file contents. Commands you type in an interactive shell are not recorded.
+
+Devsy labels each event with your user name, or with `agent` for the MCP server. Set `DEVSY_ACTOR=agent:my-bot` to label the commands of another tool. The label is not proof of who acted, and anyone who can write your files can change the record.
+
+A program can copy the record in batches: pass the `next` value of one JSON answer as `--after` in the following call.
