@@ -15,7 +15,6 @@ import {
   comparePlan,
   compareStart,
   compareStatus,
-  imageCatalogGet,
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
 import { activeContext } from "$lib/stores/contexts.js"
@@ -43,27 +42,6 @@ vi.mock("$lib/ipc/commands.js", () => ({
   compareCancel: vi.fn(),
   compareDelete: vi.fn(),
   comparePickRepository: vi.fn(),
-  imageCatalogRefresh: vi.fn(),
-  imageCatalogGet: vi.fn(async () => ({
-    origin: "seed",
-    catalog: {
-      version: 1,
-      categories: [],
-      images: [],
-      agents: [
-        ["claude-code", "claude", "Claude Code"],
-        ["codex", "codex", "Codex"],
-      ].map(([id, task, name]) => ({
-        id,
-        task,
-        name,
-        command: task,
-        publisher: "official",
-        maintainer: "x",
-        features: { [`ghcr.io/x/${id}:1`]: {} },
-      })),
-    },
-  })),
 }))
 vi.mock("$lib/router.js", async () => {
   const { readable } = await import("svelte/store")
@@ -142,13 +120,11 @@ describe("compare screens", () => {
     expect(compareStart).not.toHaveBeenCalled()
   })
 
-  it("offers the shipped agents when the catalog lists none", async () => {
-    vi.mocked(imageCatalogGet).mockResolvedValueOnce({
-      origin: "remote",
-      catalog: { version: 1, categories: [], images: [] },
-    })
+  it("offers every shipped agent", async () => {
     render(ComparePage)
-    expect(await screen.findByRole("button", { name: "OpenCode" })).toBeTruthy()
+    for (const name of ["Claude Code", "Codex", "OpenCode", "Grok Build"]) {
+      expect(await screen.findByRole("button", { name })).toBeTruthy()
+    }
   })
 
   it("starts a comparison and opens it", async () => {
