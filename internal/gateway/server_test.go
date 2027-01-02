@@ -1104,3 +1104,28 @@ func (s *ServerSuite) TestRefusedSessionAcknowledgesOnlyApprovedRequests() {
 	s.Require().NoError(err)
 	s.Contains(string(stderr), msg)
 }
+
+func (s *ServerSuite) TestExitStatusReachesGuestBeforeEOF() {
+	e := newGatewayEnv(s.T(), nil)
+	client := e.dialGrant(e.grant(testUID1))
+
+	for range 50 {
+		ch, reqs, err := client.OpenChannel(channelSession, nil)
+		s.Require().NoError(err)
+		ok, err := ch.SendRequest(reqExec, true, ssh.Marshal(stringPayload{Value: "echo"}))
+		s.Require().NoError(err)
+		s.Require().True(ok)
+
+		_, err = io.ReadAll(ch)
+		s.Require().NoError(err)
+
+		select {
+		case r := <-reqs:
+			s.Require().NotNil(r)
+			s.Require().Equal("exit-status", r.Type)
+		default:
+			s.Require().Fail("EOF arrived before the exit status")
+		}
+		_ = ch.Close()
+	}
+}
