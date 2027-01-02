@@ -39,9 +39,13 @@ func newLinkedWorktreeFixture(ctx context.Context) linkedWorktreeFixture {
 		second: filepath.Join(root, "second"),
 	}
 	linkedGit(ctx, "init", "-b", "main", f.main)
+	user := "vscode"
+	if os.Getuid() == 0 {
+		user = microsandboxRootUser
+	}
 	writeLinkedFile(
 		f.main, ".devcontainer.json",
-		`{"image":"mcr.microsoft.com/devcontainers/base:ubuntu-24.04","remoteUser":"vscode"}`,
+		`{"image":"mcr.microsoft.com/devcontainers/base:ubuntu-24.04","remoteUser":"`+user+`"}`,
 	)
 	writeLinkedFile(f.main, "staged.txt", "original\n")
 	writeLinkedFile(f.main, "unstaged.txt", "original\n")
