@@ -30,6 +30,8 @@ describe("open links", () => {
     "image:alpine",
     "--provider=evil",
     "https://github.com",
+    "https:///user:token@example.com/a/b",
+    "https:///github.com@evil.example/org/repo",
     "https://user:token@github.com/a/b",
     "https://github.com@evil.example/a",
     "https://github.com/a/b c",

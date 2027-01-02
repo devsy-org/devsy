@@ -682,7 +682,12 @@ $effect(() => {
   if (!open || !linkedSource) return
   const source = linkedSource
   untrack(() => {
-    if (currentStep !== "form") return
+    if (currentStep !== "form") {
+      toasts.info(
+        "The link was not applied while a workspace is being set up. Open it again afterwards.",
+      )
+      return
+    }
     sourceType = "git"
     repoUrl = source
     refValue = ""

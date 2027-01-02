@@ -84,10 +84,18 @@ const appNavigation = new AppNavigationController({
   createWindow: () => createWindow(),
 })
 
+function keepStartupLink(url: string | undefined): void {
+  if (url) startupRoute = openLinkRoute(url) ?? startupRoute
+}
+
 function handleDeepLink(url: string): void {
+  if (!app.isReady()) {
+    keepStartupLink(url)
+    return
+  }
   const route = openLinkRoute(url)
-  if (app.isReady()) showDevsy(route)
-  else startupRoute = route
+  if (route) startupRoute = undefined
+  showDevsy(route)
 }
 
 function showDevsy(route?: string): void {
@@ -206,7 +214,7 @@ app.whenReady().then(async () => {
   const startupUrl = process.argv.find((arg) =>
     arg.startsWith(`${PROTOCOL}://`),
   )
-  if (startupUrl) startupRoute = openLinkRoute(startupUrl)
+  keepStartupLink(startupUrl)
 
   // Apply Content Security Policy to all web responses.
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {

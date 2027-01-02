@@ -17,6 +17,8 @@ test('refuses anything but a plain https repository', () => {
     '#devsy://open?source=x',
     '#https://github.com',
     '#https://user@github.com/a/b',
+    '#https:///user:token@example.com/a/b',
+    '#https:///github.com@evil.example/org/repo',
     '#https://github.com/a/b?x=1',
     '#https://github.com/a/%20b c',
     '#https%3A%2F%2Fgithub.com%2Fa%2F%ZZ',

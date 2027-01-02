@@ -2,12 +2,12 @@ const MAX_SOURCE_LENGTH = 2048;
 
 function isLinkableSource(value: string): boolean {
   if (value.length > MAX_SOURCE_LENGTH) return false;
-  if (!/^https:\/\/[!-~]+$/.test(value) || /["'`<>\\?#]/.test(value)) return false;
+  if (!/^https:\/\/(?!\/)[!-~]+$/.test(value) || /["'`<>\\?#]/.test(value)) return false;
   if (/(^|[/:])\.\.([/@]|$)/.test(value)) return false;
   if (value.slice('https://'.length).split('/')[0].includes('@')) return false;
   try {
     const url = new URL(value);
-    return url.hostname !== '' && url.pathname.length > 1;
+    return url.username === '' && url.password === '' && url.hostname !== '' && url.pathname.length > 1;
   } catch {
     return false;
   }
