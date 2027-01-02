@@ -274,7 +274,7 @@ func registerAgentTools(s *sdkmcp.Server, cmd *ServeCmd) {
 			"The agent keeps working after this server stops; poll " +
 			"agent_status.\n" +
 			"\n" +
-			"agent: a built-in name (claude, codex, gemini, copilot, opencode) or name=command. " +
+			"agent: a built-in name (claude, codex, gemini, copilot, opencode, grok) or name=command. " +
 			"pass_env: names of this server's environment variables the agent signs in with; " +
 			"only the built-in agents' sign-in variables, such as ANTHROPIC_API_KEY. " +
 			"waiting_exit: the exit status with which a name=command agent says it has a " +

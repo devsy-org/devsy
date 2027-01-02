@@ -28,6 +28,7 @@ With `--key`, Devsy reads the value from the matching environment variable on yo
 | `claude` | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code with a subscription token |
 | `anthropic` | `ANTHROPIC_API_KEY` | Claude Code and the Anthropic SDKs |
 | `openai` | `OPENAI_API_KEY` | Tools that read `OPENAI_BASE_URL`, such as the OpenAI SDKs |
+| `xai` | `XAI_API_KEY` | Grok Build, which reads `GROK_XAI_API_BASE_URL` |
 
 You can use either `claude` or `anthropic`, since they use the same base URL. The Codex and Gemini CLIs do not support held keys. Inside the workspace, the variable contains `devsy-holds-this-key`. The matching base URL points to a proxy outside the workspace that adds the real key to requests.
 

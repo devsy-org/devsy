@@ -1,0 +1,47 @@
+---
+title: Grok Build
+description: Install xAI's Grok Build in a workspace, sign in, and know what it may send.
+---
+
+[Grok Build](https://docs.grok.com/build/overview) is xAI's coding agent for the terminal. Devsy installs it only when you choose it.
+
+## Before you install it
+
+In July 2026, Grok Build was [reported to upload whole Git repositories](https://thehackernews.com/2026/07/grok-build-uploads-entire-git.html), including committed secrets. xAI turned that off from its servers and later published the source.
+
+We checked version 1.0.122 in January 2027:
+
+- The released program contains code for bundling and uploading a repository. We did not find that code in [xAI's published source](https://github.com/xai-org/grok-build).
+- With an invalid API key, it contacted only `api.x.ai`. In a run against a stand-in for xAI's API with default settings, no other host was contacted and nothing from the repository was uploaded.
+- With telemetry switched on, it also contacted `grok.com` and `api.mixpanel.com`.
+- We could not test a signed-in account, so we cannot say whether or when the upload code runs.
+
+Do not give it a repository that you are not willing to send to xAI.
+
+The Devsy feature sets `GROK_TELEMETRY_TRACE_UPLOAD=false`, which turns off session trace uploads, and `GROK_DISABLE_AUTOUPDATER=1`. We have not confirmed that the first setting affects the repository upload code.
+
+## Install it
+
+In Devsy Desktop, open **Editor and agents** on the creation form and choose **Grok Build**. From the command line:
+
+```bash
+devsy workspace up . --features '{"ghcr.io/devcontainers/features/node:1":{},"https://images.devsy.sh/features/devcontainer-feature-grok.tgz":{}}'
+```
+
+The image must be based on Debian or Ubuntu.
+
+## Sign in
+
+Inside the workspace, run `grok login --device-auth`, or set `XAI_API_KEY`.
+
+## Use it for agent tasks
+
+`grok` is a built-in agent name:
+
+```bash
+devsy agent start <workspace> --agent grok --task "Fix the failing test" --pass-env XAI_API_KEY
+```
+
+This has not been tried with a signed-in account. A task that is interrupted before Grok finishes a turn starts a new Grok session.
+
+To keep the API key outside the workspace, see [Limit a workspace](./limit-a-workspace).

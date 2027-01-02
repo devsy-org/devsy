@@ -1,0 +1,19 @@
+{
+  "id": "grok",
+  "version": "1.0.0",
+  "name": "Grok Build",
+  "description": "Installs xAI's Grok Build CLI from its npm package. Needs Node.js at install time.",
+  "documentationURL": "https://docs.devsy.sh/docs/coding-agents/grok",
+  "options": {
+    "version": {
+      "type": "string",
+      "default": "latest",
+      "description": "Version of @xai-official/grok to install."
+    }
+  },
+  "containerEnv": {
+    "GROK_DISABLE_AUTOUPDATER": "1",
+    "GROK_TELEMETRY_TRACE_UPLOAD": "false"
+  },
+  "installsAfter": ["ghcr.io/devcontainers/features/node"]
+}

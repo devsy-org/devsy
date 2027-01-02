@@ -36,6 +36,7 @@ const BUILT_IN = [
   { id: "gemini", label: "Gemini CLI" },
   { id: "copilot", label: "Copilot CLI" },
   { id: "opencode", label: "OpenCode" },
+  { id: "grok", label: "Grok Build" },
 ]
 
 let comparisons = $state<Comparison[]>([])

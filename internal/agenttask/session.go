@@ -20,6 +20,7 @@ const (
 	SessionGemini   = "gemini"
 	SessionCopilot  = "copilot"
 	SessionOpenCode = "opencode"
+	SessionGrok     = "grok"
 
 	SessionVariable = "DEVSY_SESSION"
 	PromptVariable  = "DEVSY_PROMPT"
@@ -58,6 +59,15 @@ type eventItem struct {
 type eventData struct {
 	SessionID string `json:"sessionId"`
 	Content   any    `json:"content"`
+	Text      string `json:"-"`
+}
+
+func (d *eventData) UnmarshalJSON(raw []byte) error {
+	if json.Unmarshal(raw, &d.Text) == nil {
+		return nil
+	}
+	type fields eventData
+	return json.Unmarshal(raw, (*fields)(d))
 }
 
 type sessionEvent struct {
@@ -85,6 +95,10 @@ var sessionEvents = map[string]sessionEvent{
 	},
 	SessionOpenCode: {
 		id: func(e *event) string { return e.OpenCode },
+	},
+	SessionGrok: {
+		kind: "end",
+		id:   func(e *event) string { return e.OpenCode },
 	},
 }
 
@@ -165,6 +179,15 @@ var messageReaders = map[string]func(*event, string) string{
 			return ""
 		case "text":
 			return message + e.Part.Text
+		}
+		return message
+	},
+	SessionGrok: func(e *event, message string) string {
+		switch e.Type {
+		case "tool_call":
+			return ""
+		case "text":
+			return message + e.Data.Text
 		}
 		return message
 	},

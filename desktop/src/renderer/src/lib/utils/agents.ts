@@ -26,6 +26,10 @@ const LAUNCH: Record<string, { command: string; signIn: string }> = {
     command: "gemini",
     signIn: "First time: choose a sign-in option, or set GEMINI_API_KEY.",
   },
+  grok: {
+    command: "grok",
+    signIn: "First time: run grok login --device-auth, or set XAI_API_KEY.",
+  },
   opencode: {
     command: "opencode",
     signIn: "First time: run opencode auth login to pick a model provider.",

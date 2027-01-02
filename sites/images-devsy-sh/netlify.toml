@@ -8,3 +8,8 @@
   [headers.values]
     Access-Control-Allow-Origin = "*"
     Cache-Control = "public, max-age=60"
+
+[[headers]]
+  for = "/features/*"
+  [headers.values]
+    Cache-Control = "public, max-age=60"

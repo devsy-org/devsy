@@ -374,7 +374,7 @@ func registerCompareTools(s *sdkmcp.Server, cmd *ServeCmd) {
 			"once: poll compare_status, then read changes with compare_diff.\n" +
 			"\n" +
 			"source: path of a local git repository. agents: built-in names (claude, codex, " +
-			"gemini, copilot, opencode) or name=command; the command runs in the copy with " +
+			"gemini, copilot, opencode, grok) or name=command; the command runs in the copy with " +
 			"DEVSY_TASK, DEVSY_CANDIDATE and DEVSY_TRY set and no input.\n" +
 			"candidate_providers: map candidate IDs (such as claude-2 for try 2) to installed " +
 			"provider names. Omit to use the server default. A fixed server provider wins.\n" +

@@ -354,3 +354,15 @@ func TestLiftRestoresTheLimitWhenItFails(t *testing.T) {
 
 	assert.GreaterOrEqual(t, d.index("network connect devsy-limit-a "+testContainer), 0)
 }
+
+func TestXAIKeyIsAddedOutsideTheWorkspace(t *testing.T) {
+	keys, err := ParseKeys([]string{"xai"})
+	require.NoError(t, err)
+	routes, err := Routes(keys, func(Key) (string, error) { return testValue, nil })
+	require.NoError(t, err)
+
+	assert.Equal(t, "XAI_API_KEY", keys[0].Variable())
+	assert.Equal(t, "https://api.x.ai", routes[0].Upstream)
+	assert.Equal(t, "GROK_XAI_API_BASE_URL", presets["xai"].baseURL)
+	assert.Equal(t, "/v1", presets["xai"].basePath)
+}
