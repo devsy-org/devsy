@@ -469,8 +469,13 @@ func RemoveNetwork(ctx context.Context, d Docker, state *State) error {
 }
 
 func ignoreMissing(err error) error {
-	if err != nil && (strings.Contains(err.Error(), "No such container") ||
-		strings.Contains(err.Error(), "not found")) {
+	if err == nil {
+		return nil
+	}
+	message := err.Error()
+	fromDocker := strings.Contains(message, "Error response from daemon") &&
+		strings.Contains(message, "not found")
+	if fromDocker || strings.Contains(message, "No such container") {
 		return nil
 	}
 	return err
