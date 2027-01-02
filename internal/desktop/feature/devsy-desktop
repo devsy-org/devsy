@@ -27,7 +27,22 @@ xdpyinfo >/dev/null 2>&1 || {
 touch -c /tmp/devsy.activity 2>/dev/null || true
 
 case $action in
-    screenshot) import -window root "png:${1:--}" ;;
+    screenshot)
+        task="${DEVSY_AGENT_TASK:-}"
+        if [[ ! $task =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            import -window root "png:${1:--}"
+        else
+            shots="$HOME/.devsy-desktop/shots/$task"
+            mkdir -p "$shots"
+            shot="$shots/$(date +%Y%m%d-%H%M%S-%N).png"
+            import -window root "png:$shot"
+            if [ "${1:--}" = "-" ]; then
+                cat "$shot"
+            else
+                cp "$shot" "$1"
+            fi
+        fi
+        ;;
     click)
         [ $# -ge 2 ] || usage
         xdotool mousemove --sync "$1" "$2" click "${3:-1}"

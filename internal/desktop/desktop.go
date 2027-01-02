@@ -53,12 +53,7 @@ func Extract(parent string) (string, error) {
 		return "", err
 	}
 	names := slices.Sorted(maps.Keys(contents))
-	sum := sha256.New()
-	for _, name := range names {
-		_, _ = fmt.Fprintf(sum, "%s\x00%d\x00", name, len(contents[name]))
-		_, _ = sum.Write(contents[name])
-	}
-	folder := filepath.Join(parent, "devsy-desktop-"+hex.EncodeToString(sum.Sum(nil))[:16])
+	folder := filepath.Join(parent, "devsy-desktop-"+digest(contents))
 	// #nosec G301 -- the feature holds no secrets and is read by the image build.
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", err
@@ -70,6 +65,23 @@ func Extract(parent string) (string, error) {
 		}
 	}
 	return folder, nil
+}
+
+func Digest() (string, error) {
+	contents, err := readFeature()
+	if err != nil {
+		return "", err
+	}
+	return digest(contents), nil
+}
+
+func digest(contents map[string][]byte) string {
+	sum := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(contents)) {
+		_, _ = fmt.Fprintf(sum, "%s\x00%d\x00", name, len(contents[name]))
+		_, _ = sum.Write(contents[name])
+	}
+	return hex.EncodeToString(sum.Sum(nil))[:16]
 }
 
 func readFeature() (map[string][]byte, error) {

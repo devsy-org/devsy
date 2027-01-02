@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/desktop"
 	"github.com/devsy-org/devsy/internal/hash"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -65,8 +66,13 @@ func CalculatePrebuildHash(params PrebuildHashParams) (string, error) {
 		return "", fmt.Errorf("failed to read feature lockfile: %w", err)
 	}
 
+	desktopHash, err := hashDesktopFeature(params.Config)
+	if err != nil {
+		return "", fmt.Errorf("failed to hash the desktop feature: %w", err)
+	}
+
 	combined := arch + string(configJSON) + params.DockerfileContent +
-		contextHash + featureHash + lockfile
+		contextHash + featureHash + lockfile + desktopHash
 	if rules.dockerfileSpecific && len(params.Config.Features) > 0 {
 		combined += "\x00feature-dockerfile-ignore-v1"
 	}
@@ -81,6 +87,13 @@ func CalculatePrebuildHash(params PrebuildHashParams) (string, error) {
 	)
 
 	return finalHash, nil
+}
+
+func hashDesktopFeature(devContainer *DevContainerConfig) (string, error) {
+	if _, ok := devContainer.Features[desktop.FeatureID]; !ok {
+		return "", nil
+	}
+	return desktop.Digest()
 }
 
 func hashBuildContext(params PrebuildHashParams, excludes []string) (string, error) {
