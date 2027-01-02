@@ -71,6 +71,8 @@ func (cmd *UpCmd) registerBuildFlags(upCmd *cobra.Command) {
 			"Override GPU detection (detect, true, false)"),
 		flags.String(&cmd.UpdateRemoteUserUIDDefault, names.UpdateRemoteUserUID, "",
 			"Default for updateRemoteUserUID when unset in the config (on, off)"),
+		flags.String(&cmd.Branch, names.Branch, "",
+			"Work on this branch in its own worktree and workspace"),
 		flags.Value(&cmd.GitWorktreeAccess, names.GitWorktreeAccess,
 			"What the container may write in a linked worktree's repository: "+
 				"limited (commits, default; lowers risk, no guarantee), full (all but config and hooks) "+

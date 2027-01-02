@@ -56,6 +56,8 @@ const (
 	OnExpiry                  = "on-expiry"
 	StopOnly                  = "stop-only"
 	Expired                   = "expired"
+	Merged                    = "merged"
+	IncludeIgnored            = "include-ignored"
 	Description               = "description"
 	ProviderReuse             = "provider-reuse"
 	Pull                      = "pull"

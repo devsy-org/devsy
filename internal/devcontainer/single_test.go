@@ -253,6 +253,37 @@ func TestWorkspaceMountDestination(t *testing.T) { //nolint:funlen // table-driv
 		},
 	}
 
+	const task = "/workspaces/task"
+	gitFile := config.ContainerMount{Type: mountTypeBind, Destination: "/workspaces/task/.git"}
+	gitDir := config.ContainerMount{Type: mountTypeBind, Destination: "/workspaces/repository/.git"}
+	folder := config.ContainerMount{Type: mountTypeBind, Destination: task}
+	for _, mounts := range [][]config.ContainerMount{
+		{gitFile, gitDir, folder},
+		{folder, gitDir, gitFile},
+	} {
+		for _, computed := range []string{task, "/workspaces/renamed"} {
+			got := workspaceMountDestination(&config.ContainerDetails{Mounts: mounts}, computed, "")
+			if got != task {
+				t.Errorf("workspaceMountDestination(%q) = %q", computed, got)
+			}
+		}
+	}
+
+	cache := config.ContainerMount{
+		Type: mountTypeBind, Source: "/host/cache", Destination: "/workspaces/c",
+	}
+	renamed := config.ContainerMount{
+		Type: mountTypeBind, Source: "/host/repository", Destination: "/workspaces/old-name",
+	}
+	for _, mounts := range [][]config.ContainerMount{{cache, renamed}, {renamed, cache}} {
+		got := workspaceMountDestination(
+			&config.ContainerDetails{Mounts: mounts}, "/workspaces/new", renamed.Source,
+		)
+		if got != renamed.Destination {
+			t.Errorf("workspaceMountDestination() = %q, want the workspace bind", got)
+		}
+	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			details := &config.ContainerDetails{
@@ -262,7 +293,7 @@ func TestWorkspaceMountDestination(t *testing.T) { //nolint:funlen // table-driv
 				Mounts: tt.mounts,
 			}
 
-			got := workspaceMountDestination(details)
+			got := workspaceMountDestination(details, "", "")
 			if got != tt.want {
 				t.Errorf("workspaceMountDestination() = %q, want %q", got, tt.want)
 			}

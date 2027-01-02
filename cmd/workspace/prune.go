@@ -12,6 +12,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agentprobe"
+	"github.com/devsy-org/devsy/internal/branchworktree"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/output"
@@ -53,16 +54,21 @@ type PruneOptions struct {
 type PruneCmd struct {
 	*flags.GlobalFlags
 	PruneOptions
-	Expired bool
+	Expired        bool
+	Merged         bool
+	IncludeIgnored bool
 }
 
 func NewPruneCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &PruneCmd{GlobalFlags: globalFlags}
 	pruneCmd := &cobra.Command{
-		Use:   "prune --expired [workspace...]",
-		Short: "Stop or delete expired workspaces",
-		Long: "Stop workspaces whose expiry time has passed. A workspace created with " +
-			"--on-expiry delete is deleted instead, including any work that was not pushed.",
+		Use:   "prune (--expired | --merged) [workspace...]",
+		Short: "Clean up expired workspaces or merged branches",
+		Long: "With --expired, stop workspaces whose expiry time has passed. A workspace " +
+			"created with --on-expiry delete is deleted instead, including any work that was " +
+			"not pushed.\n\nWith --merged, delete the workspaces made by up --branch whose " +
+			"branch is merged into the default branch, along with their worktree folders. " +
+			"Anything with uncommitted or unmerged work, or an unclear state, is kept.",
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
 			cmd.Workspaces = args
 			return cmd.run(cobraCmd.Context(), os.Stdout)
@@ -75,18 +81,27 @@ func NewPruneCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			"Show what would happen without changing anything"),
 		cliflags.Bool(&cmd.StopOnly, names.StopOnly, false,
 			"Stop workspaces set to be deleted instead of deleting them"),
+		cliflags.Bool(&cmd.Merged, names.Merged, false,
+			"Delete workspaces and worktrees of merged branches"),
+		cliflags.Bool(&cmd.IncludeIgnored, names.IncludeIgnored, false,
+			"With --merged, also delete worktree folders that hold ignored files"),
 	)
-	_ = pruneCmd.MarkFlagRequired(names.Expired)
+	pruneCmd.MarkFlagsOneRequired(names.Expired, names.Merged)
+	pruneCmd.MarkFlagsMutuallyExclusive(names.Expired, names.Merged)
+	pruneCmd.MarkFlagsMutuallyExclusive(names.Merged, names.StopOnly)
 	return pruneCmd
 }
 
 func (cmd *PruneCmd) run(ctx context.Context, out io.Writer) error {
-	if !cmd.Expired {
-		return errors.New("pass --expired to stop or delete expired workspaces")
+	if !cmd.Expired && !cmd.Merged {
+		return errors.New("pass --expired or --merged to choose what to clean up")
 	}
 	mode, err := output.ResolveMode(cmd.ResultFormat)
 	if err != nil {
 		return err
+	}
+	if cmd.Merged {
+		return cmd.runMerged(ctx, out, mode)
 	}
 	results, pruneErr := PruneExpired(ctx, cmd.GlobalFlags, cmd.PruneOptions)
 	if mode == output.ModeJSON {
@@ -107,6 +122,50 @@ func (cmd *PruneCmd) run(ctx context.Context, out io.Writer) error {
 	}
 	table.Print([]string{"Name", "Expired", "On Expiry", "Result", "Detail"}, rows)
 	return pruneErr
+}
+
+func (cmd *PruneCmd) runMerged(ctx context.Context, out io.Writer, mode string) error {
+	devsyConfig, err := config.LoadConfig(cmd.Context, cmd.Provider)
+	if err != nil {
+		return err
+	}
+	results, pruneErr := branchworktree.Clean(ctx, branchworktree.CleanOptions{
+		DevsyConfig:    devsyConfig,
+		Owner:          cmd.Owner,
+		Workspaces:     cmd.Workspaces,
+		DryRun:         cmd.DryRun,
+		IncludeIgnored: cmd.IncludeIgnored,
+	})
+	if mode == output.ModeJSON {
+		if err := json.NewEncoder(out).Encode(results); err != nil {
+			return err
+		}
+		return pruneErr
+	}
+	rows := make([][]string, 0, len(results))
+	for _, result := range results {
+		rows = append(rows, []string{result.Workspace, result.Branch, result.Result, result.Detail})
+	}
+	table.Print([]string{"Name", "Branch", "Result", "Detail"}, rows)
+	if err := printRemoveCommands(out, results); err != nil {
+		return err
+	}
+	return pruneErr
+}
+
+func printRemoveCommands(out io.Writer, results []branchworktree.Result) error {
+	heading := "\nTo remove a kept workspace yourself, once you don't need its work. Git refuses " +
+		"a folder with uncommitted changes unless you add --force, which deletes them:\n"
+	for _, result := range results {
+		if result.Remove == "" {
+			continue
+		}
+		if _, err := fmt.Fprintf(out, "%s  %s\n", heading, result.Remove); err != nil {
+			return err
+		}
+		heading = ""
+	}
+	return nil
 }
 
 func PruneExpired(
