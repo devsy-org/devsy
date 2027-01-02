@@ -10,7 +10,7 @@ const (
 	// APIMajor changes when the runtime wire contract breaks compatibility.
 	APIMajor uint32 = 1
 	// APIMinor tracks compatible additions within the current major generation.
-	APIMinor uint32 = 3
+	APIMinor uint32 = 4
 	// ChunkSize is the recommended maximum payload for each Exec data frame.
 	ChunkSize = 32 * 1024
 )
@@ -40,12 +40,22 @@ func ValidateInfo(info *InfoResponse) error {
 	return validateCapabilities(info.DriverName, info.ApiMinor, info.Capabilities)
 }
 
+func validateMinor(apiMinor uint32, caps *Capabilities) error {
+	if caps.ReusePreflight && apiMinor < 2 {
+		return errors.New("reuse preflight requires API 1.2 or newer")
+	}
+	if caps.Confine && apiMinor < 4 {
+		return errors.New("confinement requires API 1.4 or newer")
+	}
+	return nil
+}
+
 func validateCapabilities(driverName string, apiMinor uint32, caps *Capabilities) error {
 	if caps == nil {
 		return errors.New("runtime Info capabilities are missing")
 	}
-	if caps.ReusePreflight && apiMinor < 2 {
-		return errors.New("reuse preflight requires API 1.2 or newer")
+	if err := validateMinor(apiMinor, caps); err != nil {
+		return err
 	}
 	if err := validateRecreateMode(driverName, apiMinor, caps.RecreateMode); err != nil {
 		return err

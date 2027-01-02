@@ -408,6 +408,7 @@ type Capabilities struct {
 	Logs                   bool                   `protobuf:"varint,7,opt,name=logs,proto3" json:"logs,omitempty"`
 	// Validate an existing workspace's creation-time contract without mutation.
 	ReusePreflight bool `protobuf:"varint,8,opt,name=reuse_preflight,json=reusePreflight,proto3" json:"reuse_preflight,omitempty"`
+	Confine        bool `protobuf:"varint,9,opt,name=confine,proto3" json:"confine,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -494,6 +495,13 @@ func (x *Capabilities) GetLogs() bool {
 func (x *Capabilities) GetReusePreflight() bool {
 	if x != nil {
 		return x.ReusePreflight
+	}
+	return false
+}
+
+func (x *Capabilities) GetConfine() bool {
+	if x != nil {
+		return x.Confine
 	}
 	return false
 }
@@ -2405,6 +2413,184 @@ func (*RunImageResponse) Descriptor() ([]byte, []int) {
 	return file_devsy_runtime_v1_runtime_proto_rawDescGZIP(), []int{35}
 }
 
+type ConfineRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// Absolute path of a Unix socket that is already listening on the host.
+	HostSocket string `protobuf:"bytes,2,opt,name=host_socket,json=hostSocket,proto3" json:"host_socket,omitempty"`
+	// Vsock port the guest connects to on the host.
+	Port          uint32 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfineRequest) Reset() {
+	*x = ConfineRequest{}
+	mi := &file_devsy_runtime_v1_runtime_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfineRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfineRequest) ProtoMessage() {}
+
+func (x *ConfineRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_devsy_runtime_v1_runtime_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfineRequest.ProtoReflect.Descriptor instead.
+func (*ConfineRequest) Descriptor() ([]byte, []int) {
+	return file_devsy_runtime_v1_runtime_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ConfineRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ConfineRequest) GetHostSocket() string {
+	if x != nil {
+		return x.HostSocket
+	}
+	return ""
+}
+
+func (x *ConfineRequest) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+type ConfineResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfineResponse) Reset() {
+	*x = ConfineResponse{}
+	mi := &file_devsy_runtime_v1_runtime_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfineResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfineResponse) ProtoMessage() {}
+
+func (x *ConfineResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_devsy_runtime_v1_runtime_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfineResponse.ProtoReflect.Descriptor instead.
+func (*ConfineResponse) Descriptor() ([]byte, []int) {
+	return file_devsy_runtime_v1_runtime_proto_rawDescGZIP(), []int{37}
+}
+
+type ReleaseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorkspaceId   string                 `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseRequest) Reset() {
+	*x = ReleaseRequest{}
+	mi := &file_devsy_runtime_v1_runtime_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseRequest) ProtoMessage() {}
+
+func (x *ReleaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_devsy_runtime_v1_runtime_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseRequest.ProtoReflect.Descriptor instead.
+func (*ReleaseRequest) Descriptor() ([]byte, []int) {
+	return file_devsy_runtime_v1_runtime_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *ReleaseRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+type ReleaseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseResponse) Reset() {
+	*x = ReleaseResponse{}
+	mi := &file_devsy_runtime_v1_runtime_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseResponse) ProtoMessage() {}
+
+func (x *ReleaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_devsy_runtime_v1_runtime_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseResponse.ProtoReflect.Descriptor instead.
+func (*ReleaseResponse) Descriptor() ([]byte, []int) {
+	return file_devsy_runtime_v1_runtime_proto_rawDescGZIP(), []int{39}
+}
+
 var File_devsy_runtime_v1_runtime_proto protoreflect.FileDescriptor
 
 const file_devsy_runtime_v1_runtime_proto_rawDesc = "" +
@@ -2420,7 +2606,7 @@ const file_devsy_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x0edriver_version\x18\x04 \x01(\tR\rdriverVersion\x12!\n" +
 	"\fruntime_name\x18\x05 \x01(\tR\vruntimeName\x12'\n" +
 	"\x0fruntime_version\x18\x06 \x01(\tR\x0eruntimeVersion\x12B\n" +
-	"\fcapabilities\x18\a \x01(\v2\x1e.devsy.runtime.v1.CapabilitiesR\fcapabilities\"\x9b\x03\n" +
+	"\fcapabilities\x18\a \x01(\v2\x1e.devsy.runtime.v1.CapabilitiesR\fcapabilities\"\xb5\x03\n" +
 	"\fCapabilities\x12<\n" +
 	"\vmount_types\x18\x01 \x03(\x0e2\x1b.devsy.runtime.v1.MountTypeR\n" +
 	"mountTypes\x128\n" +
@@ -2430,7 +2616,8 @@ const file_devsy_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x16provisioning_preflight\x18\x05 \x01(\bR\x15provisioningPreflight\x12 \n" +
 	"\vreprovision\x18\x06 \x01(\bR\vreprovision\x12\x12\n" +
 	"\x04logs\x18\a \x01(\bR\x04logs\x12'\n" +
-	"\x0freuse_preflight\x18\b \x01(\bR\x0ereusePreflight\"@\n" +
+	"\x0freuse_preflight\x18\b \x01(\bR\x0ereusePreflight\x12\x18\n" +
+	"\aconfine\x18\t \x01(\bR\aconfine\"@\n" +
 	"\x10PreflightRequest\x12,\n" +
 	"\x12disable_auto_start\x18\x01 \x01(\bR\x10disableAutoStart\"\x13\n" +
 	"\x11PreflightResponse\"\x1e\n" +
@@ -2572,7 +2759,16 @@ const file_devsy_runtime_v1_runtime_proto_rawDesc = "" +
 	"\fDetailsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x12\n" +
-	"\x10RunImageResponse*i\n" +
+	"\x10RunImageResponse\"h\n" +
+	"\x0eConfineRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1f\n" +
+	"\vhost_socket\x18\x02 \x01(\tR\n" +
+	"hostSocket\x12\x12\n" +
+	"\x04port\x18\x03 \x01(\rR\x04port\"\x11\n" +
+	"\x0fConfineResponse\"3\n" +
+	"\x0eReleaseRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\"\x11\n" +
+	"\x0fReleaseResponse*i\n" +
 	"\tMountType\x12\x1a\n" +
 	"\x16MOUNT_TYPE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fMOUNT_TYPE_BIND\x10\x01\x12\x15\n" +
@@ -2601,7 +2797,7 @@ const file_devsy_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x1cRUNTIME_ERROR_CODE_CANCELLED\x10\t\x12&\n" +
 	"\"RUNTIME_ERROR_CODE_RUNTIME_FAILURE\x10\n" +
 	"\x12+\n" +
-	"'RUNTIME_ERROR_CODE_INCOMPATIBLE_VERSION\x10\v2\x92\b\n" +
+	"'RUNTIME_ERROR_CODE_INCOMPATIBLE_VERSION\x10\v2\xb2\t\n" +
 	"\rRuntimeDriver\x12E\n" +
 	"\x04Info\x12\x1d.devsy.runtime.v1.InfoRequest\x1a\x1e.devsy.runtime.v1.InfoResponse\x12T\n" +
 	"\tPreflight\x12\".devsy.runtime.v1.PreflightRequest\x1a#.devsy.runtime.v1.PreflightResponse\x12x\n" +
@@ -2612,7 +2808,9 @@ const file_devsy_runtime_v1_runtime_proto_rawDesc = "" +
 	"\bRunImage\x12!.devsy.runtime.v1.RunImageRequest\x1a\".devsy.runtime.v1.RunImageResponse\x12H\n" +
 	"\x05Start\x12\x1e.devsy.runtime.v1.StartRequest\x1a\x1f.devsy.runtime.v1.StartResponse\x12E\n" +
 	"\x04Stop\x12\x1d.devsy.runtime.v1.StopRequest\x1a\x1e.devsy.runtime.v1.StopResponse\x12K\n" +
-	"\x06Delete\x12\x1f.devsy.runtime.v1.DeleteRequest\x1a .devsy.runtime.v1.DeleteResponse\x12T\n" +
+	"\x06Delete\x12\x1f.devsy.runtime.v1.DeleteRequest\x1a .devsy.runtime.v1.DeleteResponse\x12N\n" +
+	"\aConfine\x12 .devsy.runtime.v1.ConfineRequest\x1a!.devsy.runtime.v1.ConfineResponse\x12N\n" +
+	"\aRelease\x12 .devsy.runtime.v1.ReleaseRequest\x1a!.devsy.runtime.v1.ReleaseResponse\x12T\n" +
 	"\x04Exec\x12#.devsy.runtime.v1.ExecClientMessage\x1a#.devsy.runtime.v1.ExecServerMessage(\x010\x01\x12F\n" +
 	"\x04Logs\x12\x1d.devsy.runtime.v1.LogsRequest\x1a\x1d.devsy.runtime.v1.OutputChunk0\x01B<Z:github.com/devsy-org/devsy/runtime-sdk/runtimev1;runtimev1b\x06proto3"
 
@@ -2629,7 +2827,7 @@ func file_devsy_runtime_v1_runtime_proto_rawDescGZIP() []byte {
 }
 
 var file_devsy_runtime_v1_runtime_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_devsy_runtime_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_devsy_runtime_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_devsy_runtime_v1_runtime_proto_goTypes = []any{
 	(MountType)(0),                        // 0: devsy.runtime.v1.MountType
 	(RecreateMode)(0),                     // 1: devsy.runtime.v1.RecreateMode
@@ -2671,10 +2869,14 @@ var file_devsy_runtime_v1_runtime_proto_goTypes = []any{
 	(*LogsRequest)(nil),                   // 37: devsy.runtime.v1.LogsRequest
 	(*RuntimeError)(nil),                  // 38: devsy.runtime.v1.RuntimeError
 	(*RunImageResponse)(nil),              // 39: devsy.runtime.v1.RunImageResponse
-	nil,                                   // 40: devsy.runtime.v1.ContainerConfig.LabelsEntry
-	nil,                                   // 41: devsy.runtime.v1.RunImageRequest.EnvironmentEntry
-	nil,                                   // 42: devsy.runtime.v1.ExecStart.EnvironmentEntry
-	nil,                                   // 43: devsy.runtime.v1.RuntimeError.DetailsEntry
+	(*ConfineRequest)(nil),                // 40: devsy.runtime.v1.ConfineRequest
+	(*ConfineResponse)(nil),               // 41: devsy.runtime.v1.ConfineResponse
+	(*ReleaseRequest)(nil),                // 42: devsy.runtime.v1.ReleaseRequest
+	(*ReleaseResponse)(nil),               // 43: devsy.runtime.v1.ReleaseResponse
+	nil,                                   // 44: devsy.runtime.v1.ContainerConfig.LabelsEntry
+	nil,                                   // 45: devsy.runtime.v1.RunImageRequest.EnvironmentEntry
+	nil,                                   // 46: devsy.runtime.v1.ExecStart.EnvironmentEntry
+	nil,                                   // 47: devsy.runtime.v1.RuntimeError.DetailsEntry
 }
 var file_devsy_runtime_v1_runtime_proto_depIdxs = []int32{
 	6,  // 0: devsy.runtime.v1.InfoResponse.capabilities:type_name -> devsy.runtime.v1.Capabilities
@@ -2684,8 +2886,8 @@ var file_devsy_runtime_v1_runtime_proto_depIdxs = []int32{
 	16, // 4: devsy.runtime.v1.ContainerDetails.state:type_name -> devsy.runtime.v1.ContainerState
 	17, // 5: devsy.runtime.v1.ContainerDetails.config:type_name -> devsy.runtime.v1.ContainerConfig
 	18, // 6: devsy.runtime.v1.ContainerDetails.mounts:type_name -> devsy.runtime.v1.ContainerMount
-	40, // 7: devsy.runtime.v1.ContainerConfig.labels:type_name -> devsy.runtime.v1.ContainerConfig.LabelsEntry
-	41, // 8: devsy.runtime.v1.RunImageRequest.environment:type_name -> devsy.runtime.v1.RunImageRequest.EnvironmentEntry
+	44, // 7: devsy.runtime.v1.ContainerConfig.labels:type_name -> devsy.runtime.v1.ContainerConfig.LabelsEntry
+	45, // 8: devsy.runtime.v1.RunImageRequest.environment:type_name -> devsy.runtime.v1.RunImageRequest.EnvironmentEntry
 	22, // 9: devsy.runtime.v1.RunImageRequest.workspace_mount:type_name -> devsy.runtime.v1.Mount
 	22, // 10: devsy.runtime.v1.RunImageRequest.mounts:type_name -> devsy.runtime.v1.Mount
 	23, // 11: devsy.runtime.v1.RunImageRequest.host_requirements:type_name -> devsy.runtime.v1.HostRequirements
@@ -2694,12 +2896,12 @@ var file_devsy_runtime_v1_runtime_proto_depIdxs = []int32{
 	2,  // 14: devsy.runtime.v1.GpuRequirement.value:type_name -> devsy.runtime.v1.GpuRequirementValue
 	32, // 15: devsy.runtime.v1.ExecClientMessage.start:type_name -> devsy.runtime.v1.ExecStart
 	33, // 16: devsy.runtime.v1.ExecClientMessage.close_stdin:type_name -> devsy.runtime.v1.CloseStdin
-	42, // 17: devsy.runtime.v1.ExecStart.environment:type_name -> devsy.runtime.v1.ExecStart.EnvironmentEntry
+	46, // 17: devsy.runtime.v1.ExecStart.environment:type_name -> devsy.runtime.v1.ExecStart.EnvironmentEntry
 	35, // 18: devsy.runtime.v1.ExecServerMessage.stdout:type_name -> devsy.runtime.v1.OutputChunk
 	35, // 19: devsy.runtime.v1.ExecServerMessage.stderr:type_name -> devsy.runtime.v1.OutputChunk
 	36, // 20: devsy.runtime.v1.ExecServerMessage.exit:type_name -> devsy.runtime.v1.ExecExit
 	3,  // 21: devsy.runtime.v1.RuntimeError.code:type_name -> devsy.runtime.v1.RuntimeErrorCode
-	43, // 22: devsy.runtime.v1.RuntimeError.details:type_name -> devsy.runtime.v1.RuntimeError.DetailsEntry
+	47, // 22: devsy.runtime.v1.RuntimeError.details:type_name -> devsy.runtime.v1.RuntimeError.DetailsEntry
 	4,  // 23: devsy.runtime.v1.RuntimeDriver.Info:input_type -> devsy.runtime.v1.InfoRequest
 	7,  // 24: devsy.runtime.v1.RuntimeDriver.Preflight:input_type -> devsy.runtime.v1.PreflightRequest
 	9,  // 25: devsy.runtime.v1.RuntimeDriver.ProvisioningPreflight:input_type -> devsy.runtime.v1.ProvisioningPreflightRequest
@@ -2710,22 +2912,26 @@ var file_devsy_runtime_v1_runtime_proto_depIdxs = []int32{
 	25, // 30: devsy.runtime.v1.RuntimeDriver.Start:input_type -> devsy.runtime.v1.StartRequest
 	27, // 31: devsy.runtime.v1.RuntimeDriver.Stop:input_type -> devsy.runtime.v1.StopRequest
 	29, // 32: devsy.runtime.v1.RuntimeDriver.Delete:input_type -> devsy.runtime.v1.DeleteRequest
-	31, // 33: devsy.runtime.v1.RuntimeDriver.Exec:input_type -> devsy.runtime.v1.ExecClientMessage
-	37, // 34: devsy.runtime.v1.RuntimeDriver.Logs:input_type -> devsy.runtime.v1.LogsRequest
-	5,  // 35: devsy.runtime.v1.RuntimeDriver.Info:output_type -> devsy.runtime.v1.InfoResponse
-	8,  // 36: devsy.runtime.v1.RuntimeDriver.Preflight:output_type -> devsy.runtime.v1.PreflightResponse
-	10, // 37: devsy.runtime.v1.RuntimeDriver.ProvisioningPreflight:output_type -> devsy.runtime.v1.ProvisioningPreflightResponse
-	12, // 38: devsy.runtime.v1.RuntimeDriver.ReusePreflight:output_type -> devsy.runtime.v1.ReusePreflightResponse
-	14, // 39: devsy.runtime.v1.RuntimeDriver.Find:output_type -> devsy.runtime.v1.FindResponse
-	20, // 40: devsy.runtime.v1.RuntimeDriver.TargetArchitecture:output_type -> devsy.runtime.v1.TargetArchitectureResponse
-	39, // 41: devsy.runtime.v1.RuntimeDriver.RunImage:output_type -> devsy.runtime.v1.RunImageResponse
-	26, // 42: devsy.runtime.v1.RuntimeDriver.Start:output_type -> devsy.runtime.v1.StartResponse
-	28, // 43: devsy.runtime.v1.RuntimeDriver.Stop:output_type -> devsy.runtime.v1.StopResponse
-	30, // 44: devsy.runtime.v1.RuntimeDriver.Delete:output_type -> devsy.runtime.v1.DeleteResponse
-	34, // 45: devsy.runtime.v1.RuntimeDriver.Exec:output_type -> devsy.runtime.v1.ExecServerMessage
-	35, // 46: devsy.runtime.v1.RuntimeDriver.Logs:output_type -> devsy.runtime.v1.OutputChunk
-	35, // [35:47] is the sub-list for method output_type
-	23, // [23:35] is the sub-list for method input_type
+	40, // 33: devsy.runtime.v1.RuntimeDriver.Confine:input_type -> devsy.runtime.v1.ConfineRequest
+	42, // 34: devsy.runtime.v1.RuntimeDriver.Release:input_type -> devsy.runtime.v1.ReleaseRequest
+	31, // 35: devsy.runtime.v1.RuntimeDriver.Exec:input_type -> devsy.runtime.v1.ExecClientMessage
+	37, // 36: devsy.runtime.v1.RuntimeDriver.Logs:input_type -> devsy.runtime.v1.LogsRequest
+	5,  // 37: devsy.runtime.v1.RuntimeDriver.Info:output_type -> devsy.runtime.v1.InfoResponse
+	8,  // 38: devsy.runtime.v1.RuntimeDriver.Preflight:output_type -> devsy.runtime.v1.PreflightResponse
+	10, // 39: devsy.runtime.v1.RuntimeDriver.ProvisioningPreflight:output_type -> devsy.runtime.v1.ProvisioningPreflightResponse
+	12, // 40: devsy.runtime.v1.RuntimeDriver.ReusePreflight:output_type -> devsy.runtime.v1.ReusePreflightResponse
+	14, // 41: devsy.runtime.v1.RuntimeDriver.Find:output_type -> devsy.runtime.v1.FindResponse
+	20, // 42: devsy.runtime.v1.RuntimeDriver.TargetArchitecture:output_type -> devsy.runtime.v1.TargetArchitectureResponse
+	39, // 43: devsy.runtime.v1.RuntimeDriver.RunImage:output_type -> devsy.runtime.v1.RunImageResponse
+	26, // 44: devsy.runtime.v1.RuntimeDriver.Start:output_type -> devsy.runtime.v1.StartResponse
+	28, // 45: devsy.runtime.v1.RuntimeDriver.Stop:output_type -> devsy.runtime.v1.StopResponse
+	30, // 46: devsy.runtime.v1.RuntimeDriver.Delete:output_type -> devsy.runtime.v1.DeleteResponse
+	41, // 47: devsy.runtime.v1.RuntimeDriver.Confine:output_type -> devsy.runtime.v1.ConfineResponse
+	43, // 48: devsy.runtime.v1.RuntimeDriver.Release:output_type -> devsy.runtime.v1.ReleaseResponse
+	34, // 49: devsy.runtime.v1.RuntimeDriver.Exec:output_type -> devsy.runtime.v1.ExecServerMessage
+	35, // 50: devsy.runtime.v1.RuntimeDriver.Logs:output_type -> devsy.runtime.v1.OutputChunk
+	37, // [37:51] is the sub-list for method output_type
+	23, // [23:37] is the sub-list for method input_type
 	23, // [23:23] is the sub-list for extension type_name
 	23, // [23:23] is the sub-list for extension extendee
 	0,  // [0:23] is the sub-list for field type_name
@@ -2753,7 +2959,7 @@ func file_devsy_runtime_v1_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_devsy_runtime_v1_runtime_proto_rawDesc), len(file_devsy_runtime_v1_runtime_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   40,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
