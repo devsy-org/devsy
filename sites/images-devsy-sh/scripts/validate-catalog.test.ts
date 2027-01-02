@@ -33,6 +33,30 @@ describe("validateCatalog", () => {
     ])
   })
 
+  it("rejects launch fields that are not strings", () => {
+    const errors = validateCatalog({
+      ...OK,
+      agents: [
+        {
+          id: "a",
+          name: "A",
+          publisher: "community",
+          maintainer: "A",
+          url: "https://example.com",
+          command: ["claude"],
+          task: "",
+          signIn: {},
+          features: { "ghcr.io/x/a:1": {} },
+        },
+      ],
+    })
+    expect(errors).toEqual([
+      "agent a needs a plain command name",
+      "agent a has an invalid task name",
+      "agent a needs a signIn hint",
+    ])
+  })
+
   it("returns no errors for a valid catalog", () => {
     expect(validateCatalog(OK)).toEqual([])
   })

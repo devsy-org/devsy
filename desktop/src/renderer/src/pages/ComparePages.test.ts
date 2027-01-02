@@ -15,6 +15,7 @@ import {
   comparePlan,
   compareStart,
   compareStatus,
+  imageCatalogGet,
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
 import { activeContext } from "$lib/stores/contexts.js"
@@ -139,6 +140,15 @@ describe("compare screens", () => {
     )
     expect(await screen.findByRole("alert")).toBeTruthy()
     expect(compareStart).not.toHaveBeenCalled()
+  })
+
+  it("offers the shipped agents when the catalog lists none", async () => {
+    vi.mocked(imageCatalogGet).mockResolvedValueOnce({
+      origin: "remote",
+      catalog: { version: 1, categories: [], images: [] },
+    })
+    render(ComparePage)
+    expect(await screen.findByRole("button", { name: "OpenCode" })).toBeTruthy()
   })
 
   it("starts a comparison and opens it", async () => {

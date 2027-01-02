@@ -30,9 +30,13 @@ import {
   suggestCompareName,
   validateCompareName,
 } from "$shared/compare.js"
+import { shippedAgents } from "$shared/shipped-agents.js"
 
 let builtIn = $derived(
-  $imageCatalog.agents.flatMap((agent) =>
+  ($imageCatalog.agents.length > 0
+    ? $imageCatalog.agents
+    : shippedAgents
+  ).flatMap((agent) =>
     agent.task ? [{ id: agent.task, label: agent.name }] : [],
   ),
 )

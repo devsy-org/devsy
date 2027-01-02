@@ -7,6 +7,7 @@ import type {
   ImageCatalog,
   LoadCatalogResult,
 } from "../shared/image-catalog-types.js"
+import { shippedAgents } from "../shared/shipped-agents.js"
 import { mainLog } from "./logging.js"
 
 const FETCH_TIMEOUT_MS = 10_000
@@ -152,22 +153,18 @@ export async function loadCatalog(
 ): Promise<LoadCatalogResult> {
   const result = await loadRawCatalog(opts)
   const catalog = withValidAgents(result.catalog)
-  return { ...result, catalog: await withShippedLaunch(catalog, opts.seedPath) }
+  return { ...result, catalog: withShippedLaunch(catalog) }
 }
 
-async function withShippedLaunch(
-  catalog: ImageCatalog,
-  seedPath: string,
-): Promise<ImageCatalog> {
-  if (catalog.agents?.every((agent) => agent.command)) return catalog
-  const seed = withValidAgents(await readSeed(seedPath))
-  const shipped = new Map(seed.agents?.map((agent) => [agent.id, agent]))
+function withShippedLaunch(catalog: ImageCatalog): ImageCatalog {
+  const shipped = new Map(
+    shippedAgents.map((agent) => [agent.id, agent] as const),
+  )
   return {
     ...catalog,
     agents: catalog.agents?.map((agent) => {
       if (agent.command) return agent
-      const known = shipped.get(agent.id)
-      const { command, task, signIn } = known ?? {}
+      const { command, task, signIn } = shipped.get(agent.id) ?? {}
       return { ...agent, command, task, signIn }
     }),
   }
